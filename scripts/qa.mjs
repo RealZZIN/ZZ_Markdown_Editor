@@ -97,6 +97,8 @@ function auditFormattingStability(mainSource,indexSource,styleSource){
   assert(styleSource.includes('.save-format-extension { align-self:stretch;display:grid;place-items:center;'),'Save-format extension labels are not centered within their column.');
   assert(styleSource.includes('.save-format-choice-copy b { font-size:15.5px;'),'Save-format title labels are too small.');
   assert(mainSource.includes('DOCUMENT_DEFAULT_FONT_SIZE_KEY')&&mainSource.includes('data-document-default-preview')&&mainSource.includes('data-document-default-reset'),'Document default formatting settings are incomplete.');
+  assert(mainSource.includes('APP_SETTINGS_COLLAPSED_KEY')&&mainSource.includes('bindAppSettingsCollapsibles(wrap)')&&styleSource.includes('.app-settings-group-toggle[aria-expanded="false"]'),'App settings sections are not collapsible or do not preserve their state.');
+  assert(mainSource.includes('placeholder="서식명"')&&styleSource.includes('[data-custom-format-action="new-folder"] { padding:0;font-size:22px;'),'Custom-format search and folder creation controls are not using the compact labels and sizing.');
   assert(styleSource.includes('--document-base-font-size:14px')&&/font-size:\s*var\(--document-base-font-size\)/.test(styleSource),'Document default font size is not connected to Preview.');
   assert(styleSource.includes('--document-line-height:1.8')&&/line-height:\s*var\(--document-line-height\)/.test(styleSource),'Document default line spacing is not connected to Preview.');
   const aboutStart=mainSource.indexOf('<section class="app-settings-group app-about"');
@@ -226,7 +228,7 @@ function auditLifecycleStability(mainSource){
   assert(mainSource.includes('function assertValidTableMutation(')&&mainSource.includes('syncFromPreview({throwOnError:true})')&&mainSource.includes('els.editor.value=sourceBefore'),'A failed table serialization can leave Preview and Markdown in different states.');
   assert(!mainSource.includes("document.createComment('table-transaction')"),'An internal table transaction marker can leak into the document source.');
   assert(mainSource.includes("crypto.subtle.digest('SHA-256',buffer)")&&mainSource.includes('normalizedCustomFontFileName')&&mainSource.includes('skipped.push(fileName)'),'Uploaded fonts can still be registered more than once.');
-  assert(indexSource.includes('merge-checkbox-mark')&&styleSource.includes('.merge-include-names input:checked + .merge-checkbox-mark'),'The merge-title checkbox still relies on inconsistent replaced-input pseudo rendering.');
+  assert(!indexSource.includes('merge-checkbox-mark')&&styleSource.includes('.merge-include-names input { position:static;'),'The merge-title checkbox does not use the shared square checkbox control.');
   assert(!indexSource.includes('main.js?v=')&&!indexSource.includes('app.css?v='),'Entry assets still rely on a manually maintained cache version instead of Vite content hashes.');
   assert(mainSource.includes('setTimeout(()=>{documentFormatScrollLock=false;syncScrollLock=false},700)'),'A disappearing formatting panel can still leave editing or split scrolling locked.');
   assert(mainSource.includes("if((e.isComposing||e.defaultPrevented)&&!command)return"),'Recognized shortcuts can still be discarded wholesale by IME/default-prevented key events.');

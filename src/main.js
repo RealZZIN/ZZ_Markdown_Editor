@@ -13331,7 +13331,7 @@ function ensureCustomFormatPanel(){
   customFormatPanel.innerHTML=`
     <div class="custom-format-panel-head"><strong>사용자 지정 서식</strong><button type="button" data-custom-format-action="close" aria-label="닫기">×</button></div>
     <div class="custom-format-action-row"><button type="button" data-custom-format-action="new">새 서식</button><button type="button" data-custom-format-action="save-selection">선택 서식 저장</button><button type="button" data-custom-format-action="new-folder" title="폴더 추가" aria-label="폴더 추가">＋</button></div>
-    <label class="custom-format-search"><input type="search" data-custom-format-search placeholder="서식 검색" aria-label="사용자 지정 서식 검색"></label>
+    <label class="custom-format-search"><input type="search" data-custom-format-search placeholder="서식명" aria-label="사용자 지정 서식명 검색"></label>
     <div class="custom-format-list"></div>`;
   customFormatPanel.querySelector('[data-custom-format-search]').addEventListener('input',renderCustomFormatPanel);
   customFormatPanel.addEventListener('click',handleCustomFormatPanelClick);
@@ -17551,7 +17551,7 @@ const EN_TEXT={
   '동기화 블록':'Synchronized block','같은 ID의 내용 연결':'Link content with the same ID',
   '서식':'Style','크기':'Size','양식':'Form','구분':'Separator','문법':'Syntax',
   'Enter를 누르면 다음 줄이 바로 만들어집니다.':'Press Enter to create the next line immediately.','첫 번째 줄':'First line','두 번째 줄':'Second line',
-  '사용자 지정 서식':'Custom formatting','새 서식':'New style','선택 서식 저장':'Save selected style','서식 검색':'Search styles','사용자 지정 서식 검색':'Search custom formatting',
+  '사용자 지정 서식':'Custom formatting','새 서식':'New style','선택 서식 저장':'Save selected style','서식 검색':'Search styles','사용자 지정 서식 검색':'Search custom formatting','사용자 지정 서식명 검색':'Search custom style names',
   '개별 서식':'Custom styles','저장된 서식이 없습니다.':'No saved styles.','검색 결과가 없습니다.':'No matching styles.','미리보기 텍스트':'Preview text',
   '확장 Markdown':'Extended Markdown','문서 목차':'Table of contents','제목 이동 목록':'Heading navigation','미니 문서':'Embedded document',
   'Obsidian 계열 문법':'Obsidian syntax','콜아웃':'Callout','위키 링크':'Wiki link','파일 임베드':'File embed','하이라이트':'Highlight','텍스트':'Text',
@@ -17977,6 +17977,29 @@ function showGuideReplayPicker(){
   document.body.appendChild(wrap);
   wrap.querySelector('[data-guide-target]').focus();
 }
+const APP_SETTINGS_COLLAPSED_KEY='zz-app-settings-collapsed-v1';
+function bindAppSettingsCollapsibles(wrap){
+  let stored=[];
+  try{stored=JSON.parse(localStorage.getItem(APP_SETTINGS_COLLAPSED_KEY)||'[]')}catch{}
+  const collapsed=new Set(Array.isArray(stored)?stored:[]);
+  wrap.querySelectorAll('.app-settings-group[data-settings-section]').forEach(group=>{
+    const heading=group.querySelector(':scope > h4'),section=group.dataset.settingsSection;
+    if(!heading||!section)return;
+    const toggle=document.createElement('button'),body=document.createElement('div'),label=document.createElement('span'),chevron=document.createElement('i');
+    toggle.type='button';toggle.className='app-settings-group-toggle';
+    label.textContent=heading.textContent;chevron.setAttribute('aria-hidden','true');toggle.append(chevron,label);
+    body.className='app-settings-group-body';
+    while(heading.nextSibling)body.appendChild(heading.nextSibling);
+    heading.replaceWith(toggle);group.appendChild(body);
+    const setCollapsed=value=>{
+      group.classList.toggle('is-collapsed',value);body.hidden=value;toggle.setAttribute('aria-expanded',String(!value));
+      if(value)collapsed.add(section);else collapsed.delete(section);
+      localStorage.setItem(APP_SETTINGS_COLLAPSED_KEY,JSON.stringify([...collapsed]));
+    };
+    setCollapsed(collapsed.has(section));
+    toggle.onclick=()=>setCollapsed(!group.classList.contains('is-collapsed'));
+  });
+}
 async function showAppSettings(initialCategory='general'){
   const settingsCategory=['general','document','language','about'].includes(initialCategory)?initialCategory:'general';
   await loadCustomFonts();
@@ -17988,14 +18011,14 @@ async function showAppSettings(initialCategory='general'){
   wrap.innerHTML=`<div class="modal-card app-settings-card" role="dialog" aria-modal="true" aria-labelledby="app-settings-title">
     <h3 id="app-settings-title">설정</h3>
     <nav class="app-settings-categories" aria-label="설정 분류"><button type="button" class="${settingsCategory==='general'?'active':''}" data-settings-category="general">일반</button><button type="button" class="${settingsCategory==='document'?'active':''}" data-settings-category="document">문서</button><button type="button" class="${settingsCategory==='language'?'active':''}" data-settings-category="language">Language</button><button type="button" class="${settingsCategory==='about'?'active':''}" data-settings-category="about">프로그램 정보</button></nav>
-    <section class="app-settings-group" data-settings-panel="language" ${settingsCategory==='language'?'':'hidden'}><h4>Language</h4>
+    <section class="app-settings-group" data-settings-panel="language" data-settings-section="language" ${settingsCategory==='language'?'':'hidden'}><h4>Language</h4>
       <p class="app-settings-language-copy">화면에 표시할 언어를 선택합니다.</p>
       <div class="app-settings-language" role="group" aria-label="Language">
         <button type="button" data-ui-language="ko" class="${uiLanguage==='ko'?'active':''}">한국어</button>
         <button type="button" data-ui-language="en" class="${uiLanguage==='en'?'active':''}">English</button>
       </div>
     </section>
-    <section class="app-settings-group" data-settings-panel="document" ${settingsCategory==='document'?'':'hidden'}><h4>기본 서식</h4>
+    <section class="app-settings-group" data-settings-panel="document" data-settings-section="document-defaults" ${settingsCategory==='document'?'':'hidden'}><h4>기본 서식</h4>
       <div class="app-settings-document-defaults">
         <label><span>기본 글자 크기</span><span class="app-settings-number-field"><input type="number" min="6" max="96" step="1" value="${defaultDocumentFontSize}" data-document-default-size><b>px</b></span></label>
         <label><span>기본 줄 간격</span><span class="app-settings-number-field"><input type="number" min="0.8" max="4" step="0.1" value="${defaultDocumentLineHeight}" data-document-default-line-height></span></label>
@@ -18003,7 +18026,7 @@ async function showAppSettings(initialCategory='general'){
       <div class="app-settings-document-preview" data-document-default-preview style="--settings-preview-size:${defaultDocumentFontSize}px;--settings-preview-line-height:${defaultDocumentLineHeight}"><strong>설정 미리보기</strong><p>문서의 기본 글자 크기와 줄 간격을 확인합니다.<br>개별 서식이 있는 글은 기존 모양을 유지합니다.</p></div>
       <div class="app-settings-document-default-actions"><button type="button" data-document-default-reset>초기화</button></div>
     </section>
-    <section class="app-settings-group" data-settings-panel="document" ${settingsCategory==='document'?'':'hidden'}><h4>문서 폰트</h4>
+    <section class="app-settings-group" data-settings-panel="document" data-settings-section="document-font" ${settingsCategory==='document'?'':'hidden'}><h4>문서 폰트</h4>
       <div class="app-settings-section"><div><strong>업로드 폰트 사용</strong><p>선택한 폰트를 미리보기와 PDF 문서에 적용합니다.</p></div><label class="app-settings-switch"><input type="checkbox" data-custom-font-enabled ${customFontEnabled&&customFonts.length?'checked':''} ${customFonts.length?'':'disabled'}><span></span></label></div>
       <input type="file" data-custom-font-input accept=".ttf,.otf,.woff,.woff2,font/ttf,font/otf,font/woff,font/woff2" multiple hidden>
       <div class="app-settings-font-controls">
@@ -18013,23 +18036,23 @@ async function showAppSettings(initialCategory='general'){
       </div>
       <div class="app-settings-font-status" data-custom-font-status>${customFonts.length?`${customFonts.length}개 저장됨 · TTF, OTF, WOFF, WOFF2 지원`:'TTF, OTF, WOFF, WOFF2 파일을 업로드할 수 있습니다.'}</div>
     </section>
-    <section class="app-settings-group app-settings-group-compact" data-settings-panel="document" ${settingsCategory==='document'?'':'hidden'}><h4>이미지 검사</h4>
+    <section class="app-settings-group app-settings-group-compact" data-settings-panel="document" data-settings-section="image-check" ${settingsCategory==='document'?'':'hidden'}><h4>이미지 검사</h4>
       <div class="app-settings-section"><div><strong>누락 이미지 경고</strong><p>MD에서 참조하지만 업로드되지 않은 이미지가 있으면 파일 목록에 경고를 표시합니다.</p></div><label class="app-settings-switch"><input type="checkbox" data-missing-image-warning ${missingImageWarningEnabled?'checked':''}><span></span></label></div>
     </section>
-    <section class="app-settings-group app-settings-group-compact" data-settings-panel="document" ${settingsCategory==='document'?'':'hidden'}><h4>파일 목록</h4>
+    <section class="app-settings-group app-settings-group-compact" data-settings-panel="document" data-settings-section="file-list" ${settingsCategory==='document'?'':'hidden'}><h4>파일 목록</h4>
       <div class="app-settings-section"><div><strong>스크롤 시 하위 폴더 고정</strong><p>파일 목록을 스크롤할 때 현재 하위 폴더 이름을 위쪽에 표시합니다.</p></div><label class="app-settings-switch"><input type="checkbox" data-sticky-subfolders ${stickySubfolderEnabled?'checked':''}><span></span></label></div>
     </section>
-    <section class="app-settings-group" data-settings-panel="general" ${settingsCategory==='general'?'':'hidden'}><h4>가이드</h4>
+    <section class="app-settings-group" data-settings-panel="general" data-settings-section="guide" ${settingsCategory==='general'?'':'hidden'}><h4>가이드</h4>
       <div class="app-settings-section"><div><strong>기능 가이드 표시</strong><p>${guideInteractionCopy}</p></div><label class="app-settings-switch"><input type="checkbox" data-guide-enabled ${featureGuideEnabled?'checked':''}><span></span></label></div>
       <button class="app-settings-replay" type="button" data-guide-picker><span>가이드 다시 보기</span><small>목록에서 다시 볼 가이드를 선택합니다.</small></button>
     </section>
-    <section class="app-settings-group app-settings-shortcuts" data-settings-panel="general" ${settingsCategory==='general'?'':'hidden'}><h4>단축키</h4>
+    <section class="app-settings-group app-settings-shortcuts" data-settings-panel="general" data-settings-section="shortcuts" ${settingsCategory==='general'?'':'hidden'}><h4>단축키</h4>
       <button class="app-settings-replay" type="button" data-shortcut-settings><span>단축키 설정</span><small>${SHORTCUT_DEFINITIONS.length}개 명령의 단축키를 확인하고 변경합니다.</small></button>
     </section>
-    <section class="app-settings-group mobile-settings-only" data-settings-panel="general" ${settingsCategory==='general'?'':'hidden'}><h4>편집 설정</h4>
+    <section class="app-settings-group mobile-settings-only" data-settings-panel="general" data-settings-section="edit-settings" ${settingsCategory==='general'?'':'hidden'}><h4>편집 설정</h4>
       <button class="app-settings-replay mobile-settings-entry" type="button" data-edit-settings><span><b>작성·보기·분할 옵션</b><small>작성 보정, 화면 표시와 분할 편집 기능을 설정합니다.</small></span><i>설정</i></button>
     </section>
-    <section class="app-settings-group mobile-settings-only" data-settings-panel="general" ${settingsCategory==='general'?'':'hidden'}><h4>테마</h4>
+    <section class="app-settings-group mobile-settings-only" data-settings-panel="general" data-settings-section="theme" ${settingsCategory==='general'?'':'hidden'}><h4>테마</h4>
       <button class="app-settings-replay mobile-settings-entry" type="button" data-theme-settings><span><b>화면 테마</b><small>라이트·다크 테마를 선택하거나 사용자 지정 색상을 편집합니다.</small></span><i>설정</i></button>
     </section>
     <section class="app-settings-group app-about" data-settings-panel="about" ${settingsCategory==='about'?'':'hidden'}>
@@ -18039,6 +18062,7 @@ async function showAppSettings(initialCategory='general'){
     </section>
     <div class="modal-actions"><button class="tool primary" type="button" data-settings-close>닫기</button></div>
   </div>`;
+  bindAppSettingsCollapsibles(wrap);
   wrap.querySelectorAll('[data-settings-category]').forEach(button=>button.onclick=()=>{
     const category=button.dataset.settingsCategory;
     wrap.querySelectorAll('[data-settings-category]').forEach(item=>item.classList.toggle('active',item===button));
@@ -20056,7 +20080,7 @@ $('edit-close-doc').onclick=closeDocument;
     {label:'<svg width="13" height="13" viewBox="0 0 13 13" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3 1.2h4.5l2.5 2.5v8.1H3a1 1 0 01-1-1V2.2a1 1 0 011-1z"/><path d="M7.5 1.2v2.5H10"/><path d="M4.6 7.2h3.8M6.8 5.8l1.4 1.4-1.4 1.4"/></svg> 문서 열기',action:()=>els.fileInput.click()},
     {label:'<svg width="13" height="13" viewBox="0 0 13 13" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M1 4.5h11v6a1 1 0 01-1 1H2a1 1 0 01-1-1v-6z"/><path d="M1 4.5l1.5-3h3.3l1.3 1.4H12"/><path d="M5 8h3.8M7.4 6.6L8.8 8 7.4 9.4"/></svg> 폴더 열기',action:()=>els.folderInput.click()},
     '-',
-    {label:'<svg width="13" height="13" viewBox="0 0 13 13" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"><path d="M2.8 1.2h4.4l2.7 2.7v7.9H2.8a.9.9 0 01-.9-.9V2.1a.9.9 0 01.9-.9z"/><path d="M7.2 1.2v2.7h2.7"/><path d="M6 6v3.3M4.35 7.65h3.3"/></svg> 현재 문서에 파일 삽입',action:()=>$('insert-file-input').click()},
+    {label:'<svg width="13" height="13" viewBox="0 0 13 13" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"><path d="M4.2 1.2h3.5l2.5 2.5v8.1h-6a.9.9 0 01-.9-.9V9.2"/><path d="M7.7 1.2v2.5h2.5"/><path d="M.9 6.8h5.3M4.4 5l1.8 1.8-1.8 1.8"/></svg> 현재 문서에 파일 삽입',action:()=>$('insert-file-input').click()},
   ]);
   const saveMenu=makeMenu([
     {label:'<svg width="13" height="13" viewBox="0 0 13 13" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><path d="M2 10l4-7 4 7"/><line x1="3.5" y1="7.5" x2="8.5" y2="7.5"/></svg> MD 저장',action:()=>openDocumentFiles().length>1?saveOpenDocuments('md'):saveCurrent()},
