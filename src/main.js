@@ -455,7 +455,13 @@ async function addFiles(files){
     showInfoNotice(uiLanguage==='en'?'File already open':'이미 열려 있는 파일',uiLanguage==='en'?`${names.join(', ')} is already open. The existing document was not overwritten.`:`${names.join(', ')} 파일은 이미 열려 있습니다. 기존 문서는 덮어쓰지 않았습니다.`);
   }
   if(!jobs.length&&inlineCodeFiles.length===arr.length)return;
-  const addedDocs=(await Promise.all(jobs)).filter(Boolean);
+  const settledJobs=await Promise.allSettled(jobs);
+  const addedDocs=settledJobs.filter(result=>result.status==='fulfilled').map(result=>result.value).filter(Boolean);
+  const failedJobs=settledJobs.filter(result=>result.status==='rejected');
+  if(failedJobs.length){
+    console.error('Some selected files could not be opened',failedJobs.map(result=>result.reason));
+    showInfoNotice(uiLanguage==='en'?'Some files could not be opened':'일부 파일을 열지 못했습니다.',uiLanguage==='en'?`${failedJobs.length} selected file(s) could not be read. The other files were opened normally.`:`선택한 파일 중 ${failedJobs.length}개를 읽지 못했습니다. 나머지 파일은 정상적으로 열었습니다.`);
+  }
   state.files.sort((a,b)=>a.path.localeCompare(b.path,'ko'));
   if(activeFileBeforeSort)state.active=state.files.indexOf(activeFileBeforeSort);
   if(state.active<0&&state.files.length){
@@ -1194,6 +1200,10 @@ function toggleDocumentPaneMaximize(pane){
 }
 function updateDocumentPaneTitles(){
   const primaryFile=state.files[state.active],secondaryFile=documentSplitState.secondaryFile;
+  els.documentSplit?.classList.toggle('has-no-document',!primaryFile);
+  els.documentSplit?.classList.toggle('has-empty-document',!String(els.editor?.value||'').trim());
+  els.primaryDocumentPane?.classList.toggle('is-empty-document',!primaryFile||!String(els.editor?.value||'').trim());
+  els.secondaryDocumentPane?.classList.toggle('is-empty-document',!secondaryFile||!String(secondaryFile?.text||'').trim());
   const primary=$('primary-document-title'),secondary=$('secondary-document-title');
   if(primary)primary.textContent=documentPaneFileName(primaryFile);
   if(secondary)secondary.textContent=documentPaneFileName(secondaryFile,'분할 문서');
@@ -5462,9 +5472,25 @@ function renderSidebarContents(parent,node,pathKey,depth=0){
     const secondaryActive=file===documentSplitState.secondaryFile;
     btn.className='file-item'+(index===state.active?' active':'')+(secondaryActive?' secondary-active':'')+(missing.length?' has-missing-images':'')+(conversionType?' has-conversion-type':'');
     const conversionTitle=file.convertedFromCode?(uiLanguage==='en'?'Converted to a code block':'코드블록으로 변환됨'):(uiLanguage==='en'?'Converted to Markdown':'Markdown으로 변환됨');
-    btn.title=file.path;btn.innerHTML=`<div class="file-name">${htmlEsc(sidebarName)}</div>${conversionType?`<span class="sidebar-conversion-type" title="${conversionTitle}">${conversionType}</span>`:''}${missing.length?`<span class="missing-image-warning" tabindex="0" aria-label="누락된 이미지: ${htmlEsc(missing.join(', '))}" data-missing-images="${htmlEsc(missing.join('\n'))}">!</span>`:''}`;btn.dataset.sidebarKey=pathKey+'/'+name;
+    const missingLabel=uiLanguage==='en'?'Missing images':'누락된 이미지';
+    btn.title=file.path;btn.innerHTML=`<div class="file-name">${htmlEsc(sidebarName)}</div>${conversionType?`<span class="sidebar-conversion-type" title="${conversionTitle}">${conversionType}</span>`:''}${missing.length?`<span class="missing-image-warning" tabindex="0" aria-label="${missingLabel}: ${htmlEsc(missing.join(', '))}"><span class="missing-image-popover"><strong>${missingLabel}</strong><span>${htmlEsc(missing.join('\n'))}</span></span></span>`:''}`;btn.dataset.sidebarKey=pathKey+'/'+name;
     const warning=btn.querySelector('.missing-image-warning');
     if(warning){
+      const popover=warning.querySelector('.missing-image-popover');let missingCloseTimer=0;
+      const positionMissingPopover=()=>{
+        if(!popover)return;
+        const anchor=warning.getBoundingClientRect(),box=popover.getBoundingClientRect(),gap=7;
+        const left=Math.max(8,Math.min(innerWidth-box.width-8,anchor.right-box.width));
+        const below=anchor.bottom+gap,top=below+box.height<=innerHeight-8?below:Math.max(8,anchor.top-box.height-gap);
+        popover.style.left=`${left}px`;popover.style.top=`${top}px`;
+      };
+      const openMissing=()=>{clearTimeout(missingCloseTimer);warning.classList.add('is-open');positionMissingPopover()};
+      const scheduleMissingClose=()=>{clearTimeout(missingCloseTimer);missingCloseTimer=setTimeout(()=>warning.classList.remove('is-open'),220)};
+      warning.addEventListener('pointerenter',openMissing);
+      warning.addEventListener('pointerleave',scheduleMissingClose);
+      popover?.addEventListener('pointerenter',()=>clearTimeout(missingCloseTimer));
+      popover?.addEventListener('pointerleave',scheduleMissingClose);
+      warning.addEventListener('focus',positionMissingPopover);
       const showMissing=event=>{event.preventDefault();event.stopPropagation();showInfoNotice('누락된 이미지',`이 문서에서 참조한 이미지 파일을 찾을 수 없습니다: ${missing.join(', ')}`)};
       warning.onclick=showMissing;
       warning.onkeydown=event=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();showMissing(event)}};
@@ -5551,10 +5577,17 @@ function downloadSidebarImage(path,file){
 }
 function deleteSidebarImage(path){
   const used=sidebarImageReferences(path);
-  if(used.length&&!confirm(`이 이미지는 MD 문서 ${used.length}개에서 사용 중입니다.\n삭제하면 해당 문서에서 이미지가 표시되지 않습니다.\n\n삭제할까요?`))return;
+  if(used.length&&!confirm(`이 이미지는 MD 문서 ${used.length}개에서 사용 중입니다.\n삭제하면 해당 문서의 이미지 문법도 함께 제거됩니다.\n\n삭제할까요?`))return;
+  const url=state.images[path],pattern=/!\[[^\]]*\]\(<?([^\s)>]+)>?(?:\s+[^)]*)?\)|!\[\[([^\]|]+)(?:\|[^\]]+)?\]\]|<img\b[^>]*\bsrc=["']([^"']+)["'][^>]*>/gi;
+  used.forEach(doc=>{
+    doc.text=String(doc.text||'').replace(pattern,(match,markdownRef,wikiRef,htmlRef)=>{
+      const ref=markdownRef||wikiRef||htmlRef;
+      return imageKeysFor(ref,doc).some(key=>key===path||(url&&state.images[key]===url))?'':match;
+    });
+  });
   state.assets.delete(path);delete state.assetRoots[path];
   rebuildSidebarImageIndex();renderList();
-  if(state.mode==='edit'&&state.active>=0)renderMarkdown(els.editor.value);
+  if(state.mode==='edit'&&state.active>=0){els.editor.value=state.files[state.active].text;renderMarkdown(els.editor.value);pushHistory(true)}
   scheduleWorkspaceSave();
 }
 function showSidebarImageMenu(event,path,file){
@@ -8918,8 +8951,8 @@ function selectZipFiles(){
   return new Promise(resolve=>{
     const wrap=document.createElement('div');
     wrap.className='modal-backdrop zip-select-dialog';
-    const rows=state.files.map((file,index)=>`<label class="check-row"><input type="checkbox" value="${index}" ${index===state.active?'checked':''}><span><span class="merge-name">${htmlEsc(file.displayName||file.name)}</span><span class="merge-path">${htmlEsc(documentLocationLabel(file))}</span></span></label>`).join('');
-    wrap.innerHTML=`<div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="zip-select-title"><h3 id="zip-select-title">ZIP에 담을 문서 선택</h3><p>선택한 마크다운 문서의 폴더 경로를 유지해서 저장합니다.</p><div class="zip-select-tools"><button class="tool" type="button" data-zip-select="all">전체 선택</button><button class="tool" type="button" data-zip-select="none">전체 해제</button></div><div class="zip-file-list">${rows}</div><div class="modal-actions"><button class="tool" type="button" data-zip-action="cancel">취소</button><button class="tool primary" type="button" data-zip-action="save">선택 문서 ZIP 저장</button></div></div>`;
+    const rows=state.files.map((file,index)=>{const name=file.displayName||file.name;return `<label class="check-row" title="${htmlEsc(name)}"><input type="checkbox" value="${index}" ${index===state.active?'checked':''}><span class="zip-file-details"><span class="merge-name">${htmlEsc(name)}</span><span class="merge-path">${htmlEsc(documentLocationLabel(file))}</span></span></label>`}).join('');
+    wrap.innerHTML=`<div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="zip-select-title"><h3 id="zip-select-title">ZIP에 담을 문서 선택</h3><p>ZIP 파일에 넣을 문서를 선택하세요. 폴더에 있던 문서는 기존 폴더 위치 그대로 저장됩니다.</p><div class="zip-select-tools"><button class="tool" type="button" data-zip-select="all">전체 선택</button><button class="tool" type="button" data-zip-select="none">전체 해제</button></div><div class="zip-file-list">${rows}</div><div class="modal-actions"><button class="tool" type="button" data-zip-action="cancel">취소</button><button class="tool primary" type="button" data-zip-action="save">선택 문서 ZIP 저장</button></div></div>`;
     const finish=files=>{document.removeEventListener('keydown',onKey);wrap.remove();resolve(files)};
     const onKey=e=>{if(e.key==='Escape')finish([])};
     wrap.querySelector('[data-zip-select="all"]').onclick=()=>wrap.querySelectorAll('.zip-file-list input').forEach(input=>input.checked=true);
@@ -10120,7 +10153,7 @@ function startSplitResize(e){
   if(els.editSplit.classList.contains('edit-md-only')||els.editSplit.classList.contains('edit-preview-only'))return;
   e.preventDefault();
   const rect=els.editSplit.getBoundingClientRect();
-  if(!documentSplitState.secondaryFile&&!matchMedia('(max-width: 860px)').matches){
+  if(!matchMedia('(max-width: 860px)').matches){
     let frame=0,pendingX=e.clientX;
     const apply=()=>{frame=0;const left=Math.max(120,Math.min(rect.width-128,pendingX-rect.left));els.editSplit.style.gridTemplateColumns=`${left}px 8px minmax(120px,1fr)`};
     const move=event=>{pendingX=event.clientX;if(!frame)frame=requestAnimationFrame(apply)};
@@ -10290,7 +10323,11 @@ documentDropZones.addEventListener('drop',event=>{
 });
 document.addEventListener('keydown',event=>{if(event.key==='Escape')document.querySelectorAll('.sidebar-context-menu').forEach(menu=>menu.remove())});
 els.folderInput.onchange=e=>addFiles(e.target.files);
-els.fileInput.onchange=e=>addFiles(e.target.files);
+els.fileInput.onchange=async e=>{
+  const files=[...e.target.files];
+  e.target.value='';
+  if(files.length)await addFiles(files);
+};
 els.imageInput.onchange=e=>{
   if(!state.insertingImage){addFiles(e.target.files);return}
   const secondary=documentSplitState.pendingImagePane==='secondary'&&documentSplitState.secondaryFile;
@@ -10470,6 +10507,8 @@ els.editor.oninput=()=>{
   state.lastEditorSelection={start:els.editor.selectionStart,end:els.editor.selectionEnd};
   state.lastInsertionSurface='editor';
   syncActive();pushHistory();
+  els.documentSplit?.classList.toggle('has-empty-document',!els.editor.value.trim());
+  els.primaryDocumentPane?.classList.toggle('is-empty-document',!els.editor.value.trim());
 };
 els.editor.addEventListener('paste',e=>{
   if(!autoLinkEnabled)return;
@@ -11172,6 +11211,7 @@ els.secondaryDocumentPane.addEventListener('pointerdown',()=>{if(documentSplitSt
 els.secondaryEditor.addEventListener('input',()=>{
   const file=documentSplitState.secondaryFile;if(!file)return;
   file.text=els.secondaryEditor.value;
+  els.secondaryDocumentPane?.classList.toggle('is-empty-document',!els.secondaryEditor.value.trim());
   scheduleSecondaryHistory(file);
   file.secondaryEditView=documentSplitState.secondaryView;
   clearTimeout(documentSplitState.secondaryTimer);
@@ -11190,7 +11230,7 @@ els.secondaryPreview.addEventListener('input',()=>{
     try{
       const clone=els.secondaryPreview.cloneNode(true);cleanPreviewHtml(clone);
       const source=previewHasMeaningfulContent(clone)?serializePreviewHtml(clone):'';
-      file.text=source;els.secondaryEditor.value=source;commitSecondaryHistory(file);scheduleWorkspaceSave();
+      file.text=source;els.secondaryEditor.value=source;els.secondaryDocumentPane?.classList.toggle('is-empty-document',!source.trim());commitSecondaryHistory(file);scheduleWorkspaceSave();
     }catch(error){console.error('Secondary preview sync failed',error)}
   },220);
 });
@@ -11254,11 +11294,15 @@ const secondarySplitResizer=$('secondary-split-resizer');
 secondarySplitResizer.addEventListener('mousedown',event=>{
   if(!documentSplitState.secondaryFile||documentSplitState.secondaryView!=='both')return;
   event.preventDefault();const rect=els.secondaryEditSplit.getBoundingClientRect();
-  const move=moveEvent=>{const height=Math.max(120,Math.min(rect.height-128,moveEvent.clientY-rect.top));els.secondaryEditSplit.style.gridTemplateRows=`${height}px 8px minmax(120px,1fr)`};
+  const vertical=matchMedia('(max-width: 860px)').matches;
+  const move=moveEvent=>{
+    if(vertical){const height=Math.max(120,Math.min(rect.height-128,moveEvent.clientY-rect.top));els.secondaryEditSplit.style.gridTemplateRows=`${height}px 8px minmax(120px,1fr)`}
+    else{const width=Math.max(120,Math.min(rect.width-128,moveEvent.clientX-rect.left));els.secondaryEditSplit.style.gridTemplateColumns=`${width}px 8px minmax(120px,1fr)`}
+  };
   const up=upEvent=>{move(upEvent);document.removeEventListener('mousemove',move);document.removeEventListener('mouseup',up)};
   document.addEventListener('mousemove',move);document.addEventListener('mouseup',up);
 });
-secondarySplitResizer.addEventListener('dblclick',event=>{event.preventDefault();els.secondaryEditSplit.style.gridTemplateRows=''});
+secondarySplitResizer.addEventListener('dblclick',event=>{event.preventDefault();els.secondaryEditSplit.style.removeProperty('grid-template-columns');els.secondaryEditSplit.style.removeProperty('grid-template-rows')});
 updateDocumentPaneTitles();updateDocumentPaneViewButtons();
 
 let secondaryFormatContext=null;
@@ -11791,7 +11835,7 @@ $('convert-resizer').addEventListener('mousedown',e=>startSourceResize(e,'md-con
 $('merge-resizer').addEventListener('mousedown',e=>startSourceResize(e,'md-merge-source-width'));
 $('split-resizer').addEventListener('dblclick',e=>{
   e.preventDefault();
-  if(documentSplitState.secondaryFile||matchMedia('(max-width: 860px)').matches){els.editSplit.style.gridTemplateRows='';savedSplitCols='';return}
+  if(matchMedia('(max-width: 860px)').matches){els.editSplit.style.gridTemplateRows='';savedSplitCols='';return}
   els.editSplit.style.gridTemplateColumns='';
   savedSplitCols='';
 });
@@ -12986,6 +13030,7 @@ function selectedPreviewFormatDetails(range){
       color:style.color,
       backgroundColor:explicitPreviewBackground(element),
       fontSize:style.fontSize,
+      letterSpacing:style.letterSpacing,
       fontWeight:style.fontWeight,
       bold:Number.isFinite(weight)?weight>=600:/^(bold|bolder)$/i.test(style.fontWeight),
       fontStyle:style.fontStyle,
@@ -13004,6 +13049,7 @@ function selectedPreviewFormatDetails(range){
       fontSize:uniform('fontSize'),
       color:uniform('color'),
       backgroundColor:uniform('backgroundColor'),
+      letterSpacing:uniform('letterSpacing'),
       bold:uniform('bold'),
       italic:uniform('italic'),
       underline:uniform('underline'),
@@ -13014,6 +13060,7 @@ function selectedPreviewFormatDetails(range){
       fontSize:{available:uniform('fontSize')&&!!first.fontSize,value:first.fontSize},
       color:{available:uniform('color')&&!!first.color,value:first.color},
       backgroundColor:{available:uniform('backgroundColor')&&!!first.backgroundColor,value:first.backgroundColor},
+      letterSpacing:{available:uniform('letterSpacing')&&!!first.letterSpacing,value:first.letterSpacing},
       bold:{available:samples.every(sample=>sample.bold),value:first.fontWeight},
       italic:{available:samples.every(sample=>sample.italic),value:first.fontStyle},
       underline:{available:samples.every(sample=>sample.underline),value:first.textDecoration},
@@ -13109,6 +13156,7 @@ function neutralizeFormatTag(element){
 function stripSelectedCopiedTextFormatting(fragment,fields){
   fragment.querySelectorAll('[style]').forEach(element=>{
     if(fields.has('fontSize'))element.style.removeProperty('font-size');
+    if(fields.has('letterSpacing'))element.style.removeProperty('letter-spacing');
     if(fields.has('color'))element.style.removeProperty('color');
     if(fields.has('backgroundColor')){
       element.style.removeProperty('background');
@@ -13170,10 +13218,10 @@ function pastePreviewSelectionFormat(){
   return true;
 }
 const CUSTOM_FORMAT_STORAGE_KEY='zz-custom-formats-v1';
-const CUSTOM_FORMAT_FIELDS=['blockTag','fontSize','color','backgroundColor','bold','italic','underline','textAlign'];
+const CUSTOM_FORMAT_FIELDS=['blockTag','fontSize','color','backgroundColor','bold','italic','underline','letterSpacing','textAlign'];
 const CUSTOM_FORMAT_FIELD_LABELS={
   blockTag:'서식',fontSize:'글자 크기',color:'글자색',backgroundColor:'배경색',
-  bold:'굵게',italic:'기울임',underline:'밑줄',textAlign:'정렬'
+  bold:'굵게',italic:'기울임',underline:'밑줄',letterSpacing:'글자 간격',textAlign:'정렬'
 };
 let customFormatPanel=null;
 let customFormatSavedWindow=null;
@@ -13237,6 +13285,7 @@ function customFormatSource(){
     values:{
       blockTag:details.values.blockTag||'p',
       fontSize:Number.parseFloat(details.values.fontSize)||14,
+      letterSpacing:Number.parseFloat(details.values.letterSpacing)||0,
       color:customFormatColor(details.values.color,'#111111'),
       backgroundColor:customFormatColor(details.values.backgroundColor,'transparent'),
       bold:!!details.values.bold,
@@ -13247,6 +13296,7 @@ function customFormatSource(){
     available:{
       blockTag:!!details.uniform.blockTag&&/^h[1-6]$/.test(details.values.blockTag||''),
       fontSize:!!details.uniform.fontSize&&customFormatSelectionHasStyle(range,'fontSize'),
+      letterSpacing:!!details.uniform.letterSpacing&&customFormatSelectionHasStyle(range,'letterSpacing'),
       color:!!details.uniform.color&&customFormatSelectionHasStyle(range,'color'),
       backgroundColor:!!details.uniform.backgroundColor&&customFormatSelectionHasStyle(range,'backgroundColor'),
       bold:!!details.uniform.bold&&!!details.values.bold,
@@ -13260,6 +13310,7 @@ function customFormatInlineStyle(preset){
   const fields=new Set(preset.fields||[]);
   const styles=[];
   if(fields.has('fontSize')&&preset.fontSize)styles.push(`font-size:${Number(preset.fontSize)}px`);
+  if(fields.has('letterSpacing'))styles.push(`letter-spacing:${Number(preset.letterSpacing)||0}px`);
   if(fields.has('color')&&preset.color)styles.push(`color:${preset.color}`);
   if(fields.has('backgroundColor')&&preset.backgroundColor&&preset.backgroundColor!=='transparent')styles.push(`background-color:${preset.backgroundColor}`);
   if(fields.has('bold'))styles.push(`font-weight:${preset.bold?'700':'400'}`);
@@ -13330,8 +13381,8 @@ function ensureCustomFormatPanel(){
   customFormatPanel.hidden=true;
   customFormatPanel.innerHTML=`
     <div class="custom-format-panel-head"><strong>사용자 지정 서식</strong><button type="button" data-custom-format-action="close" aria-label="닫기">×</button></div>
-    <div class="custom-format-action-row"><button type="button" data-custom-format-action="new">새 서식</button><button type="button" data-custom-format-action="save-selection">선택 서식 저장</button><button type="button" data-custom-format-action="new-folder" title="폴더 추가" aria-label="폴더 추가">＋</button></div>
-    <label class="custom-format-search"><input type="search" data-custom-format-search placeholder="서식명" aria-label="사용자 지정 서식명 검색"></label>
+    <div class="custom-format-action-row"><button type="button" data-custom-format-action="new">새 서식</button><button type="button" data-custom-format-action="save-selection">선택 서식 저장</button></div>
+    <div class="custom-format-search-row"><label class="custom-format-search"><input type="search" data-custom-format-search placeholder="서식명" aria-label="사용자 지정 서식명 검색"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="7" cy="7" r="4.5"></circle><path d="m10.5 10.5 3 3"></path></svg></label><button type="button" class="custom-format-folder-add" data-custom-format-action="new-folder" title="폴더 추가" aria-label="폴더 추가"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2.5 5.5h5l1.6 1.8h8.4v8.2h-15zM10 9.5v4M8 11.5h4"/></svg></button></div>
     <div class="custom-format-list"></div>`;
   customFormatPanel.querySelector('[data-custom-format-search]').addEventListener('input',renderCustomFormatPanel);
   customFormatPanel.addEventListener('click',handleCustomFormatPanelClick);
@@ -13427,6 +13478,7 @@ function customFormatEditor(preset=null,source=null){
     fields:preset?.fields||(source?CUSTOM_FORMAT_FIELDS.filter(field=>source.available[field]):['blockTag','fontSize','color']),
     blockTag:preset?.blockTag||source?.values.blockTag||'p',
     fontSize:Number(preset?.fontSize||source?.values.fontSize||14),
+    letterSpacing:Number(preset?.letterSpacing??source?.values.letterSpacing??0),
     color:preset?.color||source?.values.color||'#111111',
     backgroundColor:preset?.backgroundColor||source?.values.backgroundColor||'transparent',
     bold:preset?.bold??source?.values.bold??false,
@@ -13451,10 +13503,10 @@ function customFormatEditor(preset=null,source=null){
           <span class="custom-format-editor-section-desc">아래 값을 바꾸면 해당 속성이 자동으로 저장 항목에 포함됩니다.</span>
           <div class="custom-format-control-row">
             <label><span>서식</span><select data-custom-control="blockTag"><option value="p">본문</option><option value="h1">제목 1</option><option value="h2">제목 2</option><option value="h3">제목 3</option><option value="h4">제목 4</option><option value="h5">제목 5</option></select></label>
-            <label><span>크기</span><div class="custom-format-number-control"><input type="number" min="6" max="160" data-custom-control="fontSize"><span class="size-stepper custom-format-size-stepper" aria-label="서식 글씨 크기 조절"><button class="size-up" type="button" data-custom-font-step="1" aria-label="글씨 크기 1px 키우기"></button><button class="size-down" type="button" data-custom-font-step="-1" aria-label="글씨 크기 1px 줄이기"></button></span></div></label>
-            <label><span>정렬</span><select data-custom-control="textAlign"><option value="left">왼쪽</option><option value="center">가운데</option><option value="right">오른쪽</option><option value="justify">양쪽</option></select></label>
+            <label><span>글자 크기</span><div class="custom-format-number-control"><input type="number" min="6" max="160" data-custom-control="fontSize"><span class="custom-format-unit">px</span><span class="size-stepper custom-format-size-stepper" aria-label="서식 글씨 크기 조절"><button class="size-up" type="button" data-custom-font-step="1" aria-label="글씨 크기 1px 키우기"></button><button class="size-down" type="button" data-custom-font-step="-1" aria-label="글씨 크기 1px 줄이기"></button></span></div></label>
+            <label><span>글자 간격</span><div class="custom-format-number-control custom-format-letter-spacing"><input type="number" min="-5" max="20" step="0.1" data-custom-control="letterSpacing"><span class="custom-format-unit">px</span><span class="size-stepper custom-format-size-stepper" aria-label="글자 간격 조절"><button class="size-up" type="button" data-custom-letter-step="0.1" aria-label="글자 간격 늘리기"></button><button class="size-down" type="button" data-custom-letter-step="-0.1" aria-label="글자 간격 줄이기"></button></span></div></label>
           </div>
-          <div class="custom-format-inline-tools"><button type="button" data-custom-toggle="bold"><b>B</b></button><button type="button" data-custom-toggle="italic"><i>I</i></button><button type="button" data-custom-toggle="underline"><u>U</u></button></div>
+          <div class="custom-format-inline-tools"><button type="button" data-custom-toggle="bold" title="굵게" aria-label="굵게"><b>B</b></button><button type="button" data-custom-toggle="italic" title="기울임" aria-label="기울임"><i>I</i></button><button type="button" data-custom-toggle="underline" title="밑줄" aria-label="밑줄"><u>U</u></button><span class="custom-format-inline-separator"></span><button type="button" data-custom-align="left" title="왼쪽 정렬" aria-label="왼쪽 정렬"><svg viewBox="0 0 18 18" aria-hidden="true"><path d="M3 4h12M3 8h8M3 12h12M3 16h8"/></svg></button><button type="button" data-custom-align="center" title="가운데 정렬" aria-label="가운데 정렬"><svg viewBox="0 0 18 18" aria-hidden="true"><path d="M3 4h12M5 8h8M3 12h12M5 16h8"/></svg></button><button type="button" data-custom-align="right" title="오른쪽 정렬" aria-label="오른쪽 정렬"><svg viewBox="0 0 18 18" aria-hidden="true"><path d="M3 4h12M7 8h8M3 12h12M7 16h8"/></svg></button></div>
           <div class="custom-format-color-row">
             <div class="custom-format-color-control"><span>글자색</span><button class="custom-format-color-button" type="button" data-custom-color-open="color" aria-expanded="false"><i class="custom-format-color-chip"></i><code class="custom-format-color-code"></code><span class="custom-format-color-chevron">▼</span></button></div>
             <div class="custom-format-color-control"><span>배경색</span><button class="custom-format-color-button" type="button" data-custom-color-open="backgroundColor" aria-expanded="false"><i class="custom-format-color-chip"></i><code class="custom-format-color-code"></code><span class="custom-format-color-chevron">▼</span></button></div>
@@ -13467,8 +13519,8 @@ function customFormatEditor(preset=null,source=null){
               <label class="cp-hex-field"><span class="cp-hex-prefix">#</span><input class="cp-hex" data-custom-color-hex maxlength="6" spellcheck="false" aria-label="색상 코드"></label>
               <div class="cp-quick" data-custom-color-quick></div>
             </div>
-            <details class="cp-section recent-colors" open><summary>최근 사용</summary><div class="cp-swatches" data-custom-color-history></div></details>
-            <details class="cp-section" open><summary>저장됨 <small>우클릭으로 삭제</small></summary><div class="cp-swatches" data-custom-color-saved></div><div class="cp-save-row"><button class="cp-save-btn" type="button" data-custom-color-default>기본</button><button class="cp-save-btn primary" type="button" data-custom-color-save>색 저장</button></div></details>
+            <details class="cp-section recent-colors" open><summary>최근 사용 <small>우클릭으로 저장</small></summary><div class="cp-swatches" data-custom-color-history></div></details>
+            <details class="cp-section" open><summary>저장됨 <small>우클릭으로 삭제</small></summary><div class="cp-swatches" data-custom-color-saved></div><div class="cp-save-row"><button class="cp-save-btn" type="button" data-custom-color-default>초기화</button></div></details>
           </div>
           <section class="custom-format-editor-section" style="margin-top:12px">
             <strong class="custom-format-editor-section-title">미리보기</strong>
@@ -13480,7 +13532,7 @@ function customFormatEditor(preset=null,source=null){
           <section class="custom-format-editor-section">
             <strong class="custom-format-editor-section-title">저장 정보</strong>
             <label><span>서식명</span><input type="text" maxlength="60" data-custom-meta="name"></label>
-            <label class="custom-format-meta-field"><span>폴더</span><select data-custom-meta="folder"><option value="">개별 서식</option>${store.folders.map(folder=>`<option value="${htmlEsc(folder.id)}">${htmlEsc(folder.name)}</option>`).join('')}</select></label>
+            <label class="custom-format-meta-field"><span>폴더</span><span class="custom-format-folder-select"><select data-custom-meta="folder"><option value="">개별 서식</option>${store.folders.map(folder=>`<option value="${htmlEsc(folder.id)}">${htmlEsc(folder.name)}</option>`).join('')}</select><button type="button" data-custom-folder-add title="폴더 추가" aria-label="폴더 추가">＋</button></span></label>
             <label class="custom-format-meta-field"><span>단축키</span><button class="custom-format-shortcut-button" type="button" data-custom-shortcut-record></button><small class="custom-format-shortcut-help">버튼을 누른 뒤 원하는 키 조합을 입력하세요.</small></label>
           </section>
           <section class="custom-format-editor-section">
@@ -13501,7 +13553,7 @@ function customFormatEditor(preset=null,source=null){
     meta('folder').value=initial.folderId;
     control('blockTag').value=initial.blockTag;
     control('fontSize').value=initial.fontSize;
-    control('textAlign').value=initial.textAlign;
+    control('letterSpacing').value=initial.letterSpacing;
     values.color=customFormatColor(initial.color,'#111111');
     values.backgroundColor=customFormatColor(initial.backgroundColor,'transparent');
     preview.textContent=initial.previewText;
@@ -13562,15 +13614,17 @@ function customFormatEditor(preset=null,source=null){
     const refresh=()=>{
       Object.assign(preview.style,{
         fontSize:`${values.fontSize}px`,color:values.color,backgroundColor:values.backgroundColor==='transparent'?'transparent':values.backgroundColor,
+        letterSpacing:`${values.letterSpacing}px`,
         fontWeight:values.bold?'700':'400',fontStyle:values.italic?'italic':'normal',
         textDecoration:values.underline?'underline':'none'
       });
       preview.parentElement.style.justifyContent={left:'flex-start',center:'center',right:'flex-end',justify:'stretch'}[values.textAlign]||'flex-start';
       preview.style.textAlign=values.textAlign;
       wrap.querySelectorAll('[data-custom-toggle]').forEach(button=>button.setAttribute('aria-pressed',String(!!values[button.dataset.customToggle])));
+      wrap.querySelectorAll('[data-custom-align]').forEach(button=>button.setAttribute('aria-pressed',String(values.textAlign===button.dataset.customAlign)));
     };
-    ['blockTag','fontSize','textAlign'].forEach(name=>control(name).addEventListener('input',event=>{
-      values[name]=name==='fontSize'?Math.max(6,Math.min(160,Number(event.target.value)||14)):event.target.value;
+    ['blockTag','fontSize','letterSpacing'].forEach(name=>control(name).addEventListener('input',event=>{
+      values[name]=name==='fontSize'?Math.max(6,Math.min(160,Number(event.target.value)||14)):name==='letterSpacing'?Math.max(-5,Math.min(20,Number(event.target.value)||0)):event.target.value;
       setFieldChecked(name,true);
       refresh();
     }));
@@ -13579,6 +13633,19 @@ function customFormatEditor(preset=null,source=null){
       input.value=String(Math.max(6,Math.min(160,(Number(input.value)||14)+Number(button.dataset.customFontStep))));
       input.dispatchEvent(new Event('input',{bubbles:true}));
     }));
+    wrap.querySelectorAll('[data-custom-letter-step]').forEach(button=>button.addEventListener('click',()=>{
+      const input=control('letterSpacing');
+      input.value=String(Math.round(Math.max(-5,Math.min(20,(Number(input.value)||0)+Number(button.dataset.customLetterStep)))*10)/10);
+      input.dispatchEvent(new Event('input',{bubbles:true}));
+    }));
+    wrap.querySelector('[data-custom-folder-add]').addEventListener('click',async()=>{
+      const name=await requestCustomFormatName('새 서식 폴더','','폴더명');
+      if(!name)return;
+      const folder={id:customFormatId('folder'),name,collapsed:false};
+      store.folders.push(folder);saveCustomFormats(store);
+      const option=document.createElement('option');option.value=folder.id;option.textContent=folder.name;
+      meta('folder').appendChild(option);meta('folder').value=folder.id;
+    });
     const colorPanel=wrap.querySelector('[data-custom-color-panel]');
     const colorPicker=colorPanel.querySelector('[data-custom-color-picker]');
     const colorHex=colorPanel.querySelector('[data-custom-color-hex]');
@@ -13601,6 +13668,20 @@ function customFormatEditor(preset=null,source=null){
       chip.style.background=value==='transparent'?'transparent':value;
       button.querySelector('.custom-format-color-code').textContent=value==='transparent'?'없음':value;
       button.setAttribute('aria-expanded',String(!colorPanel.classList.contains('hidden')&&button.dataset.customColorOpen===colorChannel));
+    });
+    const positionColorPanel=button=>requestAnimationFrame(()=>{
+      if(colorPanel.classList.contains('hidden'))return;
+      const buttonRect=button.getBoundingClientRect();
+      const panelRect=colorPanel.getBoundingClientRect();
+      const gap=8,preferredLeft=colorChannel==='backgroundColor'?buttonRect.right+gap:buttonRect.left-panelRect.width-gap;
+      let left=Math.max(8,Math.min(innerWidth-panelRect.width-8,preferredLeft));
+      let top=Math.max(8,Math.min(innerHeight-panelRect.height-8,buttonRect.top));
+      if((colorChannel==='color'&&preferredLeft<8)||(colorChannel==='backgroundColor'&&preferredLeft+panelRect.width>innerWidth-8)){
+        left=Math.max(8,Math.min(innerWidth-panelRect.width-8,buttonRect.left));
+        top=buttonRect.bottom+6;if(top+panelRect.height>innerHeight-8)top=Math.max(8,buttonRect.top-panelRect.height-6);
+      }
+      colorPanel.style.left=`${Math.round(left)}px`;
+      colorPanel.style.top=`${Math.round(top)}px`;
     });
     const setCustomFormatColor=(value,{recent=false}={})=>{
       if(value==='transparent'){
@@ -13673,7 +13754,7 @@ function customFormatEditor(preset=null,source=null){
       });
       fillColorSection(colorHistory,history,false);
       fillColorSection(colorSaved,saved,true);
-      colorDefault.textContent=colorChannel==='backgroundColor'?'없음':'기본';
+      colorDefault.textContent='초기화';
       const current=values[colorChannel]||colorFallback();
       const pickerColor=current==='transparent'?'#ffffff':current;
       setHexInputValue(colorHex,pickerColor);
@@ -13698,12 +13779,8 @@ function customFormatEditor(preset=null,source=null){
       const wasOpen=!colorPanel.classList.contains('hidden')&&colorChannel===next;
       colorChannel=next;
       colorPanel.classList.toggle('hidden',wasOpen);
-      if(!wasOpen){
-        const mainRect=wrap.querySelector('.custom-format-editor-main').getBoundingClientRect();
-        const buttonRect=button.getBoundingClientRect();
-        colorPanel.style.top=`${Math.round(buttonRect.bottom-mainRect.top+6)}px`;
-      }
       renderCustomFormatColors();
+      if(!wasOpen)positionColorPanel(button);
     }));
     colorHex.addEventListener('input',event=>{
       const cleaned=event.target.value.replace(/[^0-9a-f]/gi,'').slice(0,6);
@@ -13745,9 +13822,6 @@ function customFormatEditor(preset=null,source=null){
       savePaletteColor(colorType(),values[colorChannel]);
       renderCustomFormatColors();
     });
-    colorPanel.querySelector('[data-custom-color-save]').addEventListener('click',event=>{
-      event.stopPropagation();savePaletteColor(colorType(),values[colorChannel]);renderCustomFormatColors();
-    });
     colorDefault.addEventListener('click',event=>{
       event.stopPropagation();
       setCustomFormatColor(colorFallback(),{recent:false});
@@ -13765,6 +13839,11 @@ function customFormatEditor(preset=null,source=null){
       const field=button.dataset.customToggle;
       values[field]=!values[field];
       setFieldChecked(field,values[field]);
+      refresh();
+    }));
+    wrap.querySelectorAll('[data-custom-align]').forEach(button=>button.addEventListener('click',()=>{
+      values.textAlign=button.dataset.customAlign;
+      setFieldChecked('textAlign',true);
       refresh();
     }));
     const close=result=>{window.removeEventListener('keydown',recordShortcut,true);wrap.remove();resolve(result)};
@@ -13819,6 +13898,7 @@ function applyCustomFormatPreset(preset,{deferSync=false}={}){
     ].filter(Boolean)).forEach(preserveTableGeometry);
     const styles={};
     if(fields.has('fontSize'))styles.fontSize=`${Number(preset.fontSize)||14}px`;
+    if(fields.has('letterSpacing'))styles.letterSpacing=`${Number(preset.letterSpacing)||0}px`;
     if(fields.has('color'))styles.color=preset.color||'';
     if(fields.has('backgroundColor'))styles.backgroundColor=preset.backgroundColor||'transparent';
     if(fields.has('bold'))styles.fontWeight=preset.bold?'700':'400';
@@ -13829,6 +13909,7 @@ function applyCustomFormatPreset(preset,{deferSync=false}={}){
     if(cells.length){
       const cellStyles={
         ...(fields.has('fontSize')?{'font-size':`${Number(preset.fontSize)||14}px`}:{}),
+        ...(fields.has('letterSpacing')?{'letter-spacing':`${Number(preset.letterSpacing)||0}px`}:{}),
         ...(fields.has('color')?{color:preset.color||'inherit'}:{}),
         ...(fields.has('backgroundColor')?{'background-color':preset.backgroundColor||'transparent'}:{}),
         ...(fields.has('bold')?{'font-weight':preset.bold?'700':'400'}:{}),
@@ -13855,6 +13936,7 @@ function applyCustomFormatPreset(preset,{deferSync=false}={}){
   if(previewRangeCrossesBlocks(range)){
     const styles={
       ...(fields.has('fontSize')?{'font-size':`${Number(preset.fontSize)||14}px`}:{}),
+      ...(fields.has('letterSpacing')?{'letter-spacing':`${Number(preset.letterSpacing)||0}px`}:{}),
       ...(fields.has('color')?{color:preset.color||'inherit'}:{}),
       ...(fields.has('backgroundColor')?{'background-color':preset.backgroundColor||'transparent'}:{}),
       ...(fields.has('bold')?{'font-weight':preset.bold?'700':'400'}:{}),
@@ -13874,6 +13956,7 @@ function applyCustomFormatPreset(preset,{deferSync=false}={}){
   stripSelectedCopiedTextFormatting(fragment,fields);
   const span=document.createElement('span');
   if(fields.has('fontSize'))span.style.fontSize=`${Number(preset.fontSize)||14}px`;
+  if(fields.has('letterSpacing'))span.style.letterSpacing=`${Number(preset.letterSpacing)||0}px`;
   if(fields.has('color'))span.style.setProperty('color',preset.color||'inherit');
   if(fields.has('backgroundColor'))span.style.setProperty('background-color',preset.backgroundColor||'transparent');
   if(fields.has('bold'))span.style.fontWeight=preset.bold?'700':'400';
@@ -16060,7 +16143,7 @@ document.addEventListener('selectionchange',()=>{
   const range=selection?.rangeCount?selection.getRangeAt(0):null;
   if(range&&els.preview.contains(range.commonAncestorContainer)||document.activeElement===els.editor)scheduleFormatStateRefresh();
 });
-const MAX_CHIST=16,MAX_CSAVE=16,CUSTOM_THEME_HISTORY_MAX=16;
+const MAX_CHIST=16,MAX_CSAVE=64,CUSTOM_THEME_HISTORY_MAX=16;
 function loadC(k){try{return JSON.parse(localStorage.getItem(k))||[]}catch{return[]}}
 function saveC(k,a){localStorage.setItem(k,JSON.stringify(a))}
 const cs={tHist:loadC('md-c-th'),tSave:loadC('md-c-ts'),bHist:loadC('md-c-bh'),bSave:loadC('md-c-bs')};
@@ -16339,9 +16422,8 @@ tableSizePanel.innerHTML=`
   </section>
   <section class="table-mode-section table-delimited" id="table-delimited-section" hidden>
     <label class="table-delimiter-title">구분할 텍스트<textarea id="table-delimited-text" placeholder="이름, 점수&#10;민지, 95&#10;서준, 88"></textarea></label>
-    <span class="table-delimiter-title">구분자 · 여러 개 선택 가능</span>
     <div class="table-delimiter-options">
-      <label class="table-delimiter-option"><input type="checkbox" value="auto" checked>자동 감지</label>
+      <label class="table-delimiter-option"><input type="checkbox" value="auto" checked><span>자동 감지</span><span class="table-delimiter-info" tabindex="0" aria-label="자동 감지 설명">?<span role="tooltip">각 줄을 같은 칸 수로 가장 잘 나누는 구분자를 자동으로 찾습니다.</span></span></label>
       <label class="table-delimiter-option"><input type="checkbox" value="tab">탭</label>
       <label class="table-delimiter-option"><input type="checkbox" value="comma">쉼표</label>
       <label class="table-delimiter-option"><input type="checkbox" value="space">띄어쓰기</label>
@@ -16349,7 +16431,7 @@ tableSizePanel.innerHTML=`
       <label class="table-delimiter-option"><input type="checkbox" value="custom">기타</label>
     </div>
     <label class="table-custom-delimiter-wrap" id="table-custom-delimiter-wrap" hidden><span class="table-delimiter-title">기타 구분자</span><input id="table-custom-delimiter" type="text" maxlength="8" placeholder="예: ; 또는 ::"></label>
-    <div class="table-delimiter-help">자동 감지는 탭·쉼표·띄어쓰기·/·세미콜론·| 중에서 여러 줄에 반복되고, 각 줄의 열 수가 가장 일정해지는 문자를 선택합니다. <span class="table-delimiter-status" id="table-delimiter-status"></span></div>
+    <div class="table-delimiter-help"><span class="table-delimiter-status" id="table-delimiter-status"></span></div>
     <div class="table-data-preview" id="table-data-preview" aria-live="polite"></div>
     <button class="table-custom-submit" id="table-delimited-submit" type="button">텍스트를 표로 변환</button>
   </section>`;
@@ -17429,7 +17511,7 @@ function closeGuideModal(wrap){
 const EN_TEXT={
   '``[표시 문구](링크) 형식으로 입력해 주세요.':'Use the ``[label](link) format.',
   '스프레드시트 모듈을 불러오지 못했습니다. 다시 시도해 주세요.':'Could not load spreadsheet support. Please try again.',
-  '홈으로 이동':'Home','설정 열기':'Settings','설정':'Settings','설정 분류':'Settings categories','일반':'General','변환':'Convert','편집':'Edit','병합':'Merge',
+  '홈으로 이동':'Home','설정 열기':'Settings','설정':'Settings','설정 검색':'Search settings','일치하는 설정이 없습니다.':'No matching settings.','문서와 편집 환경을 원하는 방식으로 조정합니다.':'Adjust document and editing preferences.','설정 분류':'Settings categories','일반':'General','변환':'Convert','편집':'Edit','병합':'Merge',
   '파일 [0]':'Files [0]','파일':'Files','문서':'Document','로컬':'Local','로컬 [0]':'Local [0]','업로드된 파일':'Uploaded files','업로드된 파일 [0]':'Uploaded files [0]',
   '문서 작업':'Document workspace','작업할 파일':'Files to work with','작업할 파일을 여기에 놓으세요':'Drop files here',
   '선택한 문서':'Selected document','업로드된 문서 없음':'No document uploaded','저장할 이름':'Save as',
@@ -17464,7 +17546,7 @@ const EN_TEXT={
   'TTF, OTF, WOFF, WOFF2 파일을 업로드할 수 있습니다.':'Upload TTF, OTF, WOFF, or WOFF2 font files.','폰트를 확인하고 저장하는 중...':'Checking and saving fonts...','폰트를 불러오지 못했습니다.':'Could not load the font.',
   '이미지':'Images','업로드한 이미지가 없습니다.':'No uploaded images.','이미지 정보':'Image details','파일명':'File name','확장자':'Extension','경로':'Path','파일 크기':'File size','이미지 크기':'Dimensions','확인 중...':'Checking...','확인할 수 없음':'Unavailable','사용 중인 업로드 MD':'Uploaded Markdown files using this image','업로드된 MD에서 이 이미지를 참조하지 않습니다.':'No uploaded Markdown file references this image.',
   '닫기':'Close','완료':'Done','취소':'Cancel','확인':'OK','복구':'Restore','작업 복구':'Restore workspace',
-  '브라우저 저장소가 지워지기 전까지 이 기록을 복구할 수 있습니다.':'This workspace can be restored until the browser storage is cleared.',
+  '브라우저 저장소가 지워지기 전까지 이 기록을 복구할 수 있습니다.':'This workspace can be restored until the browser storage is cleared.','복구하지 않아도 이 기록은 브라우저 저장소를 지우기 전까지 남아 있습니다.':'This recovery copy remains available until browser storage is cleared.','에 저장된 문서':' · saved documents:','를 찾았습니다.':' found.',
   '작성 옵션':'Writing options','보기 옵션':'View options','분할 옵션':'Split options','기능 찾기':'Find a feature','미리보기':'Preview','분할 화면':'Split screen','고급 기능':'Advanced','일치하는 옵션이 없습니다.':'No matching options.','Enter로 줄바꿈':'Line break with Enter','Enter를 누른 위치에서 바로 줄바꿈':'Insert a line break where Enter is pressed',
   '문서 분할 편집':'Split document editing','다른 문서를 좌우에 배치해 동시에 편집':'Place documents side by side and edit them together','분할할 문서 선택':'Choose a document for split view','문서 분할 편집은 데스크톱 화면에서만 사용할 수 있습니다.':'Split document editing is available on desktop screens only.',
   '분할 문서 스크롤 동기화':'Sync split document scrolling','한쪽을 내린 거리만큼 다른 쪽도 이동':'Move the other document by the same scroll distance','한 문서를 내린 거리만큼 다른 문서도 함께 이동합니다.':'Moves the other document by the same distance you scroll one document.',
@@ -17560,7 +17642,7 @@ const EN_TEXT={
   '수평선':'Horizontal rule','줄바꿈':'Line break','페이지 구분':'Page break','인용':'Quote','중첩 인용':'Nested quote','각주':'Footnote','출처 인용':'Citation','참고문헌':'Bibliography','출처':'Source',
   '인라인 코드':'Inline code','코드 블록':'Code block','순서없는 목록':'Unordered list','순서있는 목록':'Ordered list',
   '빈 표 생성':'Create empty table','데이터로 표 만들기':'Create table from data','행·열 직접 입력...':'Enter rows and columns…',
-  '사용자 지정 테마':'Custom theme','배경색':'Background','글자색':'Text','인용선':'Quote line','적용':'Apply','빠른 색상':'Quick colors','최근 사용':'Recent','저장됨':'Saved','우클릭으로 삭제':'Right-click to delete','색 저장':'Save color','초기화':'Reset','글자색 초기화':'Reset text color','배경색 초기화':'Reset background color','인용문 디자인 복사':'Copy quote design','인용문 디자인 붙여넣기':'Paste quote design','모든 인용선에 이 색상 적용':'Apply this color to all quote lines','모든 인용문 배경에 이 색상 적용':'Apply this color to all quote backgrounds','색상 초기화':'Reset color',
+  '사용자 지정 테마':'Custom theme','배경색':'Background','글자색':'Text','인용선':'Quote line','적용':'Apply','빠른 색상':'Quick colors','최근 사용':'Recent','저장됨':'Saved','우클릭으로 저장':'Right-click to save','우클릭으로 삭제':'Right-click to delete','초기화':'Reset','글자색 초기화':'Reset text color','배경색 초기화':'Reset background color','인용문 디자인 복사':'Copy quote design','인용문 디자인 붙여넣기':'Paste quote design','모든 인용선에 이 색상 적용':'Apply this color to all quote lines','모든 인용문 배경에 이 색상 적용':'Apply this color to all quote backgrounds','색상 초기화':'Reset color',
   '색 조절':'Color adjustment','저장된 색 없음':'No saved colors','사용 기록 없음':'No recent colors','기본':'Default'
   ,'사이드바 접기':'Collapse sidebar','사이드바 보기':'Sidebar view','화면 테마 도움말':'Theme help','파일을 현재 문서에 삽입':'Insert file into the current document',
   '사용자 지정 서식 (Ctrl+Alt+S)':'Custom formatting (Ctrl+Alt+S)','서식 목록':'Style list','글씨 크기(px)':'Font size (px)','글씨 크기 목록':'Font size list',
@@ -17571,7 +17653,7 @@ const EN_TEXT={
   ,'새 문서.md':'New document.md','폴더 추가':'Add folder','서식 글씨 크기 조절':'Adjust style font size','빠른 편집 대기 시간':'Quick-edit delay',
   '새 사용자 지정 서식':'New custom style','왼쪽에서 서식을 만들고, 오른쪽에서 이름과 저장할 속성을 정합니다.':'Create the style on the left, then set its name and saved properties on the right.',
   '서식 설정':'Style settings','아래 값을 바꾸면 해당 속성이 자동으로 저장 항목에 포함됩니다.':'Changing a value below automatically includes that property in the saved style.',
-  '정렬':'Alignment','없음':'None','미리보기':'Preview','문구를 직접 바꿔 저장 목록에서 보일 예시를 확인할 수 있습니다.':'Edit the text to preview how it will appear in the saved-style list.',
+  '정렬':'Alignment','글자 간격':'Letter spacing','글자 간격 조절':'Adjust letter spacing','글자 간격 늘리기':'Increase letter spacing','글자 간격 줄이기':'Decrease letter spacing','없음':'None','미리보기':'Preview','문구를 직접 바꿔 저장 목록에서 보일 예시를 확인할 수 있습니다.':'Edit the text to preview how it will appear in the saved-style list.',
   '저장 정보':'Save information','서식명':'Style name','폴더':'Folder','저장할 항목':'Properties to save','체크한 속성만 텍스트에 적용됩니다.':'Only checked properties are applied to the text.',
   '미리보기 텍스트':'Preview text','단축키가 해제되었습니다.':'No shortcut assigned.','변경하려면 다시 누르세요. Delete를 누르면 해제됩니다.':'Click to change it. Press Delete to clear.',
   '버튼을 누른 뒤 원하는 키 조합을 입력하세요.':'Click the button, then press the shortcut you want.','Esc는 취소, Delete는 단축키 해제입니다.':'Esc cancels; Delete clears the shortcut.','Ctrl 또는 Alt와 다른 키를 함께 입력하세요.':'Use Ctrl or Alt with another key.',
@@ -17598,9 +17680,9 @@ const EN_TEXT={
   '왼쪽':'Left','가운데':'Center','오른쪽':'Right','양쪽':'Justify','새 서식':'New style',
   '자주 쓰는 글자 크기와 색상 등의 조합을 저장해 두고, 선택한 문장에 한 번에 적용합니다.':'Save frequently used combinations of font size, color, and other properties, then apply them to selected text at once.',
   '일반 문장 사이의':'Within a regular sentence,','선택한 문장':'selected text','에 저장한 서식이 적용됩니다.':'receives the saved formatting.','저장된 서식':'Saved style','강조 문구':'Emphasis','클릭':'Click','선택 → 저장된 서식 클릭 → 즉시 적용':'Select → click a saved style → apply instantly',
-  '행':'Rows','열':'Columns','빈 표 만들기':'Create empty table','구분할 텍스트':'Delimited text','구분자 · 여러 개 선택 가능':'Delimiters · select multiple','자동 감지':'Auto detect','탭':'Tab','쉼표':'Comma','띄어쓰기':'Space','기타':'Other','기타 구분자':'Other delimiter','예: ; 또는 ::':'e.g. ; or ::',
+  '행':'Rows','열':'Columns','빈 표 만들기':'Create empty table','구분할 텍스트':'Delimited text','구분자 · 여러 개 선택 가능':'Delimiters · select multiple','자동 감지':'Auto detect','자동 감지 설명':'Auto-detect help','탭':'Tab','쉼표':'Comma','띄어쓰기':'Space','기타':'Other','기타 구분자':'Other delimiter','예: ; 또는 ::':'e.g. ; or ::','배':'×',
   '이름, 점수\n민지, 95\n서준, 88':'Name, Score\nJamie, 95\nAlex, 88',
-  '자동 감지는 탭·쉼표·띄어쓰기·/·세미콜론·| 중에서 여러 줄에 반복되고, 각 줄의 열 수가 가장 일정해지는 문자를 선택합니다.':'Auto detect chooses the character among tabs, commas, spaces, slashes, semicolons, and pipes that repeats across lines and produces the most consistent column count.',
+  '각 줄을 같은 칸 수로 가장 잘 나누는 구분자를 자동으로 찾습니다.':'Automatically finds the delimiter that divides each line into the most consistent number of columns.',
   '입력 예시':'Input preview','텍스트를 표로 변환':'Convert text to table',
   '링크 수정':'Edit link','링크 삽입':'Insert link','미리보기':'Preview','표시할 텍스트':'Display text','비워두면 링크 주소를 표시':'Leave blank to display the link URL','링크 주소':'Link URL','표시 형식':'Display style','일반 링크':'Standard link','기존 밑줄 링크':'Standard underlined link','출처 칩':'Source chip','둥근 출처 표시':'Rounded source label','링크 주소를 입력해 주세요.':'Enter a link URL.',
   '수식 입력':'Insert equation','수식은 표준 Markdown의 $...$ 또는 $$...$$ 형태로 저장됩니다.':'Equations are saved as standard Markdown using $...$ or $$...$$.','인라인':'Inline','블록':'Block','행렬':'Matrix','수식을 입력해 주세요.':'Enter an equation.','수식 문법을 확인해 주세요.':'Check the equation syntax.',
@@ -17614,7 +17696,7 @@ const EN_TEXT={
   '문장 중 강조할 부분에 형광펜처럼 배경색을 표시합니다.':'Highlights part of a sentence with a marker-like background.','회의는 ==오후 3시==에 시작합니다.':'The meeting starts at ==3 PM==.','회의는':'The meeting starts at','오후 3시':'3 PM','에 시작합니다.':'.',
   '찾을 내용':'Find','바꿀 내용':'Replace with','비워두면 찾은 내용을 삭제합니다':'Leave blank to delete matches','대소문자 구분':'Match case','단어 전체':'Whole words','다음 찾기':'Find next','바꾸기':'Replace','모두 바꾸기':'Replace all','일치 항목 없음':'No matches','원문에서 바꿀 위치를 찾지 못했습니다':'Could not locate the match in the source'
   ,'표 작업 실패':'Table operation failed','표를 변경하지 못해 작업 전 상태로 복구했습니다.':'The table could not be changed and was restored to its previous state.'
-  ,'파일 열기':'Open file','문서 열기':'Open document','폴더 열기':'Open folder','문서로 저장':'Save as document','PDF 저장':'Save PDF','MD 저장':'Save MD','Word 저장 (.docx)':'Save as Word (.docx)','한글 저장 (.hwpx)':'Save as Hangul (.hwpx)','ZIP 저장':'Save ZIP','변경된 문서만':'Changed documents only','문서 선택…':'Select documents…','폴더 전체':'Entire folder',
+  ,'파일 열기':'Open file','문서 열기':'Open document','폴더 열기':'Open folder','문서로 저장':'Save as document','PDF 저장':'Save PDF','MD 저장':'Save MD','Word 저장 (.docx)':'Save as Word (.docx)','한글 저장 (.hwpx)':'Save as Hangul (.hwpx)','ZIP 저장':'Save ZIP','ZIP에 포함':'Include in ZIP','변경된 문서만':'Changed documents only','문서 선택…':'Select documents…','폴더 전체':'Entire folder',
   '문서 저장 중':'Saving document','현재 문서 변환이 끝난 뒤 다시 시도해 주세요.':'Wait for the current conversion to finish, then try again.',
   'PDF는 한 번에 문서 하나를 선택해 주세요.':'Select one document at a time when saving as PDF.','목차 수정 실패':'Could not update table of contents','원문에서 선택한 목차를 찾지 못했습니다. 미리보기를 새로 고친 뒤 다시 시도해 주세요.':'Could not find the selected table of contents in the source. Refresh Preview and try again.',
   '미리보기 축소':'Zoom Preview out','미리보기 확대':'Zoom Preview in','배율 낮추기':'Zoom out','배율 높이기':'Zoom in','배율 5% 낮추기':'Decrease zoom by 5%','배율 5% 높이기':'Increase zoom by 5%','PDF 파일에는 적용되지 않는 보기 배율':'Preview zoom does not affect PDF files',
@@ -17641,7 +17723,7 @@ const EN_TEXT={
   '루트':'Root','단일문서':'Single document','폴더 이름을 입력해 주세요.':'Enter a folder name.','같은 이름의 폴더가 있습니다.':'A folder with that name already exists.','폴더 복제':'Duplicate folder','폴더 이름 변경':'Rename folder','이동할 수 없음':'Cannot move','대상 위치에 같은 이름의 파일 또는 폴더가 있습니다.':'A file or folder with the same name exists at the destination.',
   '업로드된 MD에서 참조를 찾지 못했습니다.':'No references were found in the uploaded Markdown.','문서를 열면 제목과 문단 탐색이 표시됩니다.':'Open a document to browse its headings and paragraphs.','펼치기':'Expand','접기':'Collapse','제목 서식이 없습니다.':'No heading styles.','해시태그':'Hashtags','사용된 해시태그가 없습니다.':'No hashtags used.','해시태그 제거':'Remove hashtag',
   '파일 이름을 입력해 주세요.':'Enter a file name.','같은 위치에 동일한 이름의 파일이 있습니다.':'A file with the same name exists in this location.','PDF → MD 자동 선택':'PDF → MD selected automatically','MD → PDF 자동 선택':'MD → PDF selected automatically','목차':'Table of contents','PDF 변환':'PDF conversion','PDF 변환 완료':'PDF conversion complete','암호가 설정된 PDF입니다. 암호를 해제한 파일을 열어 주세요.':'This PDF is password-protected. Open an unlocked copy.','PDF 파일이 손상되었거나 올바른 PDF 형식이 아닙니다.':'The PDF is damaged or invalid.','파일과 네트워크 연결을 확인해 주세요.':'Check the file and network connection.','PDF 변환 실패':'PDF conversion failed','미니 프리뷰 닫기':'Close mini preview',
-  '사용자 지정 글꼴':'Custom font','현재 지역 글꼴 확인':'Check local fonts','저장할 문서 없음':'No documents to save','조건에 맞는 마크다운 문서가 없습니다.':'No Markdown documents match the criteria.','ZIP 저장 중':'Saving ZIP','현재 ZIP 파일을 만든 뒤 다시 시도해 주세요.':'Wait for the current ZIP file to finish, then try again.','ZIP 파일을 만드는 중…':'Creating ZIP file…','ZIP 저장 실패':'ZIP export failed','ZIP 파일을 만들지 못했습니다. 잠시 후 다시 시도해 주세요.':'Could not create the ZIP file. Try again shortly.','먼저 마크다운 문서를 열어 주세요.':'Open a Markdown document first.','선택한 문서 없음':'No documents selected','ZIP에 담을 문서를 하나 이상 선택해 주세요.':'Select at least one document for the ZIP.','ZIP에 담을 문서 선택':'Select documents for ZIP','선택한 마크다운 문서의 폴더 경로를 유지해서 저장합니다.':'Saves the selected Markdown documents while preserving their folder paths.','선택 문서 ZIP 저장':'Save selected documents as ZIP',
+  '사용자 지정 글꼴':'Custom font','현재 지역 글꼴 확인':'Check local fonts','저장할 문서 없음':'No documents to save','조건에 맞는 마크다운 문서가 없습니다.':'No Markdown documents match the criteria.','ZIP 저장 중':'Saving ZIP','현재 ZIP 파일을 만든 뒤 다시 시도해 주세요.':'Wait for the current ZIP file to finish, then try again.','ZIP 파일을 만드는 중…':'Creating ZIP file…','ZIP 저장 실패':'ZIP export failed','ZIP 파일을 만들지 못했습니다. 잠시 후 다시 시도해 주세요.':'Could not create the ZIP file. Try again shortly.','먼저 마크다운 문서를 열어 주세요.':'Open a Markdown document first.','선택한 문서 없음':'No documents selected','ZIP에 담을 문서를 하나 이상 선택해 주세요.':'Select at least one document for the ZIP.','ZIP에 담을 문서 선택':'Select documents for ZIP','ZIP 파일에 넣을 문서를 선택하세요. 폴더에 있던 문서는 기존 폴더 위치 그대로 저장됩니다.':'Choose the documents to include in the ZIP. Documents from folders keep their original folder locations.','선택 문서 ZIP 저장':'Save selected documents as ZIP',
   '스프레드시트':'Spreadsheet','접기 또는 펼치기':'Collapse or expand','콜아웃 제목':'Callout title','PDF 배율 조절':'Adjust PDF scale','미리보기 배율 (PDF 파일에는 적용되지 않음)':'Preview zoom (does not affect PDF files)','폴더 이름':'Folder name','폴더 삭제':'Delete folder','서식 수정':'Edit style','예: 시험 전 핵심 정리':'e.g. Key review before the exam','정리할 내용을 입력하세요.':'Enter the content to summarize.','저자, 제목, 발행처, 연도':'Author, title, publisher, year','참고문헌 추가':'Add bibliography','축소':'Zoom out','확대':'Zoom in','> 텍스트':'> text','>> 텍스트':'>> text','화면 테마는 PDF에 적용됩니다. MD 파일에는 테마 정보가 저장되지 않습니다.':'The screen theme is applied to PDF files. Theme information is not saved in MD files.','문서 목록 접기':'Collapse document list',
   '페이지 분할 기능을 초기화하지 못했습니다.':'Could not initialize pagination.','페이지 분할 모듈을 불러오지 못했습니다.':'Could not load the pagination module.','페이지를 나누는 중...':'Paginating…','PDF 준비 실패':'Could not prepare PDF','인쇄 페이지를 준비하지 못했습니다.':'Could not prepare pages for printing.','MD → PDF는 한 번에 문서 하나를 선택해 주세요.':'Select one document at a time for MD → PDF.','파일 목록 펼치기':'Expand file list','파일 목록 접기':'Collapse file list','드래그 업로드 실패':'Drag upload failed','파일이 이 컴퓨터에 다운로드되어 있는지 확인해 주세요.':'Check that the file is downloaded to this computer.',
   '혼합':'Mixed','선택한 글씨 크기가 서로 다릅니다.':'The selected text uses different font sizes.','클립보드의 텍스트를 읽을 수 없습니다. 브라우저의 클립보드 권한을 확인해 주세요.':'Could not read clipboard text. Check the browser clipboard permission.','선택 영역 전체에 적용됨':'Applied to the entire selection','적용되지 않음':'Not applied','전체에 배경색이 없음':'No background color across the selection','전체에 굵게가 적용되지 않음':'Bold is not applied across the selection','전체에 기울임이 적용되지 않음':'Italic is not applied across the selection','전체에 밑줄이 적용되지 않음':'Underline is not applied across the selection','선택 영역 전체에 동일하지 않음':'Not consistent across the selection',
@@ -17684,6 +17766,7 @@ function translatedUiText(value){
     const untitledDocument=core.match(/^새 문서(?: (\d+))?\.md$/);if(untitledDocument)translated=`New document${untitledDocument[1]?` ${untitledDocument[1]}`:''}.md`;
     const copiedDocument=core.match(/^(.+) 복사본(?: \((\d+)\))?(\.(?:md|markdown))$/i);if(copiedDocument)translated=`${copiedDocument[1]} copy${copiedDocument[2]?` (${copiedDocument[2]})`:''}${copiedDocument[3]}`;
     const recovery=core.match(/^(.+)에 자동 저장된 문서 (\d+)개가 있습니다\.$/);if(recovery)translated=`${recovery[1]}: ${recovery[2]} auto-saved document${recovery[2]==='1'?'':'s'} available.`;
+    const foundRecovery=core.match(/^(.+)에 저장된 문서 (\d+)개를 찾았습니다\.$/);if(foundRecovery)translated=`Found ${foundRecovery[2]} saved document${foundRecovery[2]==='1'?'':'s'} from ${foundRecovery[1]}.`;
     const documentCount=core.match(/^(\d+)개 문서$/);if(documentCount)translated=`${documentCount[1]} document${documentCount[1]==='1'?'':'s'}`;
     const documentCountSuffix=core.match(/^문서 (\d+)개$/);if(documentCountSuffix)translated=`${documentCountSuffix[1]} document${documentCountSuffix[1]==='1'?'':'s'}`;
     const tableSize=core.match(/^(\d+)행 × (\d+)열$/);if(tableSize)translated=`${tableSize[1]} rows × ${tableSize[2]} columns`;
@@ -17726,6 +17809,7 @@ function translatedUiText(value){
     if(core.startsWith('마크다운 기호 안 불필요한 공백을 자동으로 제거합니다.'))translated='Automatically removes unnecessary spaces inside Markdown syntax.\n\nExamples:\n  **Gimbap **  →  **Gimbap**\n  * text *  →  *text*\n  _ content _  →  _content_\n  ` code `  →  `code`\n  [ link ](url)  →  [link](url)\n  ##  Heading  →  ## Heading\n\nRuns only when entering * or _.';
     if(core.startsWith('라이트 모드에서 흰색/밝은 글씨를 검은색 계열로,'))translated='Converts white or light text to dark text in Light mode,\nand black or dark text to light text in Dark mode\nto improve readability.\n\n(Applies only to Preview; the source is unchanged.)';
     if(/[가-힣]/.test(core)&&/자동 저장된 문서/.test(core))translated=core.replace('오전','AM').replace('오후','PM').replace(/(.+)에 자동 저장된 문서 (\d+)개가 있습니다\./,(_,date,count)=>`${date}: ${count} auto-saved document${count==='1'?'':'s'} available.`);
+    if(/[가-힣]/.test(core)&&/저장된 문서/.test(core)&&/찾았습니다/.test(core))translated=core.replace('오전','AM').replace('오후','PM').replace(/(.+)에 저장된 문서 (\d+)개를 찾았습니다\./,(_,date,count)=>`Found ${count} saved document${count==='1'?'':'s'} from ${date}.`);
   }
   return translated?`${match[1]}${translated}${match[3]}`:value;
 }
@@ -17747,8 +17831,8 @@ function translateUi(root=document.body){
       const current=element.getAttribute(attr);
       if(!(attr in saved))saved[attr]=current;
       else{
-        const priorDisplay=uiLanguage==='en'?translatedUiText(saved[attr]):saved[attr];
-        if(current!==priorDisplay)saved[attr]=current;
+        const original=saved[attr],translated=translatedUiText(original);
+        if(current!==original&&current!==translated)saved[attr]=current;
       }
       const next=uiLanguage==='en'?translatedUiText(saved[attr]):saved[attr];
       if(element.getAttribute(attr)!==next)element.setAttribute(attr,next);
@@ -17769,7 +17853,7 @@ function setUiLanguage(language){
   uiTranslationFrame=0;pendingUiTranslationRoots.clear();
   renderSavedColorWindows();renderCustomFormatSavedWindow();
   if(customFormatPanel&&!customFormatPanel.hidden)renderCustomFormatPanel();
-  translateUi();localizeFontSizeControl();localizeRenderedZzTocs();updateDocumentPaneTitles();
+  translateUi();localizeFontSizeControl();refreshDocumentDefaultLineHeightUi();setLineHeightUi(Number($('fmt-line-height-custom')?.value)||defaultDocumentLineHeight);localizeRenderedZzTocs();updateDocumentPaneTitles();
 }
 const pendingUiTranslationRoots=new Set();
 let uiTranslationFrame=0;
@@ -18009,7 +18093,7 @@ async function showAppSettings(initialCategory='general'){
   const wrap=document.createElement('div');wrap.className='modal-backdrop app-settings-modal';
   const guideInteractionCopy=usesMobileObjectGesture()?'설명이 필요한 기능을 길게 누르면 사용법과 예시를 보여줍니다.':'설명이 필요한 기능에 마우스를 올리면 사용법과 예시를 보여줍니다.';
   wrap.innerHTML=`<div class="modal-card app-settings-card" role="dialog" aria-modal="true" aria-labelledby="app-settings-title">
-    <h3 id="app-settings-title">설정</h3>
+    <header class="app-settings-head"><div><h3 id="app-settings-title">설정</h3><p>문서와 편집 환경을 원하는 방식으로 조정합니다.</p></div><button type="button" data-settings-close aria-label="닫기">×</button><label class="app-settings-search"><input type="search" placeholder="설정 검색" aria-label="설정 검색" data-settings-search><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"></circle><path d="m16 16 4 4"></path></svg></label></header>
     <nav class="app-settings-categories" aria-label="설정 분류"><button type="button" class="${settingsCategory==='general'?'active':''}" data-settings-category="general">일반</button><button type="button" class="${settingsCategory==='document'?'active':''}" data-settings-category="document">문서</button><button type="button" class="${settingsCategory==='language'?'active':''}" data-settings-category="language">Language</button><button type="button" class="${settingsCategory==='about'?'active':''}" data-settings-category="about">프로그램 정보</button></nav>
     <section class="app-settings-group" data-settings-panel="language" data-settings-section="language" ${settingsCategory==='language'?'':'hidden'}><h4>Language</h4>
       <p class="app-settings-language-copy">화면에 표시할 언어를 선택합니다.</p>
@@ -18021,7 +18105,7 @@ async function showAppSettings(initialCategory='general'){
     <section class="app-settings-group" data-settings-panel="document" data-settings-section="document-defaults" ${settingsCategory==='document'?'':'hidden'}><h4>기본 서식</h4>
       <div class="app-settings-document-defaults">
         <label><span>기본 글자 크기</span><span class="app-settings-number-field"><input type="number" min="6" max="96" step="1" value="${defaultDocumentFontSize}" data-document-default-size><b>px</b></span></label>
-        <label><span>기본 줄 간격</span><span class="app-settings-number-field"><input type="number" min="0.8" max="4" step="0.1" value="${defaultDocumentLineHeight}" data-document-default-line-height></span></label>
+        <label><span>기본 줄 간격</span><span class="app-settings-number-field"><input type="number" min="0.8" max="4" step="0.1" value="${defaultDocumentLineHeight}" data-document-default-line-height><b>배</b></span></label>
       </div>
       <div class="app-settings-document-preview" data-document-default-preview style="--settings-preview-size:${defaultDocumentFontSize}px;--settings-preview-line-height:${defaultDocumentLineHeight}"><strong>설정 미리보기</strong><p>문서의 기본 글자 크기와 줄 간격을 확인합니다.<br>개별 서식이 있는 글은 기존 모양을 유지합니다.</p></div>
       <div class="app-settings-document-default-actions"><button type="button" data-document-default-reset>초기화</button></div>
@@ -18060,13 +18144,27 @@ async function showAppSettings(initialCategory='general'){
       <h4>#ZZ.md</h4>
       <a class="app-about-github" href="https://github.com/RealZZIN/ZZ_Markdown_Editor" target="_blank" rel="noopener noreferrer" aria-label="GitHub 저장소로 이동" title="GitHub 저장소로 이동"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 18 0 9 9 0 0 0-18 0Zm3.5 7.4V10.5L12 6l5.5 4.5v8.9M9.5 21v-6h5v6"></path></svg><span>GitHub</span></a>
     </section>
-    <div class="modal-actions"><button class="tool primary" type="button" data-settings-close>닫기</button></div>
+    <div class="app-settings-search-empty" data-settings-search-empty hidden>일치하는 설정이 없습니다.</div>
   </div>`;
   bindAppSettingsCollapsibles(wrap);
+  const settingsSearch=wrap.querySelector('[data-settings-search]'),settingsSearchEmpty=wrap.querySelector('[data-settings-search-empty]');
+  const activeSettingsCategory=()=>wrap.querySelector('[data-settings-category].active')?.dataset.settingsCategory||'general';
+  const filterSettings=()=>{
+    const query=settingsSearch.value.trim().toLocaleLowerCase();
+    let matches=0;
+    wrap.querySelectorAll('[data-settings-panel]').forEach(panel=>{
+      const visible=query?panel.textContent.toLocaleLowerCase().includes(query):panel.dataset.settingsPanel===activeSettingsCategory();
+      panel.hidden=!visible;
+      if(visible)matches++;
+    });
+    wrap.querySelector('.app-settings-categories').classList.toggle('is-searching',Boolean(query));
+    settingsSearchEmpty.hidden=!query||matches>0;
+  };
+  settingsSearch.addEventListener('input',filterSettings);
   wrap.querySelectorAll('[data-settings-category]').forEach(button=>button.onclick=()=>{
-    const category=button.dataset.settingsCategory;
     wrap.querySelectorAll('[data-settings-category]').forEach(item=>item.classList.toggle('active',item===button));
-    wrap.querySelectorAll('[data-settings-panel]').forEach(panel=>panel.hidden=panel.dataset.settingsPanel!==category);
+    settingsSearch.value='';
+    filterSettings();
   });
   wrap.querySelector('[data-guide-enabled]').onchange=event=>setFeatureGuideEnabled(event.target.checked);
   wrap.querySelector('[data-missing-image-warning]').onchange=event=>{
@@ -19512,10 +19610,7 @@ $('theme-help').onclick=e=>{
   e.stopPropagation();
   showInfoNotice('화면 테마','라이트·다크·사용자 지정 테마는 PDF로 저장할 때 적용됩니다. MD 파일로 저장할 때는 배경색과 글자색이 문서 내용에 포함되지 않습니다.');
 };
-$('save-custom-theme-color').onclick=e=>{e.stopPropagation();saveCustomThemeColor()};
 $('custom-theme-current').oncontextmenu=e=>{e.preventDefault();e.stopPropagation();saveCustomThemeColor()};
-$('save-text-color').onclick=e=>{e.stopPropagation();savePaletteColor('text',getHexInputValue($('fmt-color')))};
-$('save-bg-color').onclick=e=>{e.stopPropagation();savePaletteColor('bg',getHexInputValue($('fmt-bg')))};
 $('clear-text-color').onclick=e=>{
   e.preventDefault();e.stopPropagation();
   if(quoteColorTarget?.quote?.isConnected&&$('text-color-panel')?.classList.contains('quote-color-mode')){
@@ -19528,7 +19623,7 @@ $('clear-text-color').onclick=e=>{
 $('clear-bg-color').onclick=e=>{e.preventDefault();e.stopPropagation();applyPickedColor('bg','');closeAllPanels()};
 
 const ZZ_DB_NAME='zz-md-workspace',ZZ_DB_VERSION=1,ZZ_EMERGENCY_WORKSPACE_KEY='zz-md-emergency-workspace-v1';
-let zzDbPromise=null,autosaveTimer=0,autosaveIdle=0,emergencySaveTimer=0,emergencySaveStartedAt=0,lastVersionFileKey='',lastVersionText=null;
+let zzDbPromise=null,autosaveTimer=0,autosaveIdle=0,emergencySaveTimer=0,emergencySaveStartedAt=0,lastVersionFileKey='',lastVersionText=null,retainedRecoverySnapshot=null;
 const CUSTOM_FONT_ENABLED_KEY='md-custom-font-enabled',CUSTOM_FONT_ACTIVE_KEY='md-custom-font-active';
 let customFontEnabled=savedOption(CUSTOM_FONT_ENABLED_KEY,false),customFonts=[],customFontsLoaded=false;
 const customFontFaces=new Map();
@@ -19672,6 +19767,7 @@ function serializableWorkspace(){
 function writeEmergencyWorkspace(){
   try{
     const snapshot=serializableWorkspace();
+    if(!snapshot.files.length&&retainedRecoverySnapshot?.files?.length)return;
     snapshot.assets=[];
     localStorage.setItem(ZZ_EMERGENCY_WORKSPACE_KEY,JSON.stringify(snapshot));
   }catch(_){ }
@@ -19690,6 +19786,8 @@ function readEmergencyWorkspace(){
 }
 async function saveWorkspaceSession(){
   const snapshot=serializableWorkspace();
+  if(!snapshot.files.length&&retainedRecoverySnapshot?.files?.length)return;
+  if(snapshot.files.length)retainedRecoverySnapshot=null;
   writeEmergencyWorkspace();
   try{await zzStorePut('session','latest',snapshot)}catch(_){}
 }
@@ -19777,7 +19875,7 @@ function waitForActivePreviewRender(text=els.editor.value,timeout=5000){
 async function showVersionHistory(){
   const file=state.files[state.active];
   const storedSnapshot=await zzStoreGet('session','latest').catch(()=>null),emergencySnapshot=readEmergencyWorkspace();
-  const snapshot=emergencySnapshot?.savedAt>(storedSnapshot?.savedAt||0)?emergencySnapshot:storedSnapshot;
+  const snapshot=[storedSnapshot,emergencySnapshot,retainedRecoverySnapshot].filter(item=>item?.files?.length).sort((a,b)=>(b.savedAt||0)-(a.savedAt||0))[0]||null;
   const versions=file?await zzStoreGet('versions',file.path||file.name)||[]:[];
   if(!file&&!snapshot?.files?.length){showInfoNotice('버전 기록','저장된 버전이 없습니다.');return}
   const locale=uiLanguage==='en'?'en-US':'ko-KR';
@@ -19819,8 +19917,10 @@ async function restoreWorkspaceSession(){
   const stored=await zzStoreGet('session','latest').catch(()=>null).finally(finishLookup),emergency=readEmergencyWorkspace();
   const snapshot=emergency?.savedAt>(stored?.savedAt||0)?emergency:stored;
   if(!(snapshot?.files?.length||snapshot?.sidebarFolders?.length||snapshot?.assets?.length)||state.files.length)return;
-  const age=new Date(snapshot.savedAt).toLocaleString();
-  const dialog=await showInsertDialog('작업 복구',`<p class="recovery-summary">${htmlEsc(age)}에 자동 저장된 문서 ${snapshot.files.length}개가 있습니다.<br>브라우저 저장소가 지워지기 전까지 이 기록을 복구할 수 있습니다.</p>`,'복구',wrap=>wrap.classList.add('recovery-dialog'));
+  retainedRecoverySnapshot=snapshot;
+  const savedDate=new Date(snapshot.savedAt),locale=uiLanguage==='en'?'en-US':'ko-KR';
+  const date=savedDate.toLocaleDateString(locale),time=savedDate.toLocaleTimeString(locale);
+  const dialog=await showInsertDialog('작업 복구',`<p class="recovery-summary"><span class="recovery-date">${htmlEsc(date)}</span> <span class="recovery-time">${htmlEsc(time)}</span>에 저장된 문서 <span class="recovery-count">${snapshot.files.length}개</span>를 찾았습니다.<br>복구하지 않아도 이 기록은 브라우저 저장소를 지우기 전까지 남아 있습니다.</p>`,'복구',wrap=>wrap.classList.add('recovery-dialog'));
   if(!dialog)return;
   const finishBusy=beginBusyNotice(uiLanguage==='en'?'Restoring workspace…':'작업을 복원하는 중…',{immediate:true});
   await waitForBusyNoticePaint();
@@ -20046,9 +20146,12 @@ $('edit-close-doc').onclick=closeDocument;
     const m=document.createElement('div');m.className=isSubmenu?'tb-menu tb-submenu':'tb-menu';
     if(!isSubmenu)m.style.display='none';
     items.forEach(item=>{
+      if(item?.heading){const heading=document.createElement('div');heading.className='tb-menu-heading';heading.textContent=item.heading;m.appendChild(heading);return}
       if(item==='-'){const hr=document.createElement('hr');m.appendChild(hr);return;}
       const row=document.createElement('div');row.className='tb-menu-row';
       const b=document.createElement('button');b.type='button';b.innerHTML=item.label;
+      if(item.className)b.classList.add(item.className);
+      if(item.trailing){const trailing=document.createElement('span');trailing.className='tb-menu-trailing';trailing.innerHTML=item.trailing;b.appendChild(trailing)}
       if(item.children){
         const arrow=document.createElement('span');arrow.className='tb-menu-arrow';arrow.textContent='›';b.appendChild(arrow);
         const submenu=makeMenu(item.children,true);row.append(b,submenu);
@@ -20077,8 +20180,8 @@ $('edit-close-doc').onclick=closeDocument;
     });
   }
   const openMenu=makeMenu([
-    {label:'<svg width="13" height="13" viewBox="0 0 13 13" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3 1.2h4.5l2.5 2.5v8.1H3a1 1 0 01-1-1V2.2a1 1 0 011-1z"/><path d="M7.5 1.2v2.5H10"/><path d="M4.6 7.2h3.8M6.8 5.8l1.4 1.4-1.4 1.4"/></svg> 문서 열기',action:()=>els.fileInput.click()},
-    {label:'<svg width="13" height="13" viewBox="0 0 13 13" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M1 4.5h11v6a1 1 0 01-1 1H2a1 1 0 01-1-1v-6z"/><path d="M1 4.5l1.5-3h3.3l1.3 1.4H12"/><path d="M5 8h3.8M7.4 6.6L8.8 8 7.4 9.4"/></svg> 폴더 열기',action:()=>els.folderInput.click()},
+    {label:'<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M12 18v-6m-3 3 3-3 3 3"/></svg> 문서 열기',action:()=>els.fileInput.click()},
+    {label:'<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h6l2 2h10v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M12 18v-6m-3 3 3-3 3 3"/></svg> 폴더 열기',action:()=>els.folderInput.click()},
     '-',
     {label:'<svg width="13" height="13" viewBox="0 0 13 13" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"><path d="M4.2 1.2h3.5l2.5 2.5v8.1h-6a.9.9 0 01-.9-.9V9.2"/><path d="M7.7 1.2v2.5h2.5"/><path d="M.9 6.8h5.3M4.4 5l1.8 1.8-1.8 1.8"/></svg> 현재 문서에 파일 삽입',action:()=>$('insert-file-input').click()},
   ]);
@@ -20091,9 +20194,10 @@ $('edit-close-doc').onclick=closeDocument;
     ]},
     '-',
     {label:'<svg width="13" height="13" viewBox="0 0 13 13" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"><path d="M2 3h9v8H2zM3 1h7v2H3z"/><path d="M6.5 3v5M5.5 4h2M5.5 6h2"/></svg> ZIP 저장',children:[
-      {label:'변경된 문서만',action:saveChangedZip},
-      {label:'문서 선택…',action:saveSelectedZip},
-      {label:'폴더 전체',action:saveAllZip},
+      {heading:'ZIP에 포함'},
+      {label:'<svg viewBox="0 0 18 18" aria-hidden="true"><path d="M4 2.5h7l3 3v10H4zM11 2.5v3h3"/><path d="m6.5 10 1.4 1.4 3.2-3.2"/></svg><span>변경된 문서만</span>',action:saveChangedZip},
+      {label:'<svg viewBox="0 0 18 18" aria-hidden="true"><rect x="3" y="3" width="9" height="11" rx="1"/><path d="M6 1.5h8.5v10M5.5 7.5l1.5 1.5 2.5-2.5"/></svg><span>문서 선택…</span>',trailing:'›',action:saveSelectedZip},
+      {label:'<svg viewBox="0 0 18 18" aria-hidden="true"><path d="M2.5 5h5l1.5 1.7h6.5v8.8h-13z"/></svg><span>폴더 전체</span>',action:saveAllZip},
     ]},
   ]);
   let activeMenu=null;

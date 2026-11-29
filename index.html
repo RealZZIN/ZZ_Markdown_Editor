@@ -58,8 +58,8 @@
               <div class="custom-theme-color-row"><label class="cp-hex-field"><span class="cp-hex-prefix">#</span><input class="cp-hex" id="custom-theme-color" value="f7f7f5" maxlength="6" spellcheck="false" title="사용자 지정 테마 색상" aria-label="사용자 지정 테마 색상 코드"></label><button type="button" class="custom-theme-apply" id="apply-custom-theme-color">적용</button></div>
               <div class="custom-theme-preset-label">빠른 색상</div>
               <div class="cp-quick" data-color-target="theme"><button type="button" data-color="#111110" style="background:#111110"></button><button type="button" data-color="#ffffff" style="background:#ffffff"></button><button type="button" data-color="#f7f7f5" style="background:#f7f7f5"></button><button type="button" data-color="#242424" style="background:#242424"></button><button type="button" data-color="#374151" style="background:#374151"></button><button type="button" data-color="#cae4e8" style="background:#cae4e8"></button><button type="button" data-color="#f8f4e6" style="background:#f8f4e6"></button><button type="button" data-color="#e3d5d5" style="background:#e3d5d5"></button></div>
-              <details class="cp-section custom-theme-history recent-colors" open><summary>최근 사용</summary><div class="cp-swatches" id="custom-theme-hist"></div></details>
-              <details class="cp-section" open><summary>저장됨 <small>우클릭으로 삭제</small></summary><div class="cp-swatches" id="custom-theme-saved"></div><div class="cp-save-row"><button type="button" class="cp-save-btn primary" id="save-custom-theme-color">색 저장</button></div></details>
+              <details class="cp-section custom-theme-history recent-colors" open><summary>최근 사용 <small>우클릭으로 저장</small></summary><div class="cp-swatches" id="custom-theme-hist"></div></details>
+              <details class="cp-section" open><summary>저장됨 <small>우클릭으로 삭제</small></summary><div class="cp-swatches" id="custom-theme-saved"></div></details>
               <div class="custom-theme-values">
                 <div class="custom-theme-value"><span id="custom-theme-bg-chip"></span>배경색</div>
                 <div class="custom-theme-value"><span id="custom-theme-text-chip"></span>글자색</div>
@@ -172,8 +172,8 @@
           <button class="cp-toggle" id="text-color-toggle" title="색상 팔레트">▾</button>
           <div class="cp-panel hidden" id="text-color-panel">
             <div class="cp-picker-row"><div class="cp-picker-top"><span>색 조절</span><span class="cp-current" id="text-color-current" style="background:#111110"></span></div><div class="cp-picker-main" data-color-target="text"><div class="cp-sv"><span class="cp-sv-handle"></span></div><div class="cp-hue"><span class="cp-hue-handle"></span></div></div><label class="cp-hex-field"><span class="cp-hex-prefix">#</span><input class="cp-hex" id="fmt-color" value="111110" maxlength="6" spellcheck="false" title="글씨색" aria-label="글씨 색상 코드"></label><div class="cp-quick" data-color-target="text"><button type="button" data-color="#111111" style="background:#111111"></button><button type="button" data-color="#ffffff" style="background:#ffffff"></button><button type="button" data-color="#ff0000" style="background:#ff0000"></button><button type="button" data-color="#ff7a00" style="background:#ff7a00"></button><button type="button" data-color="#00c853" style="background:#00c853"></button><button type="button" data-color="#0057ff" style="background:#0057ff"></button><button type="button" data-color="#7a00ff" style="background:#7a00ff"></button><button type="button" data-color="#ff0080" style="background:#ff0080"></button></div></div>
-            <details class="cp-section recent-colors" open><summary>최근 사용</summary><div class="cp-swatches" id="text-color-hist"></div></details>
-            <details class="cp-section" open><summary>저장됨 <small>우클릭으로 삭제</small></summary><div class="cp-swatches" id="text-color-saved"></div><div class="cp-save-row"><button class="cp-save-btn" id="clear-text-color" type="button" title="글자색 초기화" aria-label="글자색 초기화">초기화</button><button class="cp-save-btn primary" id="save-text-color">색 저장</button></div></details>
+            <details class="cp-section recent-colors" open><summary>최근 사용 <small>우클릭으로 저장</small></summary><div class="cp-swatches" id="text-color-hist"></div></details>
+            <details class="cp-section" open><summary>저장됨 <small>우클릭으로 삭제</small></summary><div class="cp-swatches" id="text-color-saved"></div><div class="cp-save-row"><button class="cp-save-btn" id="clear-text-color" type="button" title="글자색 초기화" aria-label="글자색 초기화">초기화</button></div></details>
           </div>
         </div>
         <div class="cp-wrap">
@@ -182,8 +182,8 @@
           <div class="cp-panel hidden" id="bg-color-panel">
             <label class="font-bg-opacity"><span>투명도</span><input id="fmt-bg-opacity" type="range" min="0" max="100" value="100" step="1"><output>100%</output></label>
             <div class="cp-picker-row"><div class="cp-picker-top"><span>색 조절</span><span class="cp-current" id="bg-color-current" style="background:#f0efed"></span></div><div class="cp-picker-main" data-color-target="bg"><div class="cp-sv"><span class="cp-sv-handle"></span></div><div class="cp-hue"><span class="cp-hue-handle"></span></div></div><label class="cp-hex-field"><span class="cp-hex-prefix">#</span><input class="cp-hex" id="fmt-bg" value="f0efed" maxlength="6" spellcheck="false" title="배경색" aria-label="배경 색상 코드"></label><div class="cp-quick" data-color-target="bg"><button type="button" data-color="#111111" style="background:#111111"></button><button type="button" data-color="#ffffff" style="background:#ffffff"></button><button type="button" data-color="#f3f4f6" style="background:#f3f4f6"></button><button type="button" data-color="#f8f4e6" style="background:#f8f4e6"></button><button type="button" data-color="#e3d5d5" style="background:#e3d5d5"></button><button type="button" data-color="#cae4e8" style="background:#cae4e8"></button><button type="button" data-color="#ddd6fe" style="background:#ddd6fe"></button><button type="button" data-color="#fce7f3" style="background:#fce7f3"></button></div></div>
-            <details class="cp-section recent-colors" open><summary>최근 사용</summary><div class="cp-swatches" id="bg-color-hist"></div></details>
-            <details class="cp-section" open><summary>저장됨 <small>우클릭으로 삭제</small></summary><div class="cp-swatches" id="bg-color-saved"></div><div class="cp-save-row"><button class="cp-save-btn" id="clear-bg-color" type="button" title="배경색 초기화" aria-label="배경색 초기화">초기화</button><button class="cp-save-btn primary" id="save-bg-color">색 저장</button></div></details>
+            <details class="cp-section recent-colors" open><summary>최근 사용 <small>우클릭으로 저장</small></summary><div class="cp-swatches" id="bg-color-hist"></div></details>
+            <details class="cp-section" open><summary>저장됨 <small>우클릭으로 삭제</small></summary><div class="cp-swatches" id="bg-color-saved"></div><div class="cp-save-row"><button class="cp-save-btn" id="clear-bg-color" type="button" title="배경색 초기화" aria-label="배경색 초기화">초기화</button></div></details>
           </div>
         </div>
         <div class="format-sep"></div>
@@ -336,7 +336,7 @@
                 <div class="box-head">Markdown</div>
                 <div class="box-body"><textarea id="secondary-editor" wrap="off" spellcheck="false"></textarea></div>
               </div>
-              <div class="secondary-split-resizer" id="secondary-split-resizer" role="separator" aria-orientation="horizontal" title="편집·미리보기 높이 조절"></div>
+              <div class="secondary-split-resizer" id="secondary-split-resizer" role="separator" aria-orientation="vertical" title="편집·미리보기 너비 조절"></div>
               <div class="box secondary-preview-box">
                 <div class="box-head" id="secondary-preview-title">Preview</div>
                 <div class="box-body"><article class="preview" id="secondary-preview" contenteditable="true" spellcheck="false"></article></div>
