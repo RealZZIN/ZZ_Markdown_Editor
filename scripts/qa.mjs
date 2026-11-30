@@ -198,6 +198,26 @@ function auditLifecycleStability(mainSource){
   assert(styleSource.includes('Refined editor surfaces shared by single and two-document split modes.')&&styleSource.includes('.document-split.has-secondary .document-pane.active .document-pane-head'),'The refined document editor surfaces do not cover both single and two-document split modes.');
   assert(styleSource.includes('.document-split .editor-box .markdown-editor-layer textarea { background:transparent; }'),'The refined editor background obscures the Markdown syntax layer.');
   assert(styleSource.includes('.table-data-preview::before')&&mainSource.includes("current!==original&&current!==translated")&&mainSource.includes('refreshDocumentDefaultLineHeightUi();setLineHeightUi('),'Table preview separation or bidirectional UI localization regressed.');
+  assert(mainSource.includes('MARKDOWN_HIGHLIGHT_PLAIN_THRESHOLD=750_000')&&mainSource.includes("setMode('edit');scheduleMarkdownHighlight(els.editor.value);scheduleLineNumbers()"),'Opening or loading a long document can still lose Markdown syntax highlighting.');
+  assert(styleSource.includes('max-height:min(320px,45vh); resize:vertical;'),'Delimited table input can still be resized beyond the viewport.');
+  assert(styleSource.includes('.preview > :first-child { margin-top:0; }'),'The first Preview heading can still create excessive top spacing.');
+  assert(styleSource.includes('.hide-preview-heading-dividers .preview h1 { margin-bottom:.28em; padding-bottom:0; }')&&styleSource.includes('.hide-preview-heading-dividers .preview h2 { margin-bottom:.28em; padding-bottom:0; }'),'Hidden Preview heading dividers still leave divider-sized spacing behind.');
+  assert(!mainSource.includes('if(directCaretNode)return false;')&&mainSource.includes("if(/^\\s*---\\s*$/.test(text))"),'A horizontal rule typed into an empty Preview can still be skipped.');
+  assert(mainSource.includes('textarea rows="1" wrap="off" data-find-field')&&mainSource.includes('input.title=input.value')&&styleSource.includes('.find-replace-fields :is(textarea,input[type="text"])::-webkit-scrollbar'),'Long find queries cannot be scrolled or inspected in full.');
+  assert(mainSource.includes("if(els.editor.value&&!els.markdownHighlight.textContent")&&mainSource.includes('requestAnimationFrame(syncMarkdownHighlightScroll)'),'The Markdown syntax layer can remain blank after synchronized split scrolling.');
+  assert(styleSource.includes('font-family: var(--document-font) !important;')&&styleSource.includes('font-family:inherit!important;'),'Inline font remnants can still break blockquote typography.');
+  assert(styleSource.includes('.find-replace-fields :is(textarea,input[type="text"])::placeholder { color:color-mix(in srgb,var(--t3) 66%,transparent);opacity:1; }'),'Find/replace placeholder text is still too visually prominent.');
+  assert(mainSource.includes("classList.toggle('external-file-drag',els.sidebar.contains(e.target))")&&mainSource.includes("'Drop to add files':'여기에 놓아 파일 추가'")&&styleSource.includes('.sidebar.external-file-drag .file-list::before'),'Dragging external files over the sidebar has no visible localized drop feedback.');
+  assert(mainSource.includes('function modalKeyboardButtons(modal)')&&mainSource.includes("['ArrowLeft','ArrowUp','ArrowRight','ArrowDown'].includes(event.key)"),'Modal action buttons do not support arrow-key navigation and Enter activation.');
+  assert(mainSource.includes('const root=common.nodeType===Node.TEXT_NODE?common.parentElement:common;')&&mainSource.includes('document.createTreeWalker(root,NodeFilter.SHOW_TEXT'),'Preview selection formatting still scans the entire document and can freeze long files.');
+  assert(mainSource.includes("savedOption('md-option-preview-heading-dividers',true)")&&mainSource.includes('id="enable-preview-heading-dividers" checked')&&styleSource.includes('.hide-preview-heading-dividers .preview :is(h1,h2)'),'Preview heading dividers are not configurable or do not default to enabled.');
+  assert(mainSource.includes("const editableBlocks=[...caretTarget.querySelectorAll('p,li,h1,h2,h3,h4,h5,h6')]")&&mainSource.includes('placeCaretAtPreviewEnd(editableTarget)'),'Quote headings can still leave the caret on the outer blockquote and lock Preview editing.');
+  assert(mainSource.includes('const previousView=currentEditView();')&&mainSource.includes('if(view!==previousView)requestAnimationFrame(()=>requestAnimationFrame'),'Switching a single document into split view does not preserve its current scroll position.');
+  assert(styleSource.includes('.busy-notice { position:fixed;inset:0;')&&styleSource.includes('.busy-notice-spinner { width:30px;height:30px;'),'Document loading is not presented as a centered modal overlay with a visible spinner.');
+  assert(indexSource.includes('<h1>#ZZ</h1>')&&!indexSource.includes('home-section-number')&&indexSource.includes('<h2>파일 업로드</h2>')&&styleSource.includes('Refined home workflow: quiet surfaces, clear primary and secondary actions.')&&styleSource.includes('.home-dashboard { min-height:560px;'),'The home workspace hierarchy or requested labels regressed.');
+  assert(indexSource.includes('id="home-merge-order-open"')&&indexSource.includes('id="home-uploaded-files"')&&indexSource.includes('<select class="output-ext pending" id="home-output-ext"'),'Home merge ordering, uploaded-file disclosure, or output format selection is missing.');
+  assert(!indexSource.includes('id="convert-edit-selected"')&&!indexSource.includes('id="convert-merge-selected"')&&mainSource.includes('chooseMultipleConversionOutput(format)')&&mainSource.includes('exportConvertedZip(files,format,base)'),'Conversion still exposes unrelated Edit/Merge actions or lacks multi-document output handling.');
+  assert(!mainSource.includes('preparedPdfDocuments')&&!mainSource.includes('function removeSelectedConvert')&&mainSource.includes('if(files.length)return runSelectedConvert();'),'Conversion save shortcuts still depend on stale prepared-document state or removed actions.');
   assert(mainSource.includes('해당 문서의 이미지 문법도 함께 제거됩니다.')&&mainSource.includes("imageKeysFor(ref,doc).some"),'Deleting a sidebar image can still leave its Markdown reference behind.');
   assert(mainSource.includes('복구하지 않아도 이 기록은 브라우저 저장소를 지우기 전까지 남아 있습니다.'),'The workspace recovery explanation is missing the concise wording.');
   assert(styleSource.includes('.saved-custom-format-resizer.right')&&styleSource.includes('.saved-custom-format-resizer.bottom'),'Saved custom style resize handles are not visible on both edges.');
@@ -233,7 +253,7 @@ function auditLifecycleStability(mainSource){
   assert(styleSource.includes('.ac-panel label:hover .ac-desc'),'Option descriptions are still permanently visible instead of appearing on demand.');
   assert(styleSource.includes('width:168px')&&styleSource.includes('font:12px var(--font)'),'The main table menu is not compact or does not use Pretendard.');
   assert(styleSource.includes('.cp-save-row { margin-top:14px;'),'Saved palette colors are still crowded against the reset/save actions.');
-  assert(styleSource.includes('color:#f5f5f5;font:11.5px var(--font)'),'Table submenu text is not explicitly white or does not use Pretendard.');
+  assert(styleSource.includes('color:var(--t1);font:11.5px var(--font)'),'Table submenu text does not follow the selected theme text color or use Pretendard.');
   assert(indexSource.includes('aria-label="글자색 초기화">초기화</button>')&&indexSource.includes('aria-label="배경색 초기화">초기화</button>'),'Color reset buttons do not use the concise visible label.');
   assert(styleSource.includes('#tbl-ctx.flip-submenus .tbl-ctx-submenu'),'Table submenus cannot flip away from the viewport edge.');
   assert(mainSource.includes("Math.max(8,Math.min(x,innerWidth-r.width-8))"),'The table context menu can still render outside the horizontal viewport.');
@@ -290,6 +310,27 @@ function auditPreviewLocalization(mainSource){
   assert(mainSource.includes("previewUiText('동기화','Sync')"),'Sync block chrome is not localized.');
   assert(mainSource.includes("previewUiText('관련 항목','Related items')"),'Multi-view block tabs are not localized.');
   assert(mainSource.includes("if(uiLanguage==='en')return fallback==='분할 문서'?'Split document':'No document'"),'Document pane fallbacks ignore the selected UI language.');
+  assert(mainSource.includes('renderAll({forcePreview:true});'),'Switching languages does not rebuild language-aware dynamic controls.');
+}
+
+function auditThemePaletteAndTableMenu(mainSource,indexSource,styleSource){
+  assert(mainSource.includes("$('theme-light').ondblclick")&&mainSource.includes("$('theme-dark').ondblclick")&&mainSource.includes('chooseBuiltinThemeAccent'),'Light and dark accent colors cannot be edited by double-clicking their theme buttons.');
+  assert(!indexSource.includes('apply-custom-theme-color')&&!indexSource.includes('custom-theme-current'),'The custom theme palette still exposes the redundant Apply button or current-color chip.');
+  assert(indexSource.includes('id="custom-theme-bg-chip"')&&indexSource.includes('id="custom-theme-text-chip"'),'The custom theme background/text previews are missing from their tabs.');
+  assert(mainSource.includes('installColorCodeTooltips()')&&styleSource.includes('.color-code-tooltip'),'Color palette swatches do not share the color-code tooltip.');
+  assert(mainSource.includes('const accent=effectiveText;'),'Custom themes do not use their applied text color as the accent.');
+  assert(mainSource.includes('const bareItemCount=core.match(/^(\\d+)개$/)'),'Split recovery metadata can leave the Korean item-count suffix visible in English mode.');
+  assert(styleSource.includes('color:var(--t1);font-weight:750')&&!styleSource.includes('recovery-count) { color:#a7b09d'),'Recovery metadata still uses a hard-coded theme accent.');
+  assert(mainSource.includes("const wholeTable=!!e.target.closest('.table-move-handle')")&&mainSource.includes('showMenu(e,e.target,{wholeTable})'),'The table move handle does not open a whole-table context menu.');
+  assert(mainSource.includes("menu.innerHTML=wholeTable?")&&mainSource.includes('표 복사')&&mainSource.includes('표 형태 초기화'),'The whole-table context menu is missing table-scoped actions.');
+}
+
+function auditDocumentContinuity(mainSource,styleSource){
+  assert(mainSource.includes('scheduleCustomFontIntegrityCheck(els.editor.value)')&&mainSource.includes('customFontMissingGlyphs(font,text)')&&mainSource.includes("showInfoNotice('폰트를 다시 업로드해 주세요'"),'Uploaded-font failures or missing glyphs are not checked after opening a document.');
+  assert(!mainSource.includes('restoreSearchOrigin')&&!mainSource.includes('initialSearchView'),'Closing find/replace still restores the position from before the search.');
+  assert(mainSource.includes('requestAnimationFrame(()=>{restore();requestAnimationFrame(restore)})'),'Per-document scroll state is not restored after layout settles.');
+  assert(mainSource.includes('function pasteWholeTableAtPreview')&&mainSource.includes("const targetPreview=e.target.closest?.('#preview')"),'A copied table cannot be pasted into a different document Preview.');
+  assert(styleSource.includes('#tbl-ctx .tbl-ctx-submenu button { min-height:28px;color:var(--t1)')&&!styleSource.includes('#tbl-ctx .tbl-ctx-submenu button { min-height:28px;color:#f5f5f5'),'Table menus still bypass the user-selected theme text color.');
 }
 
 async function packageText(zip,pattern){
@@ -342,5 +383,7 @@ auditLifecycleStability(mainSource);
 auditEmbeddedObjectEditing(mainSource,styleSource);
 auditResourceIntegrity(mainSource,indexSource,lockSource);
 auditPreviewLocalization(mainSource);
+auditThemePaletteAndTableMenu(mainSource,indexSource,styleSource);
+auditDocumentContinuity(mainSource,styleSource);
 const sizes=await auditOfficeExports();
 console.log(`QA passed · translations/menu/DOM/formatting/performance/lifecycle · DOCX ${sizes.docxBytes.toLocaleString()} bytes · HWPX ${sizes.hwpxBytes.toLocaleString()} bytes`);

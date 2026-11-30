@@ -28,7 +28,7 @@ let customTheme={
   background:localStorage.getItem('md-custom-theme-bg')||'#f7f7f5',
   text:localStorage.getItem('md-custom-theme-text')||'#111110'
 };
-let customThemeChannel='background';
+let customThemeChannel='background',builtinThemeAccentTarget='';
 let customThemeEditingLive=false;
 const savedOption=(key,fallback=false)=>{
   const value=localStorage.getItem(key);
@@ -40,6 +40,13 @@ let documentSyncScrollEnabled=savedOption('md-option-document-sync-scroll',false
 let splitPreviewWrapEnabled=savedOption('md-option-split-preview-wrap',true);
 let splitPanePreviewFirstEnabled=savedOption('md-option-split-preview-first',true);
 let splitSelectionLinkEnabled=savedOption('md-option-split-selection-link',true);
+let previewHeadingDividersEnabled=savedOption('md-option-preview-heading-dividers',true);
+function setPreviewHeadingDividers(enabled,{persist=true}={}){
+  previewHeadingDividersEnabled=!!enabled;
+  document.body.classList.toggle('hide-preview-heading-dividers',!previewHeadingDividersEnabled);
+  if(persist)localStorage.setItem('md-option-preview-heading-dividers',previewHeadingDividersEnabled?'1':'0');
+}
+setPreviewHeadingDividers(previewHeadingDividersEnabled,{persist:false});
 const collapsedOutlineSections={structure:false,tags:false};
 const collapsedOutlineHeadings=new Set();
 const imageExt=/\.(png|jpe?g|gif|webp|svg|bmp)$/i,mdExt=/\.(md|markdown)$/i;
@@ -57,7 +64,7 @@ const codeLanguageByExt={
   vue:'vue',svelte:'svelte',gradle:'gradle',properties:'properties',env:'bash'
 };
 const codeLanguageByName={dockerfile:'dockerfile',makefile:'makefile'};
-const els={app:$('app'),sidebar:$('sidebar'),list:$('file-list'),outline:$('outline-list'),count:$('file-count'),status:$('status'),editor:$('editor'),markdownHighlight:$('markdown-highlight'),preview:$('preview'),convertPreview:$('convert-preview'),convertList:$('convert-list'),home:$('home'),homeMergeList:$('home-merge-list'),homeImageSummary:$('home-image-summary'),mergeList:$('merge-list'),mergeOrderList:$('merge-order-list'),mergeOrderCount:$('merge-order-count'),mergeSearch:$('merge-search'),mergeResult:$('merge-result'),editSplit:$('edit-split'),documentSplit:$('document-split'),primaryDocumentPane:$('primary-document-pane'),secondaryDocumentPane:$('secondary-document-pane'),secondaryEditor:$('secondary-editor'),secondaryPreview:$('secondary-preview'),secondaryEditSplit:$('secondary-edit-split'),hoverPreview:$('hover-preview'),lineGutter:$('line-gutter'),previewLineGutter:$('preview-line-gutter'),folderInput:$('folder-input'),fileInput:$('file-input'),imageInput:$('image-input'),pdfInput:$('pdf-input'),homeSource:$('home-source-name'),homeOutput:$('home-output-name'),homeOutputExt:$('home-output-ext')};
+const els={app:$('app'),sidebar:$('sidebar'),list:$('file-list'),outline:$('outline-list'),count:$('file-count'),status:$('status'),editor:$('editor'),markdownHighlight:$('markdown-highlight'),preview:$('preview'),convertPreview:$('convert-preview'),convertList:$('convert-list'),convertSearch:$('convert-search'),home:$('home'),homeMergeList:$('home-merge-list'),homeUploadedFiles:$('home-uploaded-files'),homeImageSummary:$('home-image-summary'),mergeList:$('merge-list'),mergeOrderList:$('merge-order-list'),mergeOrderCount:$('merge-order-count'),mergeSearch:$('merge-search'),mergeResult:$('merge-result'),editSplit:$('edit-split'),documentSplit:$('document-split'),primaryDocumentPane:$('primary-document-pane'),secondaryDocumentPane:$('secondary-document-pane'),secondaryEditor:$('secondary-editor'),secondaryPreview:$('secondary-preview'),secondaryEditSplit:$('secondary-edit-split'),hoverPreview:$('hover-preview'),lineGutter:$('line-gutter'),previewLineGutter:$('preview-line-gutter'),folderInput:$('folder-input'),fileInput:$('file-input'),imageInput:$('image-input'),pdfInput:$('pdf-input'),homeSource:$('home-source-name'),homeOutput:$('home-output-name'),homeOutputExt:$('home-output-ext')};
 function installMobilePreviewScrollDrag(preview){
   const body=preview?.parentElement;if(!body)return;
   const horizontal=document.createElement('div'),vertical=document.createElement('div');
@@ -300,7 +307,9 @@ function applyCustomThemeVars(){
   const codeHeadText=themeColorLuminance(codeHead)<.42?'#ffffff':'#111110';
   const effectiveText=ensureThemeTextContrast(text,panelBackground,5.6);
   const effectiveCodeText=ensureThemeTextContrast(text,codeBackground,5.8);
-  const accent=dark?mixThemeColor(background,'#ffffff',.38):mixThemeColor(background,'#000000',.3);
+  // A custom theme has no separate accent channel: its visible text color is
+  // also the accent. Built-in light/dark themes keep their own saved accents.
+  const accent=effectiveText;
   const values={
     '--bg':background,
     '--white':panelBackground,
@@ -351,9 +360,22 @@ function rerenderForTheme(){
 function updateThemeFavicon(){
   const themeStyles=getComputedStyle(document.body);
   const background=themeStyles.getPropertyValue('--bg').trim()||(state.theme==='dark'?'#212120':'#f7f7f5');
-  const foreground=themeStyles.getPropertyValue('--t1').trim()||(state.theme==='dark'?'#d4d2ce':'#111110');
+  const foreground=themeStyles.getPropertyValue('--accent').trim()||'#a7b09d';
   const svg=`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="7" fill="${background}"/><path d="M11 5 8.5 27M22.5 5 20 27M5 12.5h22M4 20h22" fill="none" stroke="${foreground}" stroke-width="3" stroke-linecap="round"/></svg>`;
   $('app-favicon').href=`data:image/svg+xml,${encodeURIComponent(svg)}`;
+}
+function builtinThemeAccentKey(theme){return `md-${theme}-theme-accent`}
+function applyBuiltinThemeAccent(theme){
+  const accent=normalizeColorValue(localStorage.getItem(builtinThemeAccentKey(theme))||'');
+  if(!accent)return;
+  document.body.style.setProperty('--accent',accent);
+  document.body.style.setProperty('--on-accent',themeColorLuminance(accent)<.48?'#ffffff':'#111110');
+}
+function chooseBuiltinThemeAccent(theme){
+  builtinThemeAccentTarget=theme;
+  applyTheme(theme);
+  syncCustomThemePanel();
+  openPanel('custom-theme-panel',`theme-${theme}`);
 }
 function applyTheme(theme){
   if(!['light','dark','custom'].includes(theme))theme='light';
@@ -361,7 +383,7 @@ function applyTheme(theme){
   document.body.classList.remove('custom-theme');
   clearCustomThemeVars();
   if(theme==='custom')applyCustomThemeVars();
-  else document.body.classList.toggle('dark',theme==='dark');
+  else{document.body.classList.toggle('dark',theme==='dark');applyBuiltinThemeAccent(theme)}
   ['light','dark','custom'].forEach(name=>$(`theme-${name}`).classList.toggle('active',theme===name));
   localStorage.setItem('md-theme',theme);
   updateThemeFavicon();
@@ -2687,7 +2709,8 @@ els.preview.addEventListener('pointerdown',e=>{
   let active=false;
   let originalStyleAttribute=null;
   const pointerId=e.pointerId;
-  if(formHandle)formHandle.setPointerCapture?.(pointerId);
+  const captureHandle=formHandle||handle;
+  captureHandle?.setPointerCapture?.(pointerId);
   function move(ev){
     if(ev.pointerId!==pointerId)return;
     if(!active&&Math.hypot(ev.clientX-startX,ev.clientY-startY)<5)return;
@@ -2712,7 +2735,7 @@ els.preview.addEventListener('pointerdown',e=>{
     document.removeEventListener('pointermove',move);
     document.removeEventListener('pointerup',up);
     document.removeEventListener('pointercancel',cancel);
-    formHandle?.releasePointerCapture?.(pointerId);
+    captureHandle?.releasePointerCapture?.(pointerId);
     if(!active)return;
     ev.preventDefault();
     pushHistory(true);
@@ -2734,7 +2757,7 @@ els.preview.addEventListener('pointerdown',e=>{
     document.removeEventListener('pointermove',move);
     document.removeEventListener('pointerup',up);
     document.removeEventListener('pointercancel',cancel);
-    formHandle?.releasePointerCapture?.(pointerId);
+    captureHandle?.releasePointerCapture?.(pointerId);
     clearMoveMarker();
     if(candidate.matches?.('.zz-form-control')){
       if(originalStyleAttribute===null)candidate.removeAttribute('style');
@@ -3285,6 +3308,7 @@ els.preview.addEventListener('click',e=>{
   }
   const image=e.target.closest('img.img-resizable,img[data-movable]');
   if(image){
+    if(e.detail<2)return;
     e.preventDefault();
     e.stopPropagation();
     selectPreviewImage(image);
@@ -3293,6 +3317,7 @@ els.preview.addEventListener('click',e=>{
   if(selectedPreviewImage)selectPreviewImage(null);
   const horizontalRule=previewHorizontalRuleAtEvent(e);
   if(horizontalRule){
+    if(e.detail<2)return;
     e.preventDefault();e.stopPropagation();
     const startMoving=selectedHorizontalRule===horizontalRule&&clickMoveElement!==horizontalRule;
     clearClickMove();
@@ -3316,6 +3341,7 @@ els.preview.addEventListener('click',e=>{
   const direct=e.target.closest('a[data-movable],code[data-movable],hr[data-movable],.zz-math[data-movable],mark[data-movable]')||formMoveCandidate(e);
   const candidate=direct?.matches('hr,.zz-math')||e.altKey?direct:null;
   if(!clickMoveElement&&candidate){
+    if(e.detail<2)return;
     e.preventDefault();
     e.stopPropagation();
     clickMoveElement=candidate;
@@ -4664,12 +4690,14 @@ let resetTableInteractionState=()=>{};
     }
     hideMenu();
   }
-  function showMenu(e,target){
+  function showMenu(e,target,{wholeTable=false}={}){
     e.preventDefault();
     const menu=getMenu();ctxTarget=target;ctxSecondary=!!target.closest?.('#secondary-preview');ctxActionTaken=false;
     const hasCells=selectedCells().length>0;
     const submenu=(label,items,danger=false)=>`<div class="tbl-ctx-submenu-row"><button type="button" data-tbl-submenu class="${danger?'danger':''}"><span>${label}</span><span class="tbl-ctx-arrow">›</span></button><div class="tbl-ctx-submenu">${items}</div></div>`;
-    menu.innerHTML=`
+    menu.innerHTML=wholeTable?`
+      <section class="tbl-ctx-group"><button data-op="copy-table">표 복사</button><button data-op="cut-table">표 잘라내기</button></section>
+      <section class="tbl-ctx-group">${submenu('표 정렬','<button data-op="equal-height">행 높이를 같게</button><button data-op="equal-width">열 너비를 같게</button>')}<button data-op="reset-shape">표 형태 초기화</button><button class="danger" data-op="del-table">표 삭제</button></section>`:`
       <section class="tbl-ctx-group"><button data-op="select-all">전체 선택</button><button data-op="clear-selection">선택 해제</button></section>
       ${hasCells?`<section class="tbl-ctx-group"><button data-op="cut-cells">잘라내기</button><button data-op="copy-cells">복사</button><button data-op="paste-cells">붙여넣기</button><button data-op="clear-cells">내용 지우기</button></section>
       <section class="tbl-ctx-group">${submenu('합치기 · 나누기','<button data-op="merge-cells">셀 합치기</button><button data-op="split-cells">셀 나누기…</button>')}${submenu('정렬','<button data-op="equal-height">셀 높이를 같게</button><button data-op="equal-width">셀 너비를 같게</button>')}</section>`:''}
@@ -4718,15 +4746,17 @@ let resetTableInteractionState=()=>{};
     const table=e.target.closest('table');
     const inPreview=e.target.closest('#preview,#secondary-preview,#convert-preview');
     if(table&&inPreview){
+      const wholeTable=!!e.target.closest('.table-move-handle');
       const secondary=inPreview===els.secondaryPreview;
       if(secondary)setDocumentActivePane('secondary');
       const entered=secondary?beginSecondaryFormatContext():false;
       if(els.preview.contains(table)){
         const cell=e.target.closest('td,th'),current=selectedCells();
-        if(cell&&!(cellAnchor?.table===table&&current.includes(cell)))setCellSelection(cell);
+        if(wholeTable)selectTable(table);
+        else if(cell&&!(cellAnchor?.table===table&&current.includes(cell)))setCellSelection(cell);
         else if(!cell)selectTable(table);
       }
-      showMenu(e,e.target);
+      showMenu(e,e.target,{wholeTable});
       if(entered)endSecondaryFormatContext();
     }
   });
@@ -4788,6 +4818,27 @@ let resetTableInteractionState=()=>{};
     if(!selectedTable||!els.preview.contains(selectedTable))return;
     if(setTableClipboardData(e,selectedTable))deleteSelectedTable(selectedTable);
   });
+  let tablePasteAnchor=null;
+  els.preview.addEventListener('pointerdown',event=>{
+    if(event.button!==0||event.target.closest('.block-move-handle,.tbl-resize-handle,.tbl-row-resize-handle,.tbl-table-resize-handle'))return;
+    const block=closestPreviewBlock(event.target);
+    if(block&&block!==els.preview)tablePasteAnchor=block;
+  },true);
+  function pasteWholeTableAtPreview(html,root=els.preview){
+    const wrap=document.createElement('div');wrap.innerHTML=html;
+    const pasted=wrap.querySelector('table');if(!pasted||!root)return false;
+    const clone=cleanTableClone(pasted),selection=window.getSelection();
+    const node=selection?.rangeCount?selection.getRangeAt(0).startContainer:null;
+    const element=node?.nodeType===Node.ELEMENT_NODE?node:node?.parentElement;
+    const selectionAnchor=element&&root.contains(element)?closestPreviewBlock(element):null;
+    const anchor=selectionAnchor&&selectionAnchor!==root?selectionAnchor:tablePasteAnchor?.isConnected&&root.contains(tablePasteAnchor)?tablePasteAnchor:null;
+    pushHistory(true);
+    if(anchor&&anchor!==root)anchor.insertAdjacentElement('afterend',clone);else root.appendChild(clone);
+    syncFromPreview();renderMarkdown(els.editor.value);pushHistory(true);
+    const inserted=anchor?.nextElementSibling?.matches('table')?anchor.nextElementSibling:[...els.preview.querySelectorAll('table')].at(-1);
+    if(inserted){selectTable(inserted);tablePasteAnchor=inserted}
+    return true;
+  }
   document.addEventListener('paste',async e=>{
     if(selectedCells().length){
       const data=parseClipboardGrid(e);if(!data.length)return;e.preventDefault();
@@ -4796,10 +4847,14 @@ let resetTableInteractionState=()=>{};
       if(mode==='overwrite')overwriteCellRange(data);else if(mode==='nested')nestTableInCell(data);else if(mode==='after')insertTableAfterSelection(data);
       return;
     }
-    if(!selectedTable||!els.preview.contains(selectedTable))return;
     const html=e.clipboardData?.getData('text/html')||copiedTableHtml;
     const internal=new RegExp(`\\b${INTERNAL_TABLE_CLIPBOARD_ATTRIBUTE}\\b`,'i').test(html);
     if(!internal&&!clipboardHtmlIsOnlyTable(html))return;
+    if(!selectedTable||!els.preview.contains(selectedTable)){
+      const targetPreview=e.target.closest?.('#preview');
+      if(!targetPreview||!html)return;
+      e.preventDefault();pasteWholeTableAtPreview(html,targetPreview);return;
+    }
     const wrap=document.createElement('div');
     wrap.innerHTML=html;
     const pasted=wrap.querySelector('table');
@@ -6659,7 +6714,25 @@ function updateConvertPreview(){
   setupLazyDocumentPreview(els.convertPreview,files,'convert',()=>job===convertPreviewJob);
 }
 function conversionDirectionFor(file){return /\.pdf$/i.test(file?.originalName||file?.name||'')||file?.convertedFromPdf?'pdf-to-md':'md-to-pdf'}
-function renderConvertList(skipPreview=false){if(!els.convertList)return;if(!state.files.length){els.convertList.innerHTML='';if(!skipPreview)updateConvertPreview();return}els.convertList.innerHTML='';state.files.forEach((file,i)=>{const row=document.createElement('label');row.className='convert-item';row.dataset.index=i;const direction=conversionDirectionFor(file);const status=direction==='pdf-to-md'?'PDF → MD 자동 선택':file.convertedFromCode?`${file.codeLanguage||'text'} 코드블록 → MD 준비됨`:'MD → PDF 자동 선택';row.innerHTML=`<input type="checkbox" value="${i}" checked><span><span class="convert-name">${htmlEsc(file.displayName||file.name)}</span><div class="convert-meta">${status} · ${htmlEsc(file.path)}</div></span>`;row.querySelector('input').addEventListener('change',updateConvertPreview);row.addEventListener('mouseenter',showMergePreview);row.addEventListener('mouseleave',scheduleHideMergePreview);row.ondblclick=()=>openFile(i);els.convertList.appendChild(row)});if(!skipPreview)updateConvertPreview()}
+function renderConvertList(skipPreview=false){
+  if(!els.convertList)return;
+  const previous=new Set([...els.convertList.querySelectorAll('input:checked')].map(input=>Number(input.value)));
+  const hadInputs=!!els.convertList.querySelector('input');
+  els.convertList.innerHTML='';
+  if(!state.files.length){updateConvertToggleAll();if(!skipPreview)updateConvertPreview();return}
+  renderMergeTreeNode(els.convertList,mergeDocumentTree(state.files),'문서',(box,file)=>{
+    const i=state.files.indexOf(file),row=document.createElement('label');
+    row.className='check-row merge-choice-row convert-item';row.dataset.index=i;
+    const direction=conversionDirectionFor(file);
+    const status=direction==='pdf-to-md'?'PDF → MD':file.convertedFromCode?`${file.codeLanguage||'text'} → MD`:'MD → PDF';
+    row.innerHTML=`<input type="checkbox" value="${i}" ${!hadInputs||previous.has(i)?'checked':''}><span><span class="merge-name convert-name">${htmlEsc(file.displayName||file.name)}</span><span class="merge-path convert-meta">${status} · ${htmlEsc(file.path)}</span></span>`;
+    row.querySelector('input').addEventListener('change',()=>{updateConvertToggleAll();updateConvertPreview()});
+    row.addEventListener('mouseenter',showMergePreview);row.addEventListener('mouseleave',scheduleHideMergePreview);row.ondblclick=()=>openFile(i);box.appendChild(row);
+  },true);
+  updateConvertToggleAll();
+  filterConvertList();
+  if(!skipPreview)updateConvertPreview();
+}
 function renderHomeMergeList(){if(!els.homeMergeList)return;const checkedBefore=new Set([...els.homeMergeList.querySelectorAll('input:checked')].map(i=>i.value));const hadChecks=els.homeMergeList.querySelectorAll('input').length>0;els.homeMergeList.innerHTML='';if(state.homeMergeNotice){const note=document.createElement('div');note.className='muted';note.textContent=state.homeMergeNotice;els.homeMergeList.appendChild(note)}if(!state.files.length){const empty=document.createElement('div');empty.className='muted home-merge-empty';empty.textContent='왼쪽에서 MD 파일을 추가하면 여기에 표시됩니다.';els.homeMergeList.appendChild(empty);return}orderedMergeFiles().forEach(file=>{const i=state.files.indexOf(file),row=document.createElement('label');row.className='home-merge-item';row.innerHTML=`<input type="checkbox" ${!hadChecks||checkedBefore.has(String(i))?'checked':''} value="${i}"><span>${htmlEsc(file.displayName||file.name)}</span>`;els.homeMergeList.appendChild(row)})}
 function renderAll({forcePreview=false,deferPreview=false,visibleOnly=false}={}){const activeText=state.active>=0?(state.files[state.active]?.text||''):els.editor.value;if(state.active>=0&&els.editor.value!==activeText)els.editor.value=activeText;renderList();if(!visibleOnly||state.mode==='merge')renderMergeList(true);if(!visibleOnly||state.mode==='convert')renderConvertList(true);if(!visibleOnly||!els.home.classList.contains('hidden'))renderHomeMergeList();if(state.mode==='edit'&&currentEditView()!=='md'&&(forcePreview||lastRenderedMarkdownText!==activeText)){if(deferPreview)scheduleModePreview('edit');else renderMarkdown(activeText)}if(!visibleOnly||!els.home.classList.contains('hidden'))updateHomeConvert();updateLineNumbers();const activePanel=document.querySelector('.panel.active');if(activePanel?.id==='panel-convert')scheduleModePreview('convert');else if(activePanel?.id==='panel-merge')scheduleModePreview('merge')}
 function updateHomeImageSummary(file){
@@ -6672,7 +6745,23 @@ function updateHomeImageSummary(file){
   els.homeImageSummary.classList.remove('hidden');
   els.homeImageSummary.innerHTML=`<b>이미지 확인</b><span>연결됨 ${linked.length}개 · 누락 ${missing.length}개</span>${missing.length?`<span>함께 업로드 필요: ${htmlEsc(missing.slice(0,6).join(', '))}${missing.length>6?' 외 '+(missing.length-6)+'개':''}</span>`:''}`;
 }
-function updateHomeConvert(){const active=state.files[state.active];const files=state.files.filter(Boolean);const input=files.length>1?{type:'batch',name:`${files.length}개 문서`}:state.lastInput||active&&{type:active.convertedFromPdf?'pdf':'md',name:active.name};const outExt=input?.type==='pdf'?'.md':input?.type==='md'?'.pdf':'';els.homeSource.textContent=input?input.name:'업로드된 문서 없음';if(els.homeOutputExt){els.homeOutputExt.textContent=outExt;els.homeOutputExt.classList.toggle('pending',!outExt)}if(input&&!els.homeOutput.dataset.touched)els.homeOutput.value=input.type==='batch'?'converted-documents':input.name.replace(/\.(pdf|md|markdown)$/i,'')||'converted-document';updateHomeImageSummary(active)}
+function updateHomeConvert(){
+  const active=state.files[state.active],files=state.files.filter(Boolean);
+  const names=files.map(file=>file.displayName||file.name).filter(Boolean);
+  const input=files.length>1?{type:'batch',name:`${files.length}개 문서`}:state.lastInput||active&&{type:active.convertedFromPdf?'pdf':'md',name:active.name};
+  const defaultFormat=files.length&&files.every(file=>conversionDirectionFor(file)==='pdf-to-md')?'md':'pdf';
+  els.homeSource.textContent=input?input.name:'업로드된 문서 없음';
+  if(els.homeUploadedFiles){
+    els.homeUploadedFiles.innerHTML=names.map(name=>`<span>${htmlEsc(name)}</span>`).join('');
+    els.homeUploadedFiles.classList.toggle('active',files.length>0&&els.homeUploadedFiles.dataset.open==='1');
+  }
+  if(els.homeOutputExt){
+    if(!els.homeOutputExt.dataset.touched)els.homeOutputExt.value=defaultFormat;
+    els.homeOutputExt.classList.toggle('pending',!files.length);
+  }
+  if(input&&!els.homeOutput.dataset.touched)els.homeOutput.value=input.type==='batch'?'converted-documents':input.name.replace(/\.(pdf|md|markdown|docx|hwpx)$/i,'')||'converted-document';
+  updateHomeImageSummary(active);
+}
 function updateUndoRedoButtons(){
   const undo=$('fmt-undo'),redo=$('fmt-redo');if(!undo||!redo)return;
   if(documentSplitState.activePane==='secondary'&&documentSplitState.secondaryFile){
@@ -6768,6 +6857,8 @@ function highlightMarkdownSource(text){
     return highlightMarkdownInline(line);
   }).join('\n');
 }
+const MARKDOWN_HIGHLIGHT_PLAIN_THRESHOLD=750_000;
+const MARKDOWN_HIGHLIGHT_DISABLE_THRESHOLD=1_500_000;
 let markdownHighlightTimer=0,markdownHighlightIdle=0,pendingMarkdownHighlight='',lastMarkdownHighlightText=null;
 function deferredEditorDelay(text,base,max){
   return Math.min(max,base+Math.floor(String(text||'').length/12000)*12);
@@ -6776,7 +6867,7 @@ function renderMarkdownHighlight(text=els.editor.value){
   if(!els.markdownHighlight)return;
   const source=String(text||'');
   const layer=els.editor.closest('.markdown-editor-layer');
-  const plainSource=source.length>1_000_000;
+  const plainSource=source.length>MARKDOWN_HIGHLIGHT_DISABLE_THRESHOLD;
   layer?.classList.toggle('source-highlight-disabled',plainSource);
   if(plainSource){
     lastMarkdownHighlightText=source;
@@ -6788,7 +6879,7 @@ function renderMarkdownHighlight(text=els.editor.value){
     return;
   }
   lastMarkdownHighlightText=source;
-  const highlighted=source.length>80000?htmlEsc(source):highlightMarkdownSource(source);
+  const highlighted=source.length>MARKDOWN_HIGHLIGHT_PLAIN_THRESHOLD?htmlEsc(source):highlightMarkdownSource(source);
   els.markdownHighlight.innerHTML=highlighted+(source.endsWith('\n')?'\n':'')||'\u200b';
   syncMarkdownHighlightScroll();
 }
@@ -6806,6 +6897,11 @@ function scheduleMarkdownHighlight(text=els.editor.value){
 }
 function syncMarkdownHighlightScroll(){
   if(!els.markdownHighlight)return;
+  if(els.editor.value&&!els.markdownHighlight.textContent&&!els.editor.closest('.markdown-editor-layer')?.classList.contains('source-highlight-disabled')){
+    lastMarkdownHighlightText='';
+    renderMarkdownHighlight(els.editor.value);
+    return;
+  }
   els.markdownHighlight.scrollTop=els.editor.scrollTop;
   els.markdownHighlight.scrollLeft=els.editor.scrollLeft;
 }
@@ -6981,7 +7077,7 @@ function restoreFileViewState(file){
   if(view?.editView)setEditView(view.editView,{persist:false});
   // Restore only panes that are actually visible. Touching scrollTop on a
   // hidden, freshly-rendered large pane forces an unnecessary layout pass.
-  requestAnimationFrame(()=>{
+  const restore=()=>{
     if(token!==documentViewRestoreToken||state.files[state.active]!==file)return;
     syncScrollLock=true;
     const editView=view?.editView||currentEditView();
@@ -6995,7 +7091,8 @@ function restoreFileViewState(file){
     const end=Math.max(start,Math.min(els.editor.value.length,Number(view?.selectionEnd)||start));
     els.editor.setSelectionRange(start,end);state.lastEditorSelection={start,end};state.lastInsertionSurface=view?.surface==='preview'?'preview':'editor';
     requestAnimationFrame(()=>{syncScrollLock=false});
-  });
+  };
+  requestAnimationFrame(()=>{restore();requestAnimationFrame(restore)});
 }
 function activateFileState(index,{captureView=true}={}){if(captureView&&index!==state.active)captureActiveFileViewState();state.active=index;collapsedOutlineHeadings.clear();const file=state.files[index];els.editor.value=file?.text||'';loadPrimaryHistoryState(file);state.savedText=file&&Object.hasOwn(file,'savedText')?file.savedText:els.editor.value;state.dirty=els.editor.value!==state.savedText;state.lastInput={type:'md',name:file?.name||'document.md'};state.savedPreviewRange=null;state.savedSelection=null;updateUndoRedoButtons()}
 function openFile(index){
@@ -7010,7 +7107,7 @@ function openFile(index){
   }else if(switching){
     if(!restoreCachedDocumentPreview(file))renderMarkdown(els.editor.value);
   }else if(lastRenderedMarkdownText!==els.editor.value)renderMarkdown(els.editor.value);
-  renderList();updateHomeConvert();setMode('edit');scheduleLineNumbers();updateDocumentPaneTitles();setDocumentActivePane('primary');if(switching)restoreFileViewState(file);
+  renderList();updateHomeConvert();setMode('edit');scheduleMarkdownHighlight(els.editor.value);scheduleLineNumbers();scheduleCustomFontIntegrityCheck(els.editor.value);updateDocumentPaneTitles();setDocumentActivePane('primary');if(switching)restoreFileViewState(file);
 }
 let modePreviewFrame=0,modePreviewTimer=0;
 function scheduleModePreview(mode){
@@ -8198,13 +8295,15 @@ async function saveOpenDocuments(format='md'){
   if(!files.length)return false;
   if(format==='docx'||format==='hwpx')return saveOfficeDocuments(files,format);
   if(format==='pdf'){
-    if(files.length!==1){showInfoNotice('PDF 저장','PDF는 한 번에 문서 하나를 선택해 주세요.');return false}
-    const file=files[0],primary=file===state.files[state.active];
-    if(!primary){els.secondaryEditor.value=file.text||'';renderSecondaryPreview()}
-    const title=(file.name||'document.md').replace(/\.(md|markdown)$/i,'.pdf');
-    const saved=await printDocument(title,primary?els.preview:els.secondaryPreview);
-    if(saved!==false){file.savedText=file.text;if(primary){state.savedText=file.text;state.dirty=false}scheduleWorkspaceSave();return true}
-    return false;
+    let savedCount=0;
+    for(const file of files){
+      state.active=state.files.indexOf(file);els.editor.value=file.text||'';renderMarkdown(els.editor.value);
+      await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+      const title=(file.name||'document.md').replace(/\.(md|markdown)$/i,'.pdf');
+      if(await printDocument(title,els.preview)!==false){file.savedText=file.text;savedCount++}
+    }
+    if(savedCount){state.savedText=state.files[state.active]?.text||'';state.dirty=false;scheduleWorkspaceSave()}
+    return savedCount>0;
   }
   return saveMarkdownFiles(files);
 }
@@ -8216,6 +8315,16 @@ async function officeExportPreview(file){
   const host=document.createElement('div');
   host.innerHTML=markdownHtml(file?.text||'');
   cleanPreviewHtml(host,{preserveMath:true});return host;
+}
+async function createOfficeDocumentBlob(file,format){
+  const preview=await officeExportPreview(file);
+  const title=(file?.name||'document').replace(/\.(?:md|markdown)$/i,'');
+  const {prepareDocumentHtml,createDocxBlob,createHwpxBlob}=await loadDocumentExportTools();
+  const html=await prepareDocumentHtml(preview,title,{format,fontFamily:officeExportFontName()});
+  if(!/<body>[\s\S]*<\/body>/i.test(html))throw new Error('Invalid export document');
+  const blob=format==='docx'?await createDocxBlob(html):await createHwpxBlob(html,{title});
+  if(!(blob instanceof Blob)||!blob.size)throw new Error('Empty export document');
+  return blob;
 }
 let officeExportInProgress=false;
 function officeExportFontName(){
@@ -8233,13 +8342,7 @@ async function saveOfficeDocuments(files,format){
     for(const [index,file] of targets.entries()){
       setStatus(`${index+1}/${targets.length} · ${file?.name||'문서'} 변환 중…`);
       try{
-        const preview=await officeExportPreview(file);
-        const title=(file?.name||'document').replace(/\.(?:md|markdown)$/i,'');
-        const {prepareDocumentHtml,createDocxBlob,createHwpxBlob}=await loadDocumentExportTools();
-        const html=await prepareDocumentHtml(preview,title,{format,fontFamily:officeExportFontName()});
-        if(!/<body>[\s\S]*<\/body>/i.test(html))throw new Error('Invalid export document');
-        const blob=format==='docx'?await createDocxBlob(html):await createHwpxBlob(html,{title});
-        if(!(blob instanceof Blob)||!blob.size)throw new Error('Empty export document');
+        const blob=await createOfficeDocumentBlob(file,format);
         downloadBlob(officeExportName(file,format),blob);saved++;
       }catch(error){
         console.error(`${format} export failed`,error);
@@ -8401,8 +8504,8 @@ function showFindReplaceDialog(){
     </div>
     <div class="find-replace-body">
     <div class="find-replace-fields">
-      <label>찾을 내용<input type="text" data-find-field autocomplete="off"><small class="find-space-preview" data-find-space-preview></small></label>
-      ${findOnly?'':'<label>바꿀 내용<input type="text" data-replace-field autocomplete="off" placeholder="비워두면 찾은 내용을 삭제합니다"><small class="find-space-preview" data-replace-space-preview></small></label>'}
+      <label>찾을 내용<textarea rows="1" wrap="off" data-find-field autocomplete="off" spellcheck="false"></textarea><small class="find-space-preview" data-find-space-preview></small></label>
+      ${findOnly?'':'<label>바꿀 내용<input type="text" data-replace-field autocomplete="off" spellcheck="false"><small class="find-space-preview" data-replace-space-preview></small></label>'}
     </div>
     <div class="find-replace-options">
       <label class="find-option-toggle"><input type="checkbox" data-find-case><span>대소문자 구분</span></label>
@@ -8418,6 +8521,14 @@ function showFindReplaceDialog(){
   </div>`;
   const find=panel.querySelector('[data-find-field]');
   const replacement=panel.querySelector('[data-replace-field]');
+  panel.querySelectorAll('textarea,input').forEach(field=>{
+    field.addEventListener('pointerdown',event=>event.stopPropagation());
+    field.addEventListener('pointerup',event=>event.stopPropagation());
+    field.addEventListener('click',event=>{event.stopPropagation();field.focus()});
+    field.addEventListener('beforeinput',event=>event.stopPropagation());
+    field.addEventListener('input',event=>event.stopPropagation());
+    field.addEventListener('keydown',event=>{if(event.key!=='Escape'&&event.key!=='Enter')event.stopPropagation()});
+  });
   const replacementValue=()=>panel.querySelector('[data-find-spaces]').checked?replacement.value:replacement.value.trim();
   const status=panel.querySelector('.find-replace-status');
   let cursor=-1;
@@ -8452,11 +8563,12 @@ function showFindReplaceDialog(){
     if(!findOnly){
       sourceEditor.setSelectionRange(item.start,item.end);
       state.savedSelection={start:item.start,end:item.end};
-      if(sourceEditor===els.secondaryEditor){
-        const line=(sourceEditor.value.slice(0,item.start).match(/\n/g)||[]).length;
-        const total=Math.max(1,(sourceEditor.value.match(/\n/g)||[]).length);
-        sourceEditor.scrollTop=(line/total)*Math.max(0,sourceEditor.scrollHeight-sourceEditor.clientHeight);
-      }else scrollMarkdownToSource(item.start);
+      const line=(sourceEditor.value.slice(0,item.start).match(/\n/g)||[]).length;
+      const lineHeight=parseFloat(getComputedStyle(sourceEditor).lineHeight)||24;
+      const editorTop=Math.max(0,line*lineHeight-(sourceEditor.clientHeight-lineHeight)/2);
+      // Find navigation must land immediately. Smooth scrolling can keep an
+      // older animation alive when the result wraps from end to start.
+      sourceEditor.scrollTo({top:editorTop,behavior:'auto'});
     }
     const element=previewItem?.range.startContainer.parentElement;
     const root=searchRoot();
@@ -8464,7 +8576,16 @@ function showFindReplaceDialog(){
       const rootRect=root.getBoundingClientRect();
       const elementRect=element.getBoundingClientRect();
       const targetTop=root.scrollTop+(elementRect.top-rootRect.top)-(root.clientHeight-elementRect.height)/2;
-      root.scrollTo({top:Math.max(0,targetTop),behavior:'smooth'});
+      const nextTop=Math.max(0,targetTop);
+      root.scrollTo({top:nextTop,behavior:'auto'});
+      // Re-assert after layout/highlight painting so first↔last wrap cannot be
+      // overwritten by a pending render or a previous smooth scroll.
+      requestAnimationFrame(()=>{
+        if(!element.isConnected||searchRoot()!==root)return;
+        const nextRootRect=root.getBoundingClientRect();
+        const nextElementRect=element.getBoundingClientRect();
+        root.scrollTop=Math.max(0,root.scrollTop+(nextElementRect.top-nextRootRect.top)-(root.clientHeight-nextElementRect.height)/2);
+      });
     }
     status.textContent=`${cursor+1} / ${list.length}`;
     return item;
@@ -8520,6 +8641,7 @@ function showFindReplaceDialog(){
   const onKey=e=>{
     if(e.key==='Escape'){e.preventDefault();close()}
     else if(e.key==='Enter'&&document.activeElement===find){e.preventDefault();selectMatch(e.shiftKey?-1:1)}
+    else if(e.key==='Enter'&&document.activeElement===replacement){e.preventDefault();replaceCurrent()}
   };
   panel.addEventListener('click',e=>{
     const action=e.target.closest('[data-find-action]')?.dataset.findAction;
@@ -8527,8 +8649,15 @@ function showFindReplaceDialog(){
     else if(action==='previous')selectMatch(-1);
     else if(action==='replace')replaceCurrent();
     else if(action==='all')replaceAll();
-    else if(action==='close')close();
+    else if(action==='close'){e.preventDefault();e.stopImmediatePropagation();close()}
   });
+  panel.querySelector('[data-find-action="previous"]')?.addEventListener('click',event=>{
+    event.preventDefault();event.stopPropagation();selectMatch(-1);
+  });
+  panel.querySelector('[data-find-action="next"]')?.addEventListener('click',event=>{
+    event.preventDefault();event.stopPropagation();selectMatch(1);
+  });
+  panel.querySelector('[data-find-action="close"]')?.addEventListener('pointerdown',event=>{event.preventDefault();event.stopImmediatePropagation()});
   const reset=()=>{cursor=-1;const matches=refreshMatches();status.textContent=matches.length?`${matches.length}개 찾음`:find.value?'일치 항목 없음':''};
   const showSpaces=(input,output)=>{
     if(!input||!output)return;
@@ -8551,9 +8680,10 @@ function showFindReplaceDialog(){
     }
     output.classList.toggle('active',!!hasWhitespace);
   };
-  find.addEventListener('input',reset);
+  const exposeFullFieldValue=input=>{if(input)input.title=input.value};
+  find.addEventListener('input',()=>{exposeFullFieldValue(find);reset()});
   find.addEventListener('input',()=>showSpaces(find,panel.querySelector('[data-find-space-preview]')));
-  replacement?.addEventListener('input',()=>showSpaces(replacement,panel.querySelector('[data-replace-space-preview]')));
+  replacement?.addEventListener('input',()=>{exposeFullFieldValue(replacement);showSpaces(replacement,panel.querySelector('[data-replace-space-preview]'))});
   panel.querySelectorAll('[data-find-case],[data-find-whole],[data-find-spaces]').forEach(input=>input.addEventListener('change',reset));
   const drag=panel.querySelector('[data-find-drag]');
   drag.addEventListener('pointerdown',event=>{
@@ -9067,7 +9197,7 @@ function clearOpenDocument(){
   els.convertPreview.innerHTML='<div class="upload-box">MD 파일을 업로드하거나 왼쪽 목록에서 선택하세요.</div>';
   delete els.homeOutput.dataset.touched;
   els.homeOutput.value='converted-document';
-  if(els.homeOutputExt){els.homeOutputExt.textContent='';els.homeOutputExt.classList.add('pending');}
+  if(els.homeOutputExt){delete els.homeOutputExt.dataset.touched;els.homeOutputExt.value='pdf';els.homeOutputExt.classList.add('pending');}
   renderList();
   renderMergeList();
   updateHomeConvert();
@@ -9149,6 +9279,9 @@ let savedSplitCols='';
 const EDIT_VIEW_STORAGE_KEY='md-edit-view-mode';
 function setEditView(view,{persist=true}={}){
   if(!['both','md','preview'].includes(view))view='both';
+  const previousView=currentEditView();
+  const editorScroll={top:els.editor.scrollTop,left:els.editor.scrollLeft,ratio:els.editor.scrollTop/Math.max(1,els.editor.scrollHeight-els.editor.clientHeight)};
+  const previewScroll={top:els.preview.scrollTop,left:els.preview.scrollLeft,ratio:els.preview.scrollTop/Math.max(1,els.preview.scrollHeight-els.preview.clientHeight)};
   els.editSplit.style.gridTemplateColumns='';
   const inSplit=!els.editSplit.classList.contains('edit-md-only')&&!els.editSplit.classList.contains('edit-preview-only');
   if(view==='both'){
@@ -9171,6 +9304,15 @@ function setEditView(view,{persist=true}={}){
   }
   if(persist)localStorage.setItem(EDIT_VIEW_STORAGE_KEY,view);
   updateDocumentPaneViewButtons();
+  if(view!==previousView)requestAnimationFrame(()=>requestAnimationFrame(()=>{
+    const restore=(surface,snapshot)=>{
+      const range=Math.max(0,surface.scrollHeight-surface.clientHeight);
+      surface.scrollTop=range?Math.min(range,snapshot.ratio*range):0;
+      surface.scrollLeft=snapshot.left;
+    };
+    if(view!=='preview')restore(els.editor,editorScroll);
+    if(view!=='md')restore(els.preview,previewScroll);
+  }));
 }
 function selectionText(){const saved=state.savedSelection;const s=saved?saved.start:els.editor.selectionStart,e=saved?saved.end:els.editor.selectionEnd;state.savedSelection=null;return{start:s,end:e,text:els.editor.value.slice(s,e)}}
 function previewTopLevelAnchor(range,root=els.preview){
@@ -10127,28 +10269,67 @@ async function printDocument(title,source){
     showInfoNotice('PDF 준비 실패',error?.message||'인쇄 페이지를 준비하지 못했습니다.');
     return false;
   }
-  window.addEventListener('afterprint',()=>{document.title=oldTitle},{once:true});
-  window.print();
+  await new Promise(resolve=>{
+    let finished=false;
+    const done=()=>{if(finished)return;finished=true;clearTimeout(fallback);document.title=oldTitle;resolve()};
+    const fallback=setTimeout(done,30000);
+    window.addEventListener('afterprint',done,{once:true});
+    window.print();
+    setTimeout(done,600);
+  });
   return true;
 }
 window.addEventListener('beforeprint',()=>{if(!state.printPrepared)preparePrint()});
 window.addEventListener('afterprint',()=>{state.printSourceOverride=null;state.printScale=100;state.printPagesPerSheet=1;cleanupPrint()});
-function runHomeConvert(){if(state.files.length>1){setMode('convert',false);return}const base=(els.homeOutput.value||state.files[state.active]?.name||'converted-document').replace(/\.(pdf|md|markdown)$/i,'')||'converted-document';if(state.lastInput?.type==='pdf'&&state.active>=0){download(`${base}.md`,state.files[state.active].text||els.editor.value);return}if(state.files[state.active]||els.editor.value){printDocument(`${base}.pdf`,els.preview);return}els.fileInput.click()}
+function chooseMultipleConversionOutput(format){
+  return new Promise(resolve=>{
+    const zipAllowed=format!=='pdf';
+    const wrap=document.createElement('div');wrap.className='modal-backdrop choice-modal';
+    wrap.innerHTML=`<div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="multi-convert-title"><h3 id="multi-convert-title">여러 문서 저장</h3><p>${zipAllowed?'문서를 하나의 ZIP으로 묶을지 각각 저장할지 선택하세요.':'PDF는 문서마다 인쇄 창을 열어 각각 저장합니다.'}</p><fieldset class="merge-output-list"><label class="merge-output-option ${zipAllowed?'':'disabled'}"><input type="radio" name="multi-output" value="zip" ${zipAllowed?'checked':'disabled'}><span class="merge-output-copy"><strong>ZIP으로 저장</strong><span>변환한 문서를 한 파일로 묶습니다.</span></span></label><label class="merge-output-option"><input type="radio" name="multi-output" value="individual" ${zipAllowed?'':'checked'}><span class="merge-output-copy"><strong>각각 저장</strong><span>문서별 파일로 저장합니다.</span></span></label></fieldset><div class="modal-actions"><button class="tool" type="button" data-multi-output="cancel">취소</button><button class="tool primary" type="button" data-multi-output="confirm">계속</button></div></div>`;
+    const finish=value=>{document.removeEventListener('keydown',onKey);wrap.remove();resolve(value)};
+    const confirm=()=>finish(wrap.querySelector('input[name="multi-output"]:checked')?.value||'individual');
+    const onKey=event=>{if(event.key==='Escape')finish(null);else if(event.key==='Enter'){event.preventDefault();confirm()}};
+    wrap.onclick=event=>{const action=event.target.closest('[data-multi-output]')?.dataset.multiOutput;if(action==='cancel')finish(null);else if(action==='confirm')confirm()};
+    document.addEventListener('keydown',onKey);document.body.appendChild(wrap);wrap.querySelector('input:checked')?.focus();
+  });
+}
+async function exportConvertedZip(files,format,base){
+  const {default:JSZip}=await import('jszip'),zip=new JSZip(),used=new Set();
+  for(const [index,file] of files.entries()){
+    setStatus(`${index+1}/${files.length} · ${file.name||'문서'} 변환 중…`);
+    let name=(file.name||`document-${index+1}.md`).replace(/\.(?:pdf|md|markdown|docx|hwpx)$/i,`.${format}`),content;
+    if(format==='md')content=file.text||'';
+    else if(format==='docx'||format==='hwpx')content=await createOfficeDocumentBlob(file,format);
+    else continue;
+    while(used.has(name))name=name.replace(/(\.[^.]+)$/,`-${index+1}$1`);used.add(name);zip.file(name,content);
+  }
+  const blob=await zip.generateAsync({type:'blob',compression:'DEFLATE',compressionOptions:{level:6}});
+  downloadBlob(`${base||'converted-documents'}.zip`,blob);
+}
+async function convertFilesToFormat(files,format,base,outputMode='individual'){
+  if(outputMode==='zip'&&format!=='pdf'){await exportConvertedZip(files,format,base);return true}
+  if(format==='md'){files.forEach((file,index)=>download(`${files.length===1?base:(file.name||`document-${index+1}`).replace(/\.[^.]+$/,'')}.md`,file.text||''));return true}
+  if(format==='docx'||format==='hwpx')return saveOfficeDocuments(files,format);
+  for(const file of files){
+    state.active=state.files.indexOf(file);els.editor.value=file.text||'';renderMarkdown(els.editor.value);
+    await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+    await printDocument(`${files.length===1?base:(file.name||'document').replace(/\.(?:md|markdown)$/i,'')}.pdf`,els.preview);
+  }
+  return true;
+}
+async function runHomeConvert(){
+  const files=state.files.filter(Boolean);if(!files.length){els.fileInput.click();return}
+  const format=els.homeOutputExt?.value||'pdf',base=(els.homeOutput.value||'converted-document').replace(/\.(?:pdf|md|markdown|docx|hwpx|zip)$/i,'')||'converted-document';
+  const outputMode=files.length>1?await chooseMultipleConversionOutput(format):'individual';if(!outputMode)return;
+  await convertFilesToFormat(files,format,base,outputMode);
+}
 function selectedConvertIndexes(){return [...els.convertList.querySelectorAll('input:checked')].map(i=>Number(i.value)).filter(i=>state.files[i])}
-function removeSelectedConvert(){const idx=selectedConvertIndexes();if(!requireSelection(idx))return;const set=new Set(idx);state.files=state.files.filter((_,i)=>!set.has(i));state.active=-1;els.editor.value='';renderAll()}
-const preparedPdfDocuments=new WeakMap();
 async function runSelectedConvert(){
   const idx=selectedConvertIndexes();if(!requireSelection(idx))return;
-  const files=idx.map(i=>state.files[i]),mdFiles=files.filter(f=>conversionDirectionFor(f)==='md-to-pdf');
-  if(mdFiles.length>1){showInfoNotice('PDF 변환','MD → PDF는 한 번에 문서 하나를 선택해 주세요.');return}
-  files.filter(f=>conversionDirectionFor(f)==='pdf-to-md').forEach(f=>download((f.name||'converted.md').replace(/\.pdf$/i,'.md'),f.text||''));
-  if(mdFiles.length){
-    const file=mdFiles[0];state.active=state.files.indexOf(file);els.editor.value=file.text||'';renderMarkdown(els.editor.value);
-    if(await printDocument((file.name||'converted-document').replace(/\.(md|markdown)$/i,'.pdf'),els.preview))preparedPdfDocuments.set(file,file.text);
-  }
+  const files=idx.map(i=>state.files[i]),format=files.every(f=>conversionDirectionFor(f)==='pdf-to-md')?'md':'pdf';
+  const outputMode=files.length>1?await chooseMultipleConversionOutput(format):'individual';if(!outputMode)return;
+  await convertFilesToFormat(files,format,'converted-documents',outputMode);
 }
-function editSelectedConvert(){const idx=selectedConvertIndexes();if(!requireSelection(idx))return;openFile(idx[0])}
-function mergeSelectedConvert(){const idx=selectedConvertIndexes();if(!requireSelection(idx))return;const selected=idx.map(i=>state.files[i]).filter(Boolean);const text=buildMerged(selected);els.mergeResult.innerHTML=markdownHtml(text);addMerged(text);setMode('merge')}
 function startSplitResize(e){
   if(els.editSplit.classList.contains('edit-md-only')||els.editSplit.classList.contains('edit-preview-only'))return;
   e.preventDefault();
@@ -10249,11 +10430,16 @@ function setupSourcePane(gridId,toggleId,storagePrefix){
 document.addEventListener('dragover',e=>{
   if(![...(e.dataTransfer?.types||[])].includes('Files'))return;
   e.preventDefault();e.dataTransfer.dropEffect='copy';
+  els.list.dataset.dropLabel=uiLanguage==='en'?'Drop to add files':'여기에 놓아 파일 추가';
+  els.sidebar.classList.toggle('external-file-drag',els.sidebar.contains(e.target));
+},true);
+document.addEventListener('dragleave',e=>{
+  if(!e.relatedTarget)els.sidebar.classList.remove('external-file-drag');
 },true);
 document.addEventListener('drop',async e=>{
   if(!e.dataTransfer||(!e.dataTransfer.files.length&&![...e.dataTransfer.items].some(item=>item.kind==='file')))return;
   e.preventDefault();e.stopImmediatePropagation();
-  sidebarDragItem=null;clearSidebarDropMark();els.app.classList.remove('drag');
+  sidebarDragItem=null;clearSidebarDropMark();els.app.classList.remove('drag');els.sidebar.classList.remove('external-file-drag');
   const target=e.target,pathKey=target.closest('[data-upload-folder]')?.dataset.uploadFolder||'업로드된 파일';
   const activeWorkPanel=target.closest('#panel-convert.panel.active,#panel-merge.panel.active');
   if(activeWorkPanel&&!target.closest('.source-pane'))return;
@@ -10338,7 +10524,12 @@ els.imageInput.onchange=e=>{
   state.insertingImage=false;documentSplitState.pendingImagePane='primary';
 };
 $('home-convert-upload').onclick=()=>{state.stayHomeAfterConvert=true;els.fileInput.click()};
-$('pdf-drop').onclick=()=>els.pdfInput.click();
+$('home-merge-order-open')?.addEventListener('click',()=>{$('merge-order-open')?.click()});
+els.homeSource?.parentElement?.addEventListener('click',()=>{
+  if(!state.files.length||!els.homeUploadedFiles)return;
+  els.homeUploadedFiles.dataset.open=els.homeUploadedFiles.dataset.open==='1'?'0':'1';
+  els.homeUploadedFiles.classList.toggle('active',els.homeUploadedFiles.dataset.open==='1');
+});
 els.pdfInput.onchange=e=>addFiles(e.target.files);
 document.querySelectorAll('[data-mode]').forEach(b=>b.onclick=()=>setMode(b.dataset.mode,false));
 document.querySelectorAll('.home [data-mode]').forEach(b=>b.onclick=e=>{
@@ -10551,12 +10742,23 @@ $('home-run-merge').onclick=mergeAllFromHome;
 $('find-replace-toggle').onclick=showFindReplaceDialog;
 function updateMergeToggleAll(){const btn=$('merge-toggle-all');if(!btn)return;reconcileMergeSelection();btn.textContent=state.files.length&&mergeSelectedKeys.size===state.files.length?'전체 해제':'전체 선택'}
 $('merge-toggle-all').onclick=()=>{reconcileMergeSelection();const shouldCheck=!(state.files.length&&mergeSelectedKeys.size===state.files.length);mergeSelectedKeys=shouldCheck?new Set(state.files.map(mergeOrderKey)):new Set();mergeSelectionInitialized=true;renderMergeList()};
-$('convert-select-all').onclick=()=>{els.convertList.querySelectorAll('input').forEach(i=>i.checked=true);updateConvertPreview()};
-$('convert-clear-all').onclick=()=>{els.convertList.querySelectorAll('input').forEach(i=>i.checked=false);updateConvertPreview()};
-$('convert-remove-selected').onclick=removeSelectedConvert;
+function updateConvertToggleAll(){const button=$('convert-toggle-all');if(!button)return;button.textContent=els.convertList.querySelector('input:checked')?'전체 해제':'전체 선택'}
+$('convert-toggle-all').onclick=()=>{const inputs=[...els.convertList.querySelectorAll('input')],shouldCheck=!inputs.some(input=>input.checked);inputs.forEach(input=>input.checked=shouldCheck);updateConvertToggleAll();updateConvertPreview()};
+function filterConvertList(){
+  const query=(els.convertSearch?.value||'').trim().toLocaleLowerCase();
+  let visible=0;
+  els.convertList.querySelectorAll('.convert-item').forEach(row=>{
+    const show=!query||row.textContent.toLocaleLowerCase().includes(query);
+    row.hidden=!show;if(show)visible++;
+  });
+  let empty=els.convertList.querySelector(':scope > .convert-search-empty');
+  if(!visible&&state.files.length){
+    if(!empty){empty=document.createElement('div');empty.className='muted merge-search-empty convert-search-empty';els.convertList.appendChild(empty)}
+    empty.textContent=uiLanguage==='en'?'No matching documents.':'일치하는 문서가 없습니다.';
+  }else empty?.remove();
+}
+els.convertSearch?.addEventListener('input',filterConvertList);
 $('convert-run-selected').onclick=runSelectedConvert;
-$('convert-edit-selected').onclick=editSelectedConvert;
-$('convert-merge-selected').onclick=mergeSelectedConvert;
 function explicitInlineFormatHost(element){
   if(!element||element.nodeType!==1)return null;
   const selector='span[style],font[color],strong,b,em,i,u,mark,s,del';
@@ -11638,6 +11840,7 @@ function scheduleEditorVisualScroll(){
     editorVisualScrollFrame=0;
     renderSourceLineNumberWindow();
     syncMarkdownHighlightScroll();
+    requestAnimationFrame(syncMarkdownHighlightScroll);
   });
 }
 function schedulePreviewVisualScroll(){
@@ -13012,7 +13215,11 @@ function explicitPreviewBackground(element){
   return '';
 }
 function selectedPreviewFormatDetails(range){
-  const walker=document.createTreeWalker(els.preview,NodeFilter.SHOW_TEXT,{acceptNode(node){
+  if(!range||!els.preview.contains(range.commonAncestorContainer))return null;
+  const common=range.commonAncestorContainer;
+  const root=common.nodeType===Node.TEXT_NODE?common.parentElement:common;
+  if(!root)return null;
+  const walker=document.createTreeWalker(root,NodeFilter.SHOW_TEXT,{acceptNode(node){
     if(!node.data||!range.intersectsNode(node)||node.parentElement?.closest('.block-move-handle,.code-head'))return NodeFilter.FILTER_REJECT;
     return NodeFilter.FILTER_ACCEPT;
   }});
@@ -13068,6 +13275,30 @@ function selectedPreviewFormatDetails(range){
     }
   };
 }
+
+function modalKeyboardButtons(modal){
+  return [...modal.querySelectorAll('.modal-actions button:not([disabled]):not([hidden])')]
+    .filter(button=>button.offsetParent!==null);
+}
+document.addEventListener('keydown',event=>{
+  const modal=event.target.closest?.('.modal-backdrop:not([hidden])')||document.querySelector('.modal-backdrop:not([hidden])');
+  if(!modal)return;
+  const editable=event.target.closest?.('input:not([type="button"]):not([type="submit"]),textarea,select,[contenteditable="true"]');
+  const buttons=modalKeyboardButtons(modal);
+  if(!buttons.length)return;
+  if(['ArrowLeft','ArrowUp','ArrowRight','ArrowDown'].includes(event.key)&&!editable){
+    event.preventDefault();event.stopImmediatePropagation();
+    const current=buttons.indexOf(document.activeElement);
+    const direction=event.key==='ArrowLeft'||event.key==='ArrowUp'?-1:1;
+    const start=current<0?(direction>0?-1:0):current;
+    buttons[(start+direction+buttons.length)%buttons.length].focus();
+    return;
+  }
+  if(event.key==='Enter'&&!editable){
+    const button=buttons.includes(document.activeElement)?document.activeElement:modal.querySelector('.modal-actions .primary:not([disabled]),.modal-actions .danger:not([disabled])')||buttons[0];
+    if(button){event.preventDefault();event.stopImmediatePropagation();button.click()}
+  }
+},true);
 function formatCopyOptionLabel(key,value){
   const labels={
     blockTag:{p:'본문',h1:'제목 1',h2:'제목 2',h3:'제목 3',h4:'제목 4',h5:'제목 5',h6:'제목 6'},
@@ -14716,8 +14947,10 @@ function applyPreviewMarkdown(block){
     enhancementRoots=nodes;
   }
   if(caretTarget?.nodeType===1){
-    if(caretAtEnd)placeCaretAtPreviewEnd(caretTarget);
-    else placeCaretAtPreviewTextOffset(caretTarget,renderedCaretOffset);
+    const editableBlocks=[...caretTarget.querySelectorAll('p,li,h1,h2,h3,h4,h5,h6')];
+    const editableTarget=editableBlocks.at(-1)||caretTarget;
+    if(caretAtEnd)placeCaretAtPreviewEnd(editableTarget);
+    else placeCaretAtPreviewTextOffset(editableTarget,renderedCaretOffset);
   }
   enhancePreviewRoots(enhancementRoots);
   finishPreviewMarkdownMutation(deferSyntaxSync);
@@ -14735,8 +14968,6 @@ function schedulePreviewMarkdownApply(node){
   // not fall back to an unrelated root-level inline run and move the caret.
   if(caretElement?.closest('table,pre,.code-head'))return false;
   const rootCaret=caretNode===els.preview;
-  const directCaretNode=caretNode?.parentNode===els.preview;
-  if(directCaretNode)return false;
   if(rootCaret){
     const offset=Math.max(0,liveRange.endOffset-1);
     caretNode=els.preview.childNodes[offset]||els.preview.childNodes[liveRange.endOffset]||null;
@@ -15289,6 +15520,19 @@ function preservePreviewFormatOnDelete(e){
   if((!backward&&!forward)||e.ctrlKey||e.metaKey||e.altKey)return false;
   const range=previewRange();
   if(!range?.collapsed||!els.preview.contains(range.commonAncestorContainer))return false;
+  if(backward&&range.startContainer===els.preview){
+    const next=els.preview.children[range.startOffset]||null;
+    let gap=next?.previousElementSibling||null;
+    if(next?.matches('table')&&gap&&previewBlockIsEmpty(gap)){
+      let caret=gap.previousElementSibling;
+      while(caret&&previewBlockIsEmpty(caret))caret=caret.previousElementSibling;
+      if(caret&&!caret.matches('table,hr,.code-block')){
+        e.preventDefault();e.stopPropagation();pushHistory(true);
+        while(gap&&gap!==caret){const previous=gap.previousElementSibling;gap.remove();gap=previous}
+        placeCaretAtPreviewEnd(caret);rememberPreviewRange();syncFromPreview();pushHistory(true);return true;
+      }
+    }
+  }
   const block=closestPreviewBlock(range.startContainer);
   if(!block||block.closest('pre,table'))return false;
   const origin=range.startContainer.nodeType===Node.ELEMENT_NODE?range.startContainer:range.startContainer.parentElement;
@@ -15954,10 +16198,17 @@ els.preview.addEventListener('dblclick',async event=>{
   if(math){
     event.preventDefault();
     event.stopImmediatePropagation();
-    clearClickMove();
     hideMathContextMenu();
     closeSourceSyntaxPopover();
-    await editPreviewMath(math);
+    if(clickMoveElement!==math){
+      clearClickMove();
+      clickMoveElement=math;
+      math.classList.add('move-selected');
+      math.setAttribute('aria-selected','true');
+      selectMathNode(math);
+    }
+    els.preview.focus({preventScroll:true});
+    window.getSelection()?.removeAllRanges();
     return;
   }
   if(usesMobileObjectGesture()){
@@ -16149,17 +16400,24 @@ function saveC(k,a){localStorage.setItem(k,JSON.stringify(a))}
 const cs={tHist:loadC('md-c-th'),tSave:loadC('md-c-ts'),bHist:loadC('md-c-bh'),bSave:loadC('md-c-bs')};
 const customThemeHist={
   background:loadC('md-theme-bg-hist'),
-  text:loadC('md-theme-text-hist')
+  text:loadC('md-theme-text-hist'),
+  accent:loadC('md-theme-accent-hist')
 };
 const customThemeSaved={
   background:loadC('md-theme-bg-saved'),
-  text:loadC('md-theme-text-saved')
+  text:loadC('md-theme-text-saved'),
+  accent:loadC('md-theme-accent-saved')
 };
+function themePaletteChannel(){return builtinThemeAccentTarget?'accent':customThemeChannel}
+function themePaletteStorageKey(kind,channel=themePaletteChannel()){
+  if(channel==='accent')return `md-theme-accent-${kind}`;
+  return channel==='background'?`md-theme-bg-${kind}`:`md-theme-text-${kind}`;
+}
 function pushHist(arr,color,max){const i=arr.indexOf(color);if(i>=0)arr.splice(i,1);arr.unshift(color);while(arr.length>max)arr.pop()}
 function renderCustomThemeHistory(){
   const el=$('custom-theme-hist');
   if(!el)return;
-  const colors=customThemeHist[customThemeChannel];
+  const colors=customThemeHist[themePaletteChannel()];
   el.innerHTML='';
   if(!colors.length){
     const empty=document.createElement('span');
@@ -16189,7 +16447,7 @@ function renderCustomThemeHistory(){
 function renderCustomThemeSaved(){
   const el=$('custom-theme-saved');
   if(!el)return;
-  const colors=customThemeSaved[customThemeChannel];
+  const colors=customThemeSaved[themePaletteChannel()];
   el.innerHTML='';
   if(!colors.length){
     const empty=document.createElement('span');
@@ -16213,24 +16471,24 @@ function renderCustomThemeSaved(){
       e.stopPropagation();
       const index=colors.indexOf(color);
       if(index>=0)colors.splice(index,1);
-      saveC(customThemeChannel==='background'?'md-theme-bg-saved':'md-theme-text-saved',colors);
+      saveC(themePaletteStorageKey('saved'),colors);
       renderCustomThemeSaved();
     };
     el.appendChild(button);
   });
 }
-function saveCustomThemeColor(color=customTheme[customThemeChannel]){
+function saveCustomThemeColor(color=builtinThemeAccentTarget?localStorage.getItem(builtinThemeAccentKey(builtinThemeAccentTarget)):customTheme[customThemeChannel]){
   const normalized=normalizeColorValue(color);
   if(!normalized)return false;
-  const colors=customThemeSaved[customThemeChannel];
+  const colors=customThemeSaved[themePaletteChannel()];
   pushHist(colors,normalized,MAX_CSAVE);
-  saveC(customThemeChannel==='background'?'md-theme-bg-saved':'md-theme-text-saved',colors);
+  saveC(themePaletteStorageKey('saved'),colors);
   renderCustomThemeSaved();
   return true;
 }
 function trackCustomThemeColor(channel,color){
   const colors=customThemeHist[channel];
-  const key=channel==='background'?'md-theme-bg-hist':'md-theme-text-hist';
+  const key=channel==='accent'?'md-theme-accent-hist':channel==='background'?'md-theme-bg-hist':'md-theme-text-hist';
   pushHist(colors,color,CUSTOM_THEME_HISTORY_MAX);
   saveC(key,colors);
   renderCustomThemeHistory();
@@ -16947,7 +17205,7 @@ const acPanelHtml=`
     </div>
   </details>
   <details class="ac-group" data-option-group>
-    <summary><span>미리보기</span><small data-option-count>5</small></summary>
+    <summary><span>미리보기</span><small data-option-count>6</small></summary>
     <div class="ac-group-body">
     <label title="프리뷰에서 완성한 마크다운 문법을 굵게, 코드, 제목, 목록 등의 실제 서식으로 바로 변환합니다.">
       <input type="checkbox" id="enable-preview-markdown" checked>
@@ -16956,6 +17214,10 @@ const acPanelHtml=`
     <label title="라이트 모드에서 흰색/밝은 글씨를 검은색 계열로,&#10;다크 모드에서 검은색/어두운 글씨를 흰색 계열로&#10;자동 변환하여 가독성을 높입니다.&#10;&#10;(미리보기에만 적용, 원본은 변경하지 않음)">
       <input type="checkbox" id="enable-color-correct" checked>
       <span><b>색상 가독성 보정</b><div class="ac-desc">화면 테마에 맞춰 읽기 어려운 글자색을 자동 보정</div></span>
+    </label>
+    <label title="Preview의 제목 1과 제목 2 아래에 구분선을 표시합니다.">
+      <input type="checkbox" id="enable-preview-heading-dividers" checked>
+      <span><b>제목 아래 구분선</b><div class="ac-desc">제목 1·2 아래에 구분선 표시</div></span>
     </label>
     <label title="마크다운 편집창 왼쪽에 행 번호를 표시합니다.">
       <input type="checkbox" id="enable-line-numbers">
@@ -17061,6 +17323,7 @@ const optionPreviewExamples={
   'enable-source-syntax-hover':{title:'문법 빠른 편집',body:'<div class="option-live-demo"><small>Preview의 문장에 마우스를 올리면 Markdown 원문을 고칠 수 있는 창이 열립니다.</small><div class="option-quick-edit-animation"><div class="option-preview-sentence"><span>중요한 문장입니다.</span><b>마우스</b></div><div class="option-source-editor"><code>**중요한 문장**입니다.</code><i>수정</i></div><div class="option-quick-edit-result"><strong>수정한 문장</strong>입니다.</div></div></div>'},
   'enable-autocorrect':{title:'기호 공백 보정',body:'<div class="option-live-demo"><small>Markdown 기호 안에 잘못 들어간 공백을 자동으로 정리합니다.</small><div class="option-space-animation"><div><span>**김밥 </span><em> </em><span>**</span><b></b></div><i>공백 제거</i><strong>**김밥**</strong></div></div>'},
   'enable-color-correct':{title:'색상 가독성 보정',body:'<div class="option-live-demo"><small>테마와 비슷해 잘 보이지 않는 글자색을 읽기 쉽게 바꿉니다.</small><div class="option-color-animation"><div class="option-color-scene"><span>LIGHT</span><b>문서 내용</b></div><i>테마 전환</i><div class="option-color-status">글자색 자동 보정</div></div></div>'},
+  'enable-preview-heading-dividers':{title:'제목 아래 구분선',body:'<div class="option-live-demo"><small>Preview의 제목 1과 제목 2 아래에 얇은 구분선을 표시합니다.</small><div class="option-heading-divider-demo"><b>문서 제목</b><span></span><p>본문 내용</p></div></div>'},
   'enable-table-filter':{title:'표 필터·정렬',body:'<div class="option-live-demo"><small>머리글을 누른 뒤 필터 조건이나 정렬 순서를 선택합니다.</small><div class="option-table-animation"><div class="option-table-head"><b>이름</b><button type="button">점수 <i>▾</i></button></div><div class="option-table-menu"><span>높은 점수순</span><span>낮은 점수순</span></div><div class="option-table-rows"><span>서준</span><span>88</span><span>민지</span><span>95</span></div></div></div>'},
   'enable-document-sync-scroll':{title:'분할 문서 스크롤 동기화',body:`<div class="option-live-demo"><small>한 문서를 내린 거리만큼 나란히 열린 다른 문서도 이동합니다.</small><div class="option-sync-playground option-document-sync-playground"><div><b>문서 A</b><section><div>${Array.from({length:10},(_,i)=>`<p>${i+1}. 왼쪽 문서 내용</p>`).join('')}</div></section></div><i>↔</i><div><b>문서 B</b><section><div>${Array.from({length:10},(_,i)=>`<p>${i+1}. 오른쪽 문서 내용</p>`).join('')}</div></section></div></div></div>`},
   'enable-split-preview-first':{title:'두 문서 내부 배치',body:'<div class="option-live-demo"><small>각 문서 안의 미리보기와 편집창이 위아래로 배치됩니다.</small><div class="option-dual-inner-layout"><div><b>문서 A</b><span>미리보기</span><span>편집</span></div><div><b>문서 B</b><span>미리보기</span><span>편집</span></div></div></div>'},
@@ -17139,6 +17402,7 @@ $('enable-split-preview-wrap').onchange=e=>setSplitPreviewWrap(e.target.checked)
 setSplitPreviewWrap(splitPreviewWrapEnabled,{persist:false});
 $('enable-autocorrect').checked=acEnabled;
 $('enable-color-correct').checked=colorCorrectEnabled;
+$('enable-preview-heading-dividers').checked=previewHeadingDividersEnabled;
 $('enable-paragraph-break').checked=paragraphBreakEnabled;
 $('enable-list-format-confirm').checked=listFormatConfirmEnabled;
 $('enable-sync-scroll').checked=syncScrollEnabled;
@@ -17220,6 +17484,7 @@ $('enable-color-correct').onchange=e=>{
   renderMarkdown(els.editor.value);
   if(documentSplitState.secondaryFile&&documentSplitState.secondaryView!=='md')renderSecondaryPreview({defer:true});
 };
+$('enable-preview-heading-dividers').onchange=e=>setPreviewHeadingDividers(e.target.checked);
 
 const insMenuHtml=`
 <div id="ins-menu" class="ins-menu hidden">
@@ -17513,13 +17778,14 @@ const EN_TEXT={
   '스프레드시트 모듈을 불러오지 못했습니다. 다시 시도해 주세요.':'Could not load spreadsheet support. Please try again.',
   '홈으로 이동':'Home','설정 열기':'Settings','설정':'Settings','설정 검색':'Search settings','일치하는 설정이 없습니다.':'No matching settings.','문서와 편집 환경을 원하는 방식으로 조정합니다.':'Adjust document and editing preferences.','설정 분류':'Settings categories','일반':'General','변환':'Convert','편집':'Edit','병합':'Merge',
   '파일 [0]':'Files [0]','파일':'Files','문서':'Document','로컬':'Local','로컬 [0]':'Local [0]','업로드된 파일':'Uploaded files','업로드된 파일 [0]':'Uploaded files [0]',
-  '문서 작업':'Document workspace','작업할 파일':'Files to work with','작업할 파일을 여기에 놓으세요':'Drop files here',
+  '문서 작업':'Document workspace','파일 업로드':'Upload files','작업할 파일':'Files to work with','작업할 파일을 여기에 놓으세요':'Drop files here','파일을 놓거나 클릭해서 선택':'Drop files or click to browse',
   '선택한 문서':'Selected document','업로드된 문서 없음':'No document uploaded','저장할 이름':'Save as',
   '파일 형식에 맞춰 출력 형식을 자동으로 선택합니다.':'The output format is selected automatically from the file type.',
   '옵션':'Options','변환 시작':'Start conversion','편집 화면 열기':'Open editor','문서 합치기':'Merge documents',
   '전체 병합':'Merge all','선택 병합':'Merge selected','현재 문서를 열어 글쓰기, 표 편집, 코드 정리를 시작합니다.':'Open the current document to write, edit tables, and format code.',
   '왼쪽에서 MD 파일을 추가하면 여기에 표시됩니다.':'Add Markdown files from the left to see them here.',
   '변환할 문서':'Documents to convert','변환 결과':'Conversion result','병합할 파일':'Files to merge','병합 결과':'Merge result',
+  '여러 문서 저장':'Save multiple documents','ZIP으로 저장':'Save as ZIP','변환한 문서를 한 파일로 묶습니다.':'Bundle converted documents into one file.','각각 저장':'Save separately','문서별 파일로 저장합니다.':'Save one file per document.','계속':'Continue','출력 형식':'Output format','병합 순서 변경':'Change merge order',
   '변환 영역 너비 조절':'Resize conversion panels','병합 영역 너비 조절':'Resize merge panels',
   'PDF, MD 또는 코드 파일을 여러 개 업로드하세요.':'Upload one or more PDF, Markdown, or code files.',
   '코드 파일은 언어별 코드블록으로 변환합니다.':'Code files are converted into language-specific code blocks.',
@@ -17569,6 +17835,7 @@ const EN_TEXT={
   '문법 빠른 편집':'Quick syntax editing','문장에 마우스를 올려 원문 수정':'Hover over a sentence to edit its source',
   '창 표시까지':'Show after','초':'sec','기호 공백 보정':'Fix syntax spacing','MD 기호 안의 불필요한 공백 제거':'Remove unnecessary spaces inside Markdown syntax',
   '색상 가독성 보정':'Improve color readability','화면 테마에 맞춰 읽기 어려운 글자색을 자동 보정':'Adjust hard-to-read text colors for the current theme',
+  '제목 아래 구분선':'Heading dividers','제목 1·2 아래에 구분선 표시':'Show dividers below headings 1 and 2','Preview의 제목 1과 제목 2 아래에 구분선을 표시합니다.':'Show dividers below heading levels 1 and 2 in Preview.','Preview의 제목 1과 제목 2 아래에 얇은 구분선을 표시합니다.':'Shows a thin divider below heading levels 1 and 2 in Preview.','문서 제목':'Document title',
   '표 필터·정렬':'Table filter and sort','표 머리글에서 행을 필터링하거나 정렬하며 원문은 유지':'Filter or sort rows from table headers without changing the source',
   '스크롤 동기화':'Sync scrolling','Markdown과 Preview를 함께 스크롤':'Scroll Markdown and Preview together',
   '행 번호 보기':'Show line numbers','Markdown 편집창 왼쪽에 행 번호 표시':'Show line numbers beside the Markdown editor',
@@ -17622,7 +17889,7 @@ const EN_TEXT={
   '파일을 선택하기 전에 내용을 빠르게 확인합니다.':'Quickly inspect content before selecting a file.',
   '미니 프리뷰를 켜고 항목 위에 마우스를 올립니다.':'Turn on Mini preview and hover over an item.',
   '작은 미리보기에서 문서 내용을 확인한 뒤 선택합니다.':'Review the document in the small preview before selecting it.',
-  '병합할 파일 선택':'Select files to merge','합칠 문서와 순서를 왼쪽 목록에서 정합니다.':'Choose the documents and their order in the list on the left.','병합 순서':'Merge order','순서 설정':'Set order','끌어서 순서를 바꾸거나 화살표 버튼을 사용하세요.':'Drag to reorder, or use the arrow buttons.','현재 문서에 파일 삽입':'Insert file into current document','문서명 포함':'Include document names','0개 선택':'0 selected','병합 문서 검색':'Search merge documents','문서 찾기':'Find a document','문서명':'Document name','병합 문서명 검색':'Search merge document names',
+  '병합할 파일 선택':'Select files to merge','합칠 문서와 순서를 왼쪽 목록에서 정합니다.':'Choose the documents and their order in the list on the left.','병합 순서':'Merge order','순서 설정':'Set order','끌어서 순서를 바꾸거나 화살표 버튼을 사용하세요.':'Drag to reorder, or use the arrow buttons.','현재 문서에 파일 삽입':'Insert file into current document','문서명 포함':'Include document names','0개 선택':'0 selected','병합 문서 검색':'Search merge documents','문서 찾기':'Find a document','문서명':'Document name','병합 문서명 검색':'Search merge document names','변환 문서명 검색':'Search conversion document names',
   '체크한 문서만 병합 결과에 포함됩니다.':'Only checked documents are included in the merged result.',
   '전체 선택 버튼으로 모든 항목을 한 번에 바꿀 수 있습니다.':'Use Select all to change every item at once.',
   '병합 결과 확인':'Review merge results','선택한 문서를 하나로 합친 결과를 오른쪽에서 확인합니다.':'Review the combined result on the right.',
@@ -17718,7 +17985,7 @@ const EN_TEXT={
   '붙여넣기 실패':'Paste failed','클립보드의 텍스트를 읽을 수 없습니다.':'Could not read text from the clipboard.','제목 없음':'Untitled','문서 맨 아래에 배치':'Place at bottom of document','문서 맨 위에 배치':'Place at top of document','이 블록 위에 배치':'Place above this block','이 글자 위치에 삽입':'Insert at this text position','첫 번째 양식 위치에 배치':'Place at the first form position','이 양식 앞에 배치':'Place before this form','이 양식 뒤에 배치':'Place after this form','고정됨':'Pinned',
   '올바른 링크 주소를 입력해 주세요.':'Enter a valid link URL.','연결 문서 없음':'No linked documents','이 열 필터 및 정렬':'Filter and sort this column','오름차순 정렬':'Sort ascending','내림차순 정렬':'Sort descending','이 표 필터·정렬 초기화':'Reset filtering and sorting for this table','값 필터':'Value filter','값 검색':'Search values','전체 선택 / 해제':'Select / clear all','(빈 값)':'(Empty)','서식 필터':'Formatting filter','서식 없는 셀만':'Unformatted cells only','굵게, 기울임, 밑줄, 글자색, 배경색이 없는 셀만 표시합니다.':'Show only cells without bold, italic, underline, text color, or background color.','글자색 선택':'Choose text color','배경색 선택':'Choose background color',
   '셀 합치기':'Merge cells','이미 합쳐진 셀이 포함된 범위는 먼저 셀 나누기를 해주세요.':'Split existing merged cells before merging this range.','셀 나누기':'Split cells','선택한 셀을 지정한 행과 열로 나눕니다.':'Split the selected cell into the specified rows and columns.',
-  '전체 선택':'Select all','선택 해제':'Clear selection','선택':'Selection','선택한 셀':'Selected cells','내용 지우기':'Clear contents','셀 나누기…':'Split cells…','높이 같게':'Equal height','너비 같게':'Equal width','표':'Table','형태 초기화':'Reset shape','셀 편집':'Edit cells','크기 맞춤':'Match size','합치기 · 나누기':'Merge · split','정렬':'Align','표 작업':'Table actions','행 · 열 추가':'Add rows · columns','위에 행':'Row above','아래에 행':'Row below','왼쪽에 열':'Column left','오른쪽에 열':'Column right','현재 행':'Current row','현재 열':'Current column','표 전체':'Entire table','목록 기호':'List marker','선택 셀 잘라내기':'Cut selected cells','선택 셀 복사':'Copy selected cells','선택 셀에 붙여넣기':'Paste into selected cells','선택 셀 내용 지우기':'Clear selected cells','선택 셀 합치기':'Merge selected cells','선택 셀 나누기…':'Split selected cells…','셀 높이를 같게':'Distribute rows evenly','셀 너비를 같게':'Distribute columns evenly','표 잘라내기':'Cut table','표 복사':'Copy table','위에 행 추가':'Insert row above','아래에 행 추가':'Insert row below','왼쪽에 열 추가':'Insert column left','오른쪽에 열 추가':'Insert column right','현재 행 삭제':'Delete current row','현재 열 삭제':'Delete current column','표 삭제':'Delete table','표 형태 초기화':'Reset table shape',
+  '전체 선택':'Select all','선택 해제':'Clear selection','선택':'Selection','선택한 셀':'Selected cells','내용 지우기':'Clear contents','셀 나누기…':'Split cells…','높이 같게':'Equal height','너비 같게':'Equal width','표':'Table','형태 초기화':'Reset shape','셀 편집':'Edit cells','크기 맞춤':'Match size','합치기 · 나누기':'Merge · split','정렬':'Align','표 정렬':'Arrange table','표 작업':'Table actions','행 · 열 추가':'Add rows · columns','위에 행':'Row above','아래에 행':'Row below','왼쪽에 열':'Column left','오른쪽에 열':'Column right','현재 행':'Current row','현재 열':'Current column','표 전체':'Entire table','목록 기호':'List marker','선택 셀 잘라내기':'Cut selected cells','선택 셀 복사':'Copy selected cells','선택 셀에 붙여넣기':'Paste into selected cells','선택 셀 내용 지우기':'Clear selected cells','선택 셀 합치기':'Merge selected cells','선택 셀 나누기…':'Split selected cells…','셀 높이를 같게':'Distribute rows evenly','셀 너비를 같게':'Distribute columns evenly','행 높이를 같게':'Distribute all rows evenly','열 너비를 같게':'Distribute all columns evenly','표 잘라내기':'Cut table','표 복사':'Copy table','위에 행 추가':'Insert row above','아래에 행 추가':'Insert row below','왼쪽에 열 추가':'Insert column left','오른쪽에 열 추가':'Insert column right','현재 행 삭제':'Delete current row','현재 열 삭제':'Delete current column','표 삭제':'Delete table','표 형태 초기화':'Reset table shape',
   '잘라내기':'Cut','복사':'Copy','붙여넣기':'Paste','제거':'Remove','삭제':'Delete','순서…':'Order…','수식 변경':'Edit equation','서식 복사':'Copy formatting','서식 붙여넣기':'Paste formatting','서식 제거':'Clear formatting','이미지 대체':'Replace image','이미지 삭제':'Delete image','행 수':'Rows','열 수':'Columns','나누기':'Split','합쳐진 셀을 풀고 다시 나눕니다.':'Unmerge the cell, then split it again.','다른 합쳐진 셀이 있는 표에서는 해당 셀도 먼저 나눠 주세요.':'Split the other merged cells in this table first.','빈틈 없이 직사각형으로 선택한 셀만 합칠 수 있습니다.':'Only a complete rectangular cell selection can be merged.',
   '루트':'Root','단일문서':'Single document','폴더 이름을 입력해 주세요.':'Enter a folder name.','같은 이름의 폴더가 있습니다.':'A folder with that name already exists.','폴더 복제':'Duplicate folder','폴더 이름 변경':'Rename folder','이동할 수 없음':'Cannot move','대상 위치에 같은 이름의 파일 또는 폴더가 있습니다.':'A file or folder with the same name exists at the destination.',
   '업로드된 MD에서 참조를 찾지 못했습니다.':'No references were found in the uploaded Markdown.','문서를 열면 제목과 문단 탐색이 표시됩니다.':'Open a document to browse its headings and paragraphs.','펼치기':'Expand','접기':'Collapse','제목 서식이 없습니다.':'No heading styles.','해시태그':'Hashtags','사용된 해시태그가 없습니다.':'No hashtags used.','해시태그 제거':'Remove hashtag',
@@ -17732,7 +17999,7 @@ const EN_TEXT={
   '변환 화면':'Convert workspace','변환 화면으로 이동':'Go to Convert','편집 화면':'Editor workspace','편집 화면으로 이동':'Go to Editor','병합 화면':'Merge workspace','문서 병합 화면으로 이동':'Go to Merge','현재 작업 결과 저장':'Save current result','다른 이름으로 저장':'Save as','편집 문서를 새 이름으로 저장':'Save the document with a new name','파일 또는 폴더 불러오기':'Open a file or folder','선택 작업 실행':'Run selected action','변환·병합 화면의 선택 작업 실행':'Run the selected Convert or Merge action','현재 화면에서 내용 찾기':'Find content on this screen','편집 화면에서 내용 바꾸기':'Replace content in the editor','인쇄·PDF 저장':'Print / Save PDF','현재 결과의 인쇄 창 열기':'Open the print dialog for the current result','실행 취소':'Undo','마지막 편집 되돌리기':'Undo the last edit','다시 실행':'Redo','되돌린 편집 다시 적용':'Redo the reverted edit','선택한 글자를 굵게 표시':'Make selected text bold','선택한 글자를 기울임꼴로 표시':'Italicize selected text','선택한 글자에 밑줄 적용':'Underline selected text','링크':'Link','선택한 글자에 링크 추가':'Add a link to selected text','저장한 사용자 서식 열기':'Open saved custom styles','미니 프리뷰 고정':'Pin mini preview','변환·병합 화면의 미니 프리뷰를 고정':'Pin the mini preview in Convert and Merge',
   '화면 이동':'Navigation','변환·편집·병합 화면 전환':'Switch between Convert, Edit, and Merge','파일·실행':'Files and actions','열기, 저장, 인쇄와 작업 실행':'Open, save, print, and run actions','찾기·편집 기록':'Find and edit history','찾기와 실행 취소·다시 실행':'Find, undo, and redo','글자 서식':'Text formatting','선택한 글자의 모양과 링크 변경':'Change selected text formatting and links','미니 프리뷰':'Mini preview','문서 미리보기 표시와 고정':'Preview display and pinning','팝업·미리보기':'Popups and previews','빠른 편집창과 미니 프리뷰 고정':'Pin quick editing and mini previews','빠른 편집창 고정':'Pin quick editor','문법 빠른 편집창을 열린 위치에 고정':'Pin the quick syntax editor in place','분할 선택 위치 표시':'Show split selection location','반대쪽 편집·보기 영역에서 선택한 내용의 위치 표시':'Show the selected content location in the other Edit or View pane','변경됨':'Changed','키 조합을 누르세요':'Press a key combination','Ctrl·Alt와 함께 입력':'Use with Ctrl or Alt',
   '삽입할 위치를 다시 선택한 뒤 시도해 주세요.':'Select the insertion point again and retry.','먼저 문서를 업로드하거나 만들어 주세요.':'Upload or create a document first.','미니 문서 삽입':'Insert embedded document','빈 줄':'Blank line','시작 지점을 선택하세요':'Select a starting point','자동 기록':'Automatic history','저장된 버전이 없습니다.':'No saved versions.','#ZZ 전용 블록':'#ZZ-specific blocks','MD에는 원문이 보존되지만 전용 카드·시트·미니 문서 모양은 #ZZ와 PDF에서만 표시됩니다.':'The source is preserved in MD, but custom cards, sheets, and embedded-document layouts appear only in #ZZ and PDF.','Obsidian 확장 문법':'Obsidian extended syntax','지원하지 않는 Markdown 앱에서는 일반 인용문이나 원문으로 보일 수 있습니다.':'Unsupported Markdown apps may display a regular quote or the source text.','MD에는 HTML로 저장됩니다. HTML을 제한하는 앱에서는 입력 개체가 숨겨질 수 있습니다.':'Saved as HTML in MD. Apps that restrict HTML may hide form controls.','문자 서식':'Text formatting','색상·배경색·크기는 HTML 허용 여부에 따라 다르게 보입니다.':'Color, background, and size may vary depending on HTML support.',
-  '스프레드시트 삽입':'Insert spreadsheet','스프레드시트 모듈을 불러오지 못했습니다. 인터넷 연결을 확인해 주세요.':'Could not load spreadsheet support. Check your internet connection.','범위 없음':'No range','범위 오류':'Invalid range','A1:F20처럼 올바른 셀 범위를 입력해 주세요.':'Enter a valid cell range such as A1:F20.','편집할 문서를 먼저 열어 주세요.':'Open a document to edit first.','파일명':'File name','저장할 결과 없음':'No result to save','먼저 파일을 병합해 주세요.':'Merge files first.','MD → PDF는 Ctrl+Enter로 변환한 뒤 인쇄 창에서 PDF로 저장해 주세요.':'For MD → PDF, convert with Ctrl+Enter and save as PDF from the print dialog.','사이드바 펼치기':'Expand sidebar','테마 열기':'Open theme','테마 닫기':'Close theme'
+  '스프레드시트 삽입':'Insert spreadsheet','스프레드시트 모듈을 불러오지 못했습니다. 인터넷 연결을 확인해 주세요.':'Could not load spreadsheet support. Check your internet connection.','범위 없음':'No range','범위 오류':'Invalid range','A1:F20처럼 올바른 셀 범위를 입력해 주세요.':'Enter a valid cell range such as A1:F20.','편집할 문서를 먼저 열어 주세요.':'Open a document to edit first.','파일명':'File name','저장할 결과 없음':'No result to save','먼저 파일을 병합해 주세요.':'Merge files first.','먼저 변환할 문서를 선택해 주세요.':'Select documents to convert first.','MD → PDF는 Ctrl+Enter로 변환한 뒤 인쇄 창에서 PDF로 저장해 주세요.':'For MD → PDF, convert with Ctrl+Enter and save as PDF from the print dialog.','사이드바 펼치기':'Expand sidebar','테마 열기':'Open theme','테마 닫기':'Close theme'
   ,'변경할 단축키를 선택한 뒤 새 키 조합을 누르세요.':'Select a shortcut, then press a new key combination.','기본값':'Default','전체 초기화':'Reset all','브라우저 기본 글꼴이 운영체제 기본값과 다르게 설정되어 있습니다.':'The browser default font differs from the operating system default.'
   ,'파일 이름 변경':'Rename file','새 파일 이름':'New file name','변경':'Rename','개별 파일 저장':'Save file','파일 다운로드':'Download file','저장 형식 선택':'Choose a save format','현재 문서를 어떤 형식으로 저장할까요?':'How would you like to save this document?','MD로 저장':'Save as MD','PDF로 저장':'Save as PDF','편집 가능한 마크다운 문서':'Editable Markdown document','인쇄 및 공유용 문서':'Document for printing and sharing',
   '전체 복원':'Restore all','복원':'Restore','복원 데이터를 확인하는 중…':'Checking recovery data…','투명':'Transparent',
@@ -17769,6 +18036,7 @@ function translatedUiText(value){
     const foundRecovery=core.match(/^(.+)에 저장된 문서 (\d+)개를 찾았습니다\.$/);if(foundRecovery)translated=`Found ${foundRecovery[2]} saved document${foundRecovery[2]==='1'?'':'s'} from ${foundRecovery[1]}.`;
     const documentCount=core.match(/^(\d+)개 문서$/);if(documentCount)translated=`${documentCount[1]} document${documentCount[1]==='1'?'':'s'}`;
     const documentCountSuffix=core.match(/^문서 (\d+)개$/);if(documentCountSuffix)translated=`${documentCountSuffix[1]} document${documentCountSuffix[1]==='1'?'':'s'}`;
+    const bareItemCount=core.match(/^(\d+)개$/);if(bareItemCount)translated=bareItemCount[1];
     const tableSize=core.match(/^(\d+)행 × (\d+)열$/);if(tableSize)translated=`${tableSize[1]} rows × ${tableSize[2]} columns`;
     const tableInsert=core.match(/^(\d+)행 (\d+)열 표 삽입$/);if(tableInsert)translated=`Insert a ${tableInsert[1]} × ${tableInsert[2]} table`;
     const pageCountLabel=core.match(/^(\d+)쪽$/);if(pageCountLabel)translated=`${pageCountLabel[1]} page${pageCountLabel[1]==='1'?'':'s'}`;
@@ -17851,6 +18119,11 @@ function setUiLanguage(language){
   syncUiTranslationObserver();
   if(uiTranslationFrame)cancelAnimationFrame(uiTranslationFrame);
   uiTranslationFrame=0;pendingUiTranslationRoots.clear();
+  // Recreate language-aware dynamic controls (sidebar filters, table tools,
+  // conversion rows, etc.) before translating the static shell. Elements
+  // first created while English is active otherwise retain English as their
+  // "original" title when switching back to Korean.
+  renderAll({forcePreview:true});
   renderSavedColorWindows();renderCustomFormatSavedWindow();
   if(customFormatPanel&&!customFormatPanel.hidden)renderCustomFormatPanel();
   translateUi();localizeFontSizeControl();refreshDocumentDefaultLineHeightUi();setLineHeightUi(Number($('fmt-line-height-custom')?.value)||defaultDocumentLineHeight);localizeRenderedZzTocs();updateDocumentPaneTitles();
@@ -19370,6 +19643,43 @@ function hexToRgb(hex){
 function rgbToHex(r,g,b){
   return '#'+[r,g,b].map(v=>Math.max(0,Math.min(255,Number(v)||0)).toString(16).padStart(2,'0')).join('');
 }
+function installColorCodeTooltips(){
+  const tooltip=document.createElement('div');
+  tooltip.className='color-code-tooltip';
+  tooltip.setAttribute('role','tooltip');
+  document.body.appendChild(tooltip);
+  const selector='.cp-swatch,.cp-quick button,.table-filter-color-swatch,.custom-theme-value > span';
+  const codeFor=element=>{
+    const raw=element.dataset.color||element.dataset.colorCode||element.style.backgroundColor||getComputedStyle(element).backgroundColor;
+    const normalized=normalizeColorValue(raw);
+    if(normalized)return normalized.toUpperCase();
+    const rgb=String(raw).match(/rgba?\(\s*(\d+)\D+(\d+)\D+(\d+)/i);
+    return rgb?rgbToHex(rgb[1],rgb[2],rgb[3]).toUpperCase():'';
+  };
+  const place=event=>{
+    const gap=12,width=tooltip.offsetWidth||70,height=tooltip.offsetHeight||24;
+    tooltip.style.left=`${Math.max(8,Math.min(event.clientX+gap,innerWidth-width-8))}px`;
+    tooltip.style.top=`${Math.max(8,Math.min(event.clientY+gap,innerHeight-height-8))}px`;
+  };
+  document.addEventListener('pointerover',event=>{
+    const swatch=event.target.closest?.(selector);
+    if(!swatch){tooltip.classList.remove('visible');return}
+    const code=codeFor(swatch);if(!code)return;
+    if(swatch.title){swatch.dataset.colorNativeTitle=swatch.title;swatch.removeAttribute('title')}
+    tooltip.textContent=code;tooltip.classList.add('visible');place(event);
+  });
+  document.addEventListener('pointermove',event=>{if(tooltip.classList.contains('visible'))place(event)});
+  document.addEventListener('pointerout',event=>{
+    const swatch=event.target.closest?.(selector);if(!swatch||event.relatedTarget&&swatch.contains(event.relatedTarget))return;
+    if(swatch.dataset.colorNativeTitle){swatch.title=swatch.dataset.colorNativeTitle;delete swatch.dataset.colorNativeTitle}
+    tooltip.classList.remove('visible');
+  });
+  const hide=()=>tooltip.classList.remove('visible');
+  document.addEventListener('pointerdown',hide,true);
+  window.addEventListener('scroll',hide,{capture:true,passive:true});
+  window.addEventListener('blur',hide);
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)hide()});
+}
 function rgbToHsv({r,g,b}){
   r/=255;g/=255;b/=255;
   const max=Math.max(r,g,b),min=Math.min(r,g,b),d=max-min;
@@ -19390,19 +19700,24 @@ function hsvToRgb(h,s,v){
 function syncCustomThemePanel(){
   customTheme.background=normalizeColorValue(customTheme.background)||'#f7f7f5';
   customTheme.text=normalizeColorValue(customTheme.text)||'#111110';
-  const color=customTheme[customThemeChannel];
+  const accentMode=!!builtinThemeAccentTarget;
+  const color=accentMode?(normalizeColorValue(localStorage.getItem(builtinThemeAccentKey(builtinThemeAccentTarget)))||'#a7b09d'):customTheme[customThemeChannel];
+  const panel=$('custom-theme-panel');
+  panel?.classList.toggle('builtin-accent-mode',accentMode);
+  const heading=panel?.querySelector('.custom-theme-head span');
+  if(heading)heading.textContent=accentMode?`${builtinThemeAccentTarget==='dark'?'다크':'라이트'} 강조색`:'사용자 지정 테마';
   const input=$('custom-theme-color');
   setHexInputValue(input,color);
-  $('custom-theme-current').style.background=color;
   $('custom-theme-bg-chip').style.background=customTheme.background;
   $('custom-theme-text-chip').style.background=customTheme.text;
   document.querySelectorAll('[data-theme-channel]').forEach(button=>button.classList.toggle('active',button.dataset.themeChannel===customThemeChannel));
   const palettes={
     background:['#111110','#ffffff','#f7f7f5','#242424','#374151','#cae4e8','#f8f4e6','#e3d5d5'],
-    text:['#111110','#ffffff','#ff0000','#ff7a00','#00c853','#0057ff','#7a00ff','#ff0080']
+    text:['#111110','#ffffff','#ff0000','#ff7a00','#00c853','#0057ff','#7a00ff','#ff0080'],
+    accent:['#a7b09d','#7f9074','#b8a98e','#aa8f8f','#8798a6','#9a91aa','#ad9a77','#7f9c92']
   };
   document.querySelectorAll('.cp-quick[data-color-target="theme"] button').forEach((button,index)=>{
-    const quickColor=palettes[customThemeChannel][index];
+    const quickColor=palettes[themePaletteChannel()][index];
     button.dataset.color=quickColor;
     button.style.background=quickColor;
     button.title=quickColor;
@@ -19461,7 +19776,6 @@ function refreshCustomThemeSurfaces(){
 }
 function syncCustomThemeLiveControls(color){
   setHexInputValue($('custom-theme-color'),color);
-  $('custom-theme-current').style.background=color;
   $('custom-theme-bg-chip').style.background=customTheme.background;
   $('custom-theme-text-chip').style.background=customTheme.text;
   syncColorSliders('theme',color);
@@ -19470,6 +19784,14 @@ function setCustomThemeColor(value,commit=false){
   if(commit)customThemeEditingLive=false;
   const color=normalizeColorValue(value);
   if(!color)return false;
+  if(builtinThemeAccentTarget){
+    const target=builtinThemeAccentTarget;
+    localStorage.setItem(builtinThemeAccentKey(target),color);
+    applyBuiltinThemeAccent(target);
+    syncCustomThemeLiveControls(color);
+    if(commit){trackCustomThemeColor('accent',color);renderCustomThemeHistory();renderCustomThemeSaved();updateThemeFavicon()}
+    return true;
+  }
   customTheme[customThemeChannel]=color;
   state.theme='custom';
   syncCustomThemeLiveControls(color);
@@ -19597,12 +19919,9 @@ $('custom-theme-color').addEventListener('keydown',e=>{
   e.preventDefault();
   setCustomThemeColor(e.currentTarget.value,true);
 });
-$('apply-custom-theme-color').onclick=e=>{
-  e.stopPropagation();
-  setCustomThemeColor(getHexInputValue($('custom-theme-color')),true);
-};
 document.querySelectorAll('[data-theme-channel]').forEach(button=>button.onclick=e=>{
   e.stopPropagation();
+  builtinThemeAccentTarget='';
   customThemeChannel=button.dataset.themeChannel;
   syncCustomThemePanel();
 });
@@ -19610,7 +19929,6 @@ $('theme-help').onclick=e=>{
   e.stopPropagation();
   showInfoNotice('화면 테마','라이트·다크·사용자 지정 테마는 PDF로 저장할 때 적용됩니다. MD 파일로 저장할 때는 배경색과 글자색이 문서 내용에 포함되지 않습니다.');
 };
-$('custom-theme-current').oncontextmenu=e=>{e.preventDefault();e.stopPropagation();saveCustomThemeColor()};
 $('clear-text-color').onclick=e=>{
   e.preventDefault();e.stopPropagation();
   if(quoteColorTarget?.quote?.isConnected&&$('text-color-panel')?.classList.contains('quote-color-mode')){
@@ -19627,6 +19945,8 @@ let zzDbPromise=null,autosaveTimer=0,autosaveIdle=0,emergencySaveTimer=0,emergen
 const CUSTOM_FONT_ENABLED_KEY='md-custom-font-enabled',CUSTOM_FONT_ACTIVE_KEY='md-custom-font-active';
 let customFontEnabled=savedOption(CUSTOM_FONT_ENABLED_KEY,false),customFonts=[],customFontsLoaded=false;
 const customFontFaces=new Map();
+const customFontLoadFailures=new Set();
+let customFontIntegrityTimer=0,customFontIntegrityIdle=0,lastCustomFontWarning='';
 function zzDb(){
   if(zzDbPromise)return zzDbPromise;
   zzDbPromise=new Promise((resolve,reject)=>{
@@ -19671,9 +19991,41 @@ function applyCustomDocumentFont(){
 async function registerCustomFont(font){
   if(!font?.id||!font?.data||customFontFaces.has(font.id))return;
   const face=new FontFace(customFontFamily(font.id),font.data);
-  await face.load();
+  try{await face.load();customFontLoadFailures.delete(font.id)}catch(error){customFontLoadFailures.add(font.id);throw error}
   document.fonts.add(face);
   customFontFaces.set(font.id,face);
+}
+function customFontMissingGlyphs(font,text){
+  if(!font)return[];
+  const characters=[...new Set([...String(text||'')].filter(character=>/[\p{L}\p{N}]/u.test(character)&&character.codePointAt(0)>127))].slice(0,96);
+  if(!characters.length)return[];
+  const canvas=document.createElement('canvas'),context=canvas.getContext('2d');if(!context)return[];
+  const metrics=family=>{context.font=`32px ${family}`;return characters.map(character=>{const value=context.measureText(character);return [value.width,value.actualBoundingBoxLeft,value.actualBoundingBoxRight,value.actualBoundingBoxAscent,value.actualBoundingBoxDescent].map(number=>Number(number||0).toFixed(3)).join(':')})};
+  const fallback='Pretendard, "Segoe UI", sans-serif';
+  const fallbackMetrics=metrics(fallback),customMetrics=metrics(`"${customFontFamily(font.id)}", ${fallback}`);
+  return characters.filter((character,index)=>customMetrics[index]===fallbackMetrics[index]);
+}
+function scheduleCustomFontIntegrityCheck(text){
+  clearTimeout(customFontIntegrityTimer);
+  if(customFontIntegrityIdle&&'cancelIdleCallback' in window)cancelIdleCallback(customFontIntegrityIdle);
+  customFontIntegrityIdle=0;
+  if(!customFontEnabled)return;
+  const run=()=>{
+    customFontIntegrityIdle=0;
+    const font=activeCustomFont();if(!font||!customFontEnabled)return;
+    const missing=customFontLoadFailures.has(font.id)?['로드 실패']:customFontMissingGlyphs(font,text);
+    const sampled=[...new Set([...String(text||'')].filter(character=>/[\p{L}\p{N}]/u.test(character)&&character.codePointAt(0)>127))].slice(0,96);
+    const threshold=Math.max(2,Math.ceil(sampled.length*.12));
+    if(!customFontLoadFailures.has(font.id)&&missing.length<threshold)return;
+    const signature=`${font.id}:${missing.slice(0,12).join('')}`;if(signature===lastCustomFontWarning)return;
+    lastCustomFontWarning=signature;
+    const sample=missing[0]==='로드 실패'?'':` (${missing.slice(0,8).join(' ')})`;
+    showInfoNotice('폰트를 다시 업로드해 주세요',`현재 폰트에서 표시할 수 없는 글자가 발견되었습니다${sample}. 설정 → 문서에서 폰트 파일을 다시 업로드해 주세요.`);
+  };
+  customFontIntegrityTimer=setTimeout(()=>{
+    customFontIntegrityTimer=0;
+    if('requestIdleCallback' in window)customFontIntegrityIdle=requestIdleCallback(run,{timeout:1200});else run();
+  },180);
 }
 function normalizedCustomFontFileName(font){
   return String(font?.fileName||'').trim().toLocaleLowerCase('en-US');
@@ -19708,6 +20060,7 @@ async function loadCustomFonts(force=false){
     else localStorage.removeItem(CUSTOM_FONT_ACTIVE_KEY);
   }
   applyCustomDocumentFont();
+  if(els.editor?.value)scheduleCustomFontIntegrityCheck(els.editor.value);
   return customFonts;
 }
 async function importCustomFonts(files){
@@ -20275,8 +20628,8 @@ async function shortcutSaveResult(){
     return showInfoNotice('저장할 결과 없음','먼저 파일을 병합해 주세요.');
   }
   const files=selectedConvertIndexes().map(i=>state.files[i]);
-  if(files.length&&files.every(f=>f.convertedFromPdf||preparedPdfDocuments.get(f)===f.text))return runSelectedConvert();
-  showInfoNotice('저장할 결과 없음','MD → PDF는 Ctrl+Enter로 변환한 뒤 인쇄 창에서 PDF로 저장해 주세요.');
+  if(files.length)return runSelectedConvert();
+  showInfoNotice('저장할 결과 없음','먼저 변환할 문서를 선택해 주세요.');
 }
 async function shortcutRemoveChecked(list){
   const files=[...list.querySelectorAll('input:checked')].map(input=>state.files[Number(input.value)]).filter(Boolean);
@@ -20494,10 +20847,13 @@ $('mobile-theme-toggle').onclick=()=>{
   syncMobileThemeToggle();
 };
 syncMobileThemeToggle();
-$('theme-light').onclick=()=>{closeAllPanels();applyTheme('light')};
-$('theme-dark').onclick=()=>{closeAllPanels();applyTheme('dark')};
+$('theme-light').onclick=()=>{builtinThemeAccentTarget='';closeAllPanels();applyTheme('light')};
+$('theme-dark').onclick=()=>{builtinThemeAccentTarget='';closeAllPanels();applyTheme('dark')};
+$('theme-light').ondblclick=event=>{event.preventDefault();event.stopPropagation();chooseBuiltinThemeAccent('light')};
+$('theme-dark').ondblclick=event=>{event.preventDefault();event.stopPropagation();chooseBuiltinThemeAccent('dark')};
 $('theme-custom').onclick=e=>{
   e.stopPropagation();
+  builtinThemeAccentTarget='';
   const open=!$('custom-theme-panel').classList.contains('hidden');
   if(open){closeAllPanels();return}
   applyTheme('custom');
@@ -20505,10 +20861,13 @@ $('theme-custom').onclick=e=>{
   openPanel('custom-theme-panel','theme-custom');
 };
 els.homeOutput.addEventListener('input',()=>els.homeOutput.dataset.touched='1');
+els.homeOutput.addEventListener('keydown',event=>{if(event.key==='Enter')event.preventDefault()});
+els.homeOutputExt?.addEventListener('change',()=>els.homeOutputExt.dataset.touched='1');
 window.addEventListener('beforeunload',e=>{if(!state.dirty)return;e.preventDefault();e.returnValue=''});
 setSidebarWidth(Number(localStorage.getItem('md-sidebar-width'))||312);
 loadCustomFonts().catch(()=>applyCustomDocumentFont());
 setSidebarView('files');
+installColorCodeTooltips();
 setLineNumbers($('enable-line-numbers').checked);
 setSwapPanes($('enable-swap-panes').checked);
 applyTheme(state.theme);syncCustomThemePanel();setMode('convert',true);renderAll();updateHomeConvert();state.history=[els.editor.value];state.savedText=els.editor.value;renderAllSwatches();updateUndoRedoButtons();updateLineNumbers();translateUi();
