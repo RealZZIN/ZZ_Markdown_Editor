@@ -448,10 +448,13 @@ function notifyMissingImages(files){
   alert(`이 문서에는 함께 필요한 이미지가 있어요.\n\nMD 파일만 업로드하면 이미지가 보이지 않을 수 있습니다.\n이미지 파일도 같이 업로드하거나, 폴더 업로드로 MD와 이미지를 한 번에 올려주세요.\n\n확인된 이미지: ${sample}${missing.length>3?' 외 '+(missing.length-3)+'개':''}`);
 }
 async function addFiles(files){
+  const arr=[...files];
+  const uploadingImages=state.mode==='edit'&&arr.some(file=>imageExt.test(file.name));
+  const uploadScrollSnapshot=uploadingImages?captureFormatScrollSnapshot():null;
   const finishBusy=beginBusyNotice(uiLanguage==='en'?'Uploading files…':'파일을 불러오는 중…');
   await waitForBusyNoticePaint();
   try{
-  const arr=[...files],jobs=[],skippedOpenFiles=[];
+  const jobs=[],skippedOpenFiles=[];
   const activeFileBeforeSort=state.files[state.active]||null;
   const activePreviewNeedsAssetRefresh=state.mode==='edit'&&arr.some(file=>imageExt.test(file.name));
   const inlineCodeFiles=canInsertCodeIntoActiveDocument()?arr.filter(file=>codeLanguageFor(file.name)):[];
@@ -497,7 +500,11 @@ async function addFiles(files){
       setMode('edit');
     }
   }
-  renderAll({forcePreview:activePreviewNeedsAssetRefresh,deferPreview:state.mode==='edit',visibleOnly:true});
+  // Asset-only uploads keep the Markdown text unchanged, so a deferred
+  // preview job may decide there is nothing to render. Refresh immediately
+  // and restore both panes after the new image layout has settled.
+  renderAll({forcePreview:activePreviewNeedsAssetRefresh,deferPreview:state.mode==='edit'&&!activePreviewNeedsAssetRefresh,visibleOnly:true});
+  if(uploadScrollSnapshot)scheduleFormatScrollRestore(uploadScrollSnapshot);
   notifyMissingImages(addedDocs.filter(file=>!file.convertedFromCode));
   if(typeof scheduleWorkspaceSave==='function')scheduleWorkspaceSave();
   }finally{finishBusy()}
@@ -1119,6 +1126,55 @@ function preprocessEnhancedMarkdown(source){
   protectedSegments.forEach(([token,segment])=>{text=text.replace(token,()=>segment)});
   return{text,replacements};
 }
+const UNSAFE_HTML_ELEMENTS='script,style,object,embed,base,meta,link,form';
+function compactUrlScheme(value){
+  return String(value||'').replace(/[\u0000-\u0020\u007f-\u009f]+/g,'').toLowerCase();
+}
+function safeDocumentUrl(value,{image=false}={}){
+  const raw=String(value||'').trim();
+  if(!raw)return true;
+  const compact=compactUrlScheme(raw);
+  if(compact.startsWith('javascript:')||compact.startsWith('vbscript:')||compact.startsWith('file:'))return false;
+  if(compact.startsWith('data:'))return image&&/^data:image\/(?:png|jpe?g|gif|webp|bmp|svg\+xml)(?:;|,)/i.test(compact);
+  if(compact.startsWith('blob:'))return image;
+  const scheme=compact.match(/^([a-z][a-z0-9+.-]*):/i)?.[1];
+  return !scheme||['http','https','mailto','tel'].includes(scheme);
+}
+function sanitizeDocumentHtml(value){
+  const template=document.createElement('template');
+  template.innerHTML=String(value||'');
+  template.content.querySelectorAll(UNSAFE_HTML_ELEMENTS).forEach(node=>node.remove());
+  template.content.querySelectorAll('iframe').forEach(frame=>{
+    const trusted=frame.classList.contains('zz-html-frame')&&frame.getAttribute('sandbox')==='allow-forms allow-scripts';
+    if(!trusted){frame.remove();return}
+    [...frame.attributes].forEach(attribute=>{
+      if(!['class','sandbox','srcdoc','title'].includes(attribute.name.toLowerCase()))frame.removeAttribute(attribute.name);
+    });
+  });
+  template.content.querySelectorAll('*').forEach(node=>{
+    [...node.attributes].forEach(attribute=>{
+      const name=attribute.name.toLowerCase();
+      if(/^on/.test(name)||name==='srcset'||name==='action'||name==='formaction'||(name==='srcdoc'&&node.tagName!=='IFRAME')){
+        node.removeAttribute(attribute.name);return;
+      }
+      if(['href','xlink:href','src','poster'].includes(name)){
+        const image=node.tagName==='IMG'&&name==='src';
+        if(!safeDocumentUrl(attribute.value,{image}))node.removeAttribute(attribute.name);
+        return;
+      }
+      if(name==='style'){
+        const style=attribute.value;
+        if(/(?:expression\s*\(|@import\b|behavior\s*:|-moz-binding\s*:|url\s*\(\s*['"]?\s*(?:javascript|vbscript|data\s*:\s*text\/html))/i.test(style)
+          ||/(?:^|;)\s*position\s*:\s*(?:fixed|sticky)\b/i.test(style))node.removeAttribute('style');
+      }
+    });
+    if(node.matches('a[target="_blank"]')){
+      const rel=new Set((node.getAttribute('rel')||'').split(/\s+/).filter(Boolean));
+      rel.add('noopener');rel.add('noreferrer');node.setAttribute('rel',[...rel].join(' '));
+    }
+  });
+  return template.innerHTML;
+}
 function markdownHtml(text){
   const src=String(text??'');
   const enhanced=preprocessEnhancedMarkdown(src);
@@ -1129,7 +1185,7 @@ function markdownHtml(text){
   enhanced.replacements.forEach((value,token)=>{
     html=html.replace(`<p>${token}</p>`,value).replace(token,value);
   });
-  return html;
+  return sanitizeDocumentHtml(html);
 }
 function documentPaneFileName(file,fallback='문서 없음'){
   if(file)return file.displayName||file.name||file.path||fallback;
@@ -5402,7 +5458,7 @@ function showSidebarFolderMenu(event,node,pathKey,isRoot){
   item('폴더에 폴더 업로드',()=>pickSidebarUpload(pathKey,true));
   item('복제',()=>duplicateSidebarFolder(node,pathKey,isRoot));
   if(!isRoot)item('이름 변경',()=>renameSidebarFolder(node,pathKey));
-  item('저장',()=>exportMarkdownZip(sidebarFolderFiles(node),`${node.name}.zip`,true));
+  item('저장',()=>exportMarkdownZip(sidebarFolderFiles(node),`${node.name}.zip`));
   item('제거',()=>removeSidebarFolder(node,pathKey),true);
   document.body.appendChild(menu);positionContextMenu(menu,event.clientX,event.clientY);
   const close=e=>{if(!menu.contains(e.target)){menu.remove();document.removeEventListener('pointerdown',close)}};
@@ -9050,7 +9106,12 @@ function markZipFilesSaved(files){
   if(active&&files.includes(active)){state.savedText=active.text;state.dirty=false}
 }
 let zipExportInProgress=false;
-async function exportMarkdownZip(files,name,includeFolderAssets=false){
+let zipIncludeImages=localStorage.getItem('md-zip-include-images')!=='false';
+function setZipIncludeImages(value){
+  zipIncludeImages=!!value;
+  localStorage.setItem('md-zip-include-images',String(zipIncludeImages));
+}
+async function exportMarkdownZip(files,name,includeImages=zipIncludeImages){
   if(state.active>=0)state.files[state.active].text=els.editor.value;
   if(!files.length){showInfoNotice('저장할 문서 없음','조건에 맞는 마크다운 문서가 없습니다.');return}
   if(zipExportInProgress){showInfoNotice('ZIP 저장 중','현재 ZIP 파일을 만든 뒤 다시 시도해 주세요.');return}
@@ -9059,7 +9120,7 @@ async function exportMarkdownZip(files,name,includeFolderAssets=false){
     setStatus('ZIP 파일을 만드는 중…');
     const {default:JSZip}=await import('jszip');
     const zip=new JSZip(),used=new Set();
-    if(includeFolderAssets){
+    if(includeImages){
       const markdownPaths=new Set(files.map(file=>safeZipPath(file.path||file.name,'document.md')));
       state.assets.forEach((asset,path)=>{const safe=safeZipPath(path,asset.name||'file');if(!markdownPaths.has(safe))zip.file(safe,asset)});
     }
@@ -9100,7 +9161,7 @@ function selectZipFiles(){
 }
 function saveChangedZip(){if(state.active>=0)state.files[state.active].text=els.editor.value;return exportMarkdownZip(state.files.filter(markdownFileChanged),'markdown-changes.zip')}
 async function saveSelectedZip(){const files=await selectZipFiles();if(files.length)await exportMarkdownZip(files,'markdown-selection.zip')}
-function saveAllZip(){return exportMarkdownZip([...state.files],'markdown-folder.zip',true)}
+function saveAllZip(){return exportMarkdownZip([...state.files],'markdown-folder.zip')}
 function confirmDirtyAction(actionLabel){
   if(!state.dirty)return Promise.resolve('continue');
   return new Promise(resolve=>{
@@ -9566,6 +9627,7 @@ function orderedListPrefix(){
 function insertImageFiles(files){
   const imgs=[...files].filter(f=>imageExt.test(f.name));
   if(!imgs.length){state.savedSelection=null;return}
+  const uploadScrollSnapshot=captureFormatScrollSnapshot();
   const stored=imgs.map(file=>({file,path:storeImageAsset(file)}));
   const range=previewRange();
   if(range){
@@ -9577,7 +9639,7 @@ function insertImageFiles(files){
     if(selected)requestAnimationFrame(()=>{if(selected.isConnected)selectPreviewImage(selected)});
   }
   else{replaceSelection(stored.map(({file,path})=>`![${fileBaseName(file.name)}](${encodeURI(path)})`).join('\n'));renderMarkdown(els.editor.value)}
-  renderList();scheduleWorkspaceSave();
+  renderList();scheduleWorkspaceSave();scheduleFormatScrollRestore(uploadScrollSnapshot);
 }
 function activePrintSource(){
   const activePanel=document.querySelector('.panel.active');
@@ -10835,6 +10897,13 @@ els.preview.addEventListener('beforeinput',e=>{
   if(!['insertParagraph','insertLineBreak'].includes(e.inputType))return;
   const selection=window.getSelection();if(!selection?.rangeCount)return;
   const range=selection.getRangeAt(0),node=range.startContainer.nodeType===1?range.startContainer:range.startContainer.parentElement;
+  const quote=node?.closest('blockquote');
+  if(quote&&els.preview.contains(quote)&&quote.contains(range.endContainer)&&!previewBlockIsEmpty(quote)){
+    e.preventDefault();e.stopImmediatePropagation();pushHistory(true);range.deleteContents();
+    const br=document.createElement('br'),tail=document.createTextNode('\u200b');range.insertNode(br);br.after(tail);
+    range.setStart(tail,0);range.collapse(true);selection.removeAllRanges();selection.addRange(range);
+    rememberPreviewRange();syncFromPreview();pushHistory(true);return;
+  }
   const cell=node?.closest('td,th');
   if(!cell||!els.preview.contains(cell)||!cell.contains(range.endContainer))return;
   e.preventDefault();
@@ -11020,7 +11089,7 @@ function internalPreviewPasteHtml(html){
     node.replaceWith(template.content);
   });
   payload.removeAttribute(INTERNAL_PREVIEW_CLIPBOARD_ATTRIBUTE);
-  return payload.innerHTML;
+  return sanitizeDocumentHtml(payload.innerHTML);
 }
 function internalTablePasteHtml(html){
   if(!html||!new RegExp(`\\b${INTERNAL_TABLE_CLIPBOARD_ATTRIBUTE}\\b`,'i').test(html))return'';
@@ -11032,10 +11101,10 @@ function internalTablePasteHtml(html){
     node.removeAttribute(INTERNAL_TABLE_CLIPBOARD_ATTRIBUTE);
     [...node.attributes].forEach(attribute=>{if(/^on/i.test(attribute.name))node.removeAttribute(attribute.name)});
   });
-  return table.outerHTML;
+  return sanitizeDocumentHtml(table.outerHTML);
 }
 function clipboardTableElement(html,plain=''){
-  const holder=document.createElement('div');holder.innerHTML=String(html||'');
+  const holder=document.createElement('div');holder.innerHTML=sanitizeDocumentHtml(String(html||''));
   let table=holder.querySelector('table');
   if(!table&&/^\s*\|.+\|\s*\r?\n\s*\|(?:\s*:?-{3,}:?\s*\|)+/m.test(String(plain||''))){
     holder.innerHTML=markdownHtml(String(plain||'')).trim();
@@ -11344,6 +11413,36 @@ els.preview.addEventListener('click',exitLensOnOutsideClick);
 els.preview.addEventListener('click',exitCodeOnBlankPreviewClick);
 els.preview.addEventListener('click',rememberPreviewPoint);
 document.addEventListener('mousedown',exitLensOnOutsideClick);
+function tableCellEdgeTextNode(cell,atEnd){
+  const walker=document.createTreeWalker(cell,NodeFilter.SHOW_TEXT,{acceptNode(node){
+    return node.data.replace(/[\u200b\u00a0\s]/g,'')?NodeFilter.FILTER_ACCEPT:NodeFilter.FILTER_REJECT;
+  }});
+  let node=walker.nextNode(),selected=node;
+  if(atEnd)while(node){selected=node;node=walker.nextNode()}
+  return selected||null;
+}
+function movePreviewCaretAcrossTableCell(event){
+  if(!['ArrowLeft','ArrowRight'].includes(event.key)||event.shiftKey||event.ctrlKey||event.metaKey||event.altKey)return false;
+  const selection=window.getSelection(),range=selection?.rangeCount?selection.getRangeAt(0):null;
+  if(!range?.collapsed||!els.preview.contains(range.commonAncestorContainer))return false;
+  const origin=range.startContainer.nodeType===Node.ELEMENT_NODE?range.startContainer:range.startContainer.parentElement;
+  const cell=origin?.closest?.('td,th'),table=cell?.closest('table');
+  if(!cell||!table)return false;
+  const side=document.createRange();side.selectNodeContents(cell);
+  try{
+    if(event.key==='ArrowLeft')side.setEnd(range.startContainer,range.startOffset);
+    else side.setStart(range.startContainer,range.startOffset);
+  }catch{return false}
+  if(side.toString().replace(/[\u200b\u00a0]/g,'').length)return false;
+  const cells=[...table.querySelectorAll('th,td')],index=cells.indexOf(cell),target=cells[index+(event.key==='ArrowLeft'?-1:1)];
+  if(!target)return false;
+  event.preventDefault();event.stopImmediatePropagation();
+  const atEnd=event.key==='ArrowLeft',text=tableCellEdgeTextNode(target,atEnd),next=document.createRange();
+  if(text)next.setStart(text,atEnd?text.data.length:0);
+  else{next.selectNodeContents(target);next.collapse(!atEnd)}
+  next.collapse(true);selection.removeAllRanges();selection.addRange(next);state.savedPreviewRange=next.cloneRange();
+  activePreviewTableCell=target;target.scrollIntoView({block:'nearest',inline:'nearest'});return true;
+}
 els.preview.addEventListener('keydown',e=>{
   if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='a'){
     e.preventDefault();
@@ -11357,6 +11456,7 @@ els.preview.addEventListener('keydown',e=>{
     updatePreviewFormatButtons(range);
     return;
   }
+  if(movePreviewCaretAcrossTableCell(e))return;
   if(preservePreviewFormatOnDelete(e))return;
   if(insertPlainPreviewParagraph(e))return;
   if(shortcutMatches(e,'undo')){e.preventDefault();commitActiveHistory();undoEdit()}
@@ -12228,8 +12328,8 @@ function previewLineHeightBlocks(range){
   return blocks;
 }
 function setLineHeightUi(value){
-  const numeric=Math.max(.8,Math.min(4,Number(value)||1.8)),label=lineHeightPresetLabel(numeric);
-  $('fmt-line-height-label').textContent=label;$('fmt-line-height-custom').value=String(numeric);
+  const numeric=Math.round(Math.max(.8,Math.min(4,Number(value)||1.8))*100)/100,label=lineHeightPresetLabel(numeric);
+  $('fmt-line-height-label').textContent=label;$('fmt-line-height-custom').value=Number.isInteger(numeric)?numeric.toFixed(1):String(numeric);
   $('fmt-line-height-menu').querySelectorAll('[data-line-height]').forEach(button=>button.classList.toggle('active',Math.abs(Number(button.dataset.lineHeight)-numeric)<.01));
 }
 function applyLineHeight(value){
@@ -12254,11 +12354,21 @@ function showLineHeightMenu(){
 function hideLineHeightMenu(){$('fmt-line-height-menu').classList.add('hidden');$('fmt-line-height-toggle').setAttribute('aria-expanded','false')}
 $('fmt-line-height-toggle').onmousedown=e=>e.preventDefault();
 $('fmt-line-height-toggle').onclick=e=>{e.stopPropagation();$('fmt-line-height-menu').classList.contains('hidden')?showLineHeightMenu():hideLineHeightMenu()};
-$('fmt-line-height-menu').onmousedown=e=>e.preventDefault();
+$('fmt-line-height-menu').onmousedown=e=>{if(!e.target.closest('input'))e.preventDefault()};
 $('fmt-line-height-menu').onclick=e=>{e.stopPropagation();const button=e.target.closest('[data-line-height]');if(button){applyLineHeight(button.dataset.lineHeight);hideLineHeightMenu()}};
 $('fmt-line-height-menu').querySelectorAll('[data-line-height-step]').forEach(button=>button.onclick=e=>{e.preventDefault();e.stopPropagation();const input=$('fmt-line-height-custom'),next=Math.round(Math.max(.8,Math.min(4,(Number(input.value)||1.8)+Number(button.dataset.lineHeightStep)))*10)/10;input.value=String(next);applyLineHeight(next)});
-$('fmt-line-height-apply').onclick=()=>{applyLineHeight($('fmt-line-height-custom').value);hideLineHeightMenu()};
-$('fmt-line-height-custom').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();applyLineHeight(e.currentTarget.value);hideLineHeightMenu()}};
+$('fmt-line-height-apply').onclick=()=>{const input=$('fmt-line-height-custom');if(!input.reportValidity())return;applyLineHeight(input.value);hideLineHeightMenu()};
+const lineHeightCustomInput=$('fmt-line-height-custom');
+lineHeightCustomInput.oninput=e=>{
+  const value=Number(e.currentTarget.value);
+  e.currentTarget.setCustomValidity(Number.isFinite(value)&&(value<.8||value>4)?(uiLanguage==='en'?'Enter a value from 0.8 to 4.':'0.8부터 4 사이의 값을 입력하세요.'):'');
+};
+lineHeightCustomInput.onchange=e=>{
+  if(!e.currentTarget.value)return;
+  const value=Math.round(Math.max(.8,Math.min(4,Number(e.currentTarget.value)||1.8))*100)/100;
+  e.currentTarget.value=Number.isInteger(value)?value.toFixed(1):String(value);e.currentTarget.setCustomValidity('');
+};
+lineHeightCustomInput.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();if(!e.currentTarget.reportValidity())return;applyLineHeight(e.currentTarget.value);hideLineHeightMenu()}};
 refreshDocumentDefaultLineHeightUi();
 setLineHeightUi(defaultDocumentLineHeight);
 document.addEventListener('click',e=>{
@@ -12445,15 +12555,15 @@ function previewRange(){
   return next&&els.preview.contains(next.commonAncestorContainer)?next.cloneRange():null;
 }
 function selectedPreviewMath(){
-  if(clickMoveElement?.matches?.('.zz-math')&&els.preview.contains(clickMoveElement))return clickMoveElement;
   const range=previewRange();
+  const selectedText=range&&!range.collapsed?range.toString().replace(/\s+/g,' ').trim():'';
+  if(clickMoveElement?.matches?.('.zz-math')&&els.preview.contains(clickMoveElement)&&(!range||range.collapsed||!selectedText))return clickMoveElement;
   if(!range||range.collapsed||!els.preview.contains(range.commonAncestorContainer))return null;
   if(range.startContainer===range.endContainer&&range.startContainer.nodeType===Node.ELEMENT_NODE&&range.endOffset===range.startOffset+1){
     const selected=range.startContainer.childNodes[range.startOffset];
     const exact=selected?.matches?.('.zz-math')?selected:selected?.querySelector?.('.zz-math');
     if(exact&&els.preview.contains(exact))return exact;
   }
-  const selectedText=range.toString().replace(/\s+/g,' ').trim();
   return [...els.preview.querySelectorAll('.zz-math')].find(math=>{
     try{
       if(!range.intersectsNode(math))return false;
@@ -12802,6 +12912,7 @@ function styleTableTextSelection(styleName,value,selection=tableFormatTextParts(
   syncFromPreview();scheduleFormatScrollRestore(scrollSnapshot);return true;
 }
 function applyPreviewCommand(command,value=null){
+  const commandScrollSnapshot=captureFormatScrollSnapshot();
   const align={justifyLeft:'left',justifyCenter:'center',justifyRight:'right',justifyFull:'justify'}[command];
   let tableSelection=tableFormatTextParts();
   if(!tableSelection&&align){
@@ -12844,7 +12955,7 @@ function applyPreviewCommand(command,value=null){
     pushPreviewFormatHistory();
     if(!setPreviewRangeAlignment(range,align))return true;
     const selection=window.getSelection();selection.removeAllRanges();selection.addRange(range);
-    state.savedPreviewRange=range.cloneRange();syncFromPreview();return true;
+    state.savedPreviewRange=range.cloneRange();syncFromPreview();scheduleFormatScrollRestore(commandScrollSnapshot);return true;
   }
   // A caret is not a formatting selection. Never insert a placeholder when a
   // mobile toolbar tap has collapsed the user's native text selection.
@@ -12857,6 +12968,7 @@ function applyPreviewCommand(command,value=null){
   document.execCommand(command,false,value);
   rememberPreviewRange();
   syncFromPreview();
+  scheduleFormatScrollRestore(commandScrollSnapshot);
   return true;
 }
 function setPreviewRangeAlignment(range,align){
@@ -12983,6 +13095,12 @@ function clearPreviewInlineStyle(range,styleName){
     if(matchingHosts.length){
       const outer=matchingHosts.at(-1),walker=document.createTreeWalker(outer,NodeFilter.SHOW_TEXT),textNodes=[];let textNode;
       while((textNode=walker.nextNode()))textNodes.push(textNode);
+      // A visible run can contain several nested color wrappers (for example
+      // after applying a custom style and then recoloring one word). Clear
+      // every explicit color below the outer selected run in the same pass;
+      // otherwise the inherited wrapper becomes visible after the first
+      // reset and makes the control appear to require a second click.
+      if(styleName==='color')removeNestedInlineStyle(outer,'color');
       matchingHosts.forEach(item=>{
         removeInlineStyleProperty(item,styleName);
         if(styleName==='color'&&item.matches?.('font[color]'))item.removeAttribute('color');
@@ -13137,11 +13255,11 @@ function previewSelectionClipboardData(range){
     placeholder.textContent=previewMathSyntax(math);
     math.replaceWith(placeholder);
   });
+  const text=host.textContent.replace(/\b(?:StartFragment|EndFragment)\b/gi,'');
   cleanPreviewHtml(host);
   const payload=document.createElement('div');
   payload.setAttribute(INTERNAL_PREVIEW_CLIPBOARD_ATTRIBUTE,'1');
   payload.innerHTML=serializePreviewHtml(host);
-  const text=range.toString().replace(/\b(?:StartFragment|EndFragment)\b/gi,'');
   return{html:payload.outerHTML,text};
 }
 async function writePreviewSelectionClipboard(range){
@@ -13214,6 +13332,12 @@ function explicitPreviewBackground(element){
   }
   return '';
 }
+function explicitPreviewColor(element){
+  for(let node=element;node&&node!==els.preview;node=node.parentElement){
+    if(node.style?.color||node.matches?.('font[color]'))return getComputedStyle(node).color;
+  }
+  return '';
+}
 function selectedPreviewFormatDetails(range){
   if(!range||!els.preview.contains(range.commonAncestorContainer))return null;
   const common=range.commonAncestorContainer;
@@ -13235,6 +13359,7 @@ function selectedPreviewFormatDetails(range){
       blockTag:block&&/^(P|H[1-6])$/.test(block.tagName)?block.tagName.toLowerCase():'',
       textAlign:block?getComputedStyle(block).textAlign:'',
       color:style.color,
+      explicitColor:explicitPreviewColor(element),
       backgroundColor:explicitPreviewBackground(element),
       fontSize:style.fontSize,
       letterSpacing:style.letterSpacing,
@@ -13255,6 +13380,7 @@ function selectedPreviewFormatDetails(range){
       blockTag:uniform('blockTag'),
       fontSize:uniform('fontSize'),
       color:uniform('color'),
+      explicitColor:uniform('explicitColor'),
       backgroundColor:uniform('backgroundColor'),
       letterSpacing:uniform('letterSpacing'),
       bold:uniform('bold'),
@@ -13266,6 +13392,7 @@ function selectedPreviewFormatDetails(range){
       blockTag:{available:uniform('blockTag')&&!!first.blockTag,value:first.blockTag},
       fontSize:{available:uniform('fontSize')&&!!first.fontSize,value:first.fontSize},
       color:{available:uniform('color')&&!!first.color,value:first.color},
+      explicitColor:{available:uniform('explicitColor')&&!!first.explicitColor,value:first.explicitColor},
       backgroundColor:{available:uniform('backgroundColor')&&!!first.backgroundColor,value:first.backgroundColor},
       letterSpacing:{available:uniform('letterSpacing')&&!!first.letterSpacing,value:first.letterSpacing},
       bold:{available:samples.every(sample=>sample.bold),value:first.fontWeight},
@@ -13510,6 +13637,7 @@ function customFormatSource(){
   state.savedPreviewRange=range.cloneRange();
   const details=selectedPreviewFormatDetails(range);
   if(!details)return null;
+  const backgroundSample=cssColorSample(details.values.backgroundColor);
   const text=range.toString().replace(/\s+/g,' ').trim()||'미리보기 텍스트';
   return{
     previewText:text.slice(0,120),
@@ -13519,6 +13647,7 @@ function customFormatSource(){
       letterSpacing:Number.parseFloat(details.values.letterSpacing)||0,
       color:customFormatColor(details.values.color,'#111111'),
       backgroundColor:customFormatColor(details.values.backgroundColor,'transparent'),
+      backgroundOpacity:backgroundSample?Math.round(backgroundSample.alpha*100):100,
       bold:!!details.values.bold,
       italic:!!details.values.italic,
       underline:!!details.values.underline,
@@ -13543,7 +13672,7 @@ function customFormatInlineStyle(preset){
   if(fields.has('fontSize')&&preset.fontSize)styles.push(`font-size:${Number(preset.fontSize)}px`);
   if(fields.has('letterSpacing'))styles.push(`letter-spacing:${Number(preset.letterSpacing)||0}px`);
   if(fields.has('color')&&preset.color)styles.push(`color:${preset.color}`);
-  if(fields.has('backgroundColor')&&preset.backgroundColor&&preset.backgroundColor!=='transparent')styles.push(`background-color:${preset.backgroundColor}`);
+  if(fields.has('backgroundColor')&&preset.backgroundColor&&preset.backgroundColor!=='transparent')styles.push(`background-color:${quoteColorWithOpacity(preset.backgroundColor,preset.backgroundOpacity??100)}`);
   if(fields.has('bold'))styles.push(`font-weight:${preset.bold?'700':'400'}`);
   if(fields.has('italic'))styles.push(`font-style:${preset.italic?'italic':'normal'}`);
   if(fields.has('underline'))styles.push(`text-decoration:${preset.underline?'underline':'none'}`);
@@ -13712,6 +13841,7 @@ function customFormatEditor(preset=null,source=null){
     letterSpacing:Number(preset?.letterSpacing??source?.values.letterSpacing??0),
     color:preset?.color||source?.values.color||'#111111',
     backgroundColor:preset?.backgroundColor||source?.values.backgroundColor||'transparent',
+    backgroundOpacity:Number(preset?.backgroundOpacity??source?.values.backgroundOpacity??100),
     bold:preset?.bold??source?.values.bold??false,
     italic:preset?.italic??source?.values.italic??false,
     underline:preset?.underline??source?.values.underline??false,
@@ -13748,6 +13878,7 @@ function customFormatEditor(preset=null,source=null){
               <div class="cp-picker-top"><span>색 조절</span><span class="cp-current" data-custom-color-current></span></div>
               <div class="cp-picker-main" data-custom-color-picker><div class="cp-sv"><span class="cp-sv-handle"></span></div><div class="cp-hue"><span class="cp-hue-handle"></span></div></div>
               <label class="cp-hex-field"><span class="cp-hex-prefix">#</span><input class="cp-hex" data-custom-color-hex maxlength="6" spellcheck="false" aria-label="색상 코드"></label>
+              <label class="custom-format-opacity" data-custom-color-opacity-row><span>투명도</span><input type="range" min="0" max="100" step="1" data-custom-color-opacity><input class="opacity-number" type="number" min="0" max="100" step="1" data-custom-color-opacity-number aria-label="배경색 투명도 퍼센트"><output data-custom-color-opacity-output></output></label>
               <div class="cp-quick" data-custom-color-quick></div>
             </div>
             <details class="cp-section recent-colors" open><summary>최근 사용 <small>우클릭으로 저장</small></summary><div class="cp-swatches" data-custom-color-history></div></details>
@@ -13844,7 +13975,7 @@ function customFormatEditor(preset=null,source=null){
     };
     const refresh=()=>{
       Object.assign(preview.style,{
-        fontSize:`${values.fontSize}px`,color:values.color,backgroundColor:values.backgroundColor==='transparent'?'transparent':values.backgroundColor,
+        fontSize:`${values.fontSize}px`,color:values.color,backgroundColor:values.backgroundColor==='transparent'?'transparent':quoteColorWithOpacity(values.backgroundColor,values.backgroundOpacity),
         letterSpacing:`${values.letterSpacing}px`,
         fontWeight:values.bold?'700':'400',fontStyle:values.italic?'italic':'normal',
         textDecoration:values.underline?'underline':'none'
@@ -13885,6 +14016,10 @@ function customFormatEditor(preset=null,source=null){
     const colorHistory=colorPanel.querySelector('[data-custom-color-history]');
     const colorSaved=colorPanel.querySelector('[data-custom-color-saved]');
     const colorDefault=colorPanel.querySelector('[data-custom-color-default]');
+    const colorOpacityRow=colorPanel.querySelector('[data-custom-color-opacity-row]');
+    const colorOpacity=colorPanel.querySelector('[data-custom-color-opacity]');
+    const colorOpacityNumber=colorPanel.querySelector('[data-custom-color-opacity-number]');
+    const colorOpacityOutput=colorPanel.querySelector('[data-custom-color-opacity-output]');
     let colorChannel='color';
     const colorType=()=>colorChannel==='color'?'text':'bg';
     const colorFallback=()=>colorChannel==='color'?'#111111':'transparent';
@@ -13991,8 +14126,22 @@ function customFormatEditor(preset=null,source=null){
       setHexInputValue(colorHex,pickerColor);
       colorCurrent.style.background=pickerColor;
       syncCustomFormatColorSliders(pickerColor);
+      const opacity=Math.max(0,Math.min(100,Number(values.backgroundOpacity??100)));
+      colorOpacityRow.hidden=colorChannel!=='backgroundColor';
+      colorOpacity.value=colorOpacityNumber.value=String(opacity);
+      colorOpacityOutput.textContent=`${opacity}%`;
       updateColorButtons();
     }
+    const setCustomFormatOpacity=value=>{
+      const opacity=Math.max(0,Math.min(100,Number(value)||0));
+      values.backgroundOpacity=opacity;
+      colorOpacity.value=colorOpacityNumber.value=String(opacity);
+      colorOpacityOutput.textContent=`${opacity}%`;
+      setFieldChecked('backgroundColor',true);
+      updateColorButtons();refresh();
+    };
+    colorOpacity.addEventListener('input',event=>setCustomFormatOpacity(event.target.value));
+    colorOpacityNumber.addEventListener('input',event=>setCustomFormatOpacity(event.target.value));
     function syncCustomFormatColorSliders(color){
       const rgb=hexToRgb(color);
       if(!rgb)return;
@@ -14131,7 +14280,7 @@ function applyCustomFormatPreset(preset,{deferSync=false}={}){
     if(fields.has('fontSize'))styles.fontSize=`${Number(preset.fontSize)||14}px`;
     if(fields.has('letterSpacing'))styles.letterSpacing=`${Number(preset.letterSpacing)||0}px`;
     if(fields.has('color'))styles.color=preset.color||'';
-    if(fields.has('backgroundColor'))styles.backgroundColor=preset.backgroundColor||'transparent';
+    if(fields.has('backgroundColor'))styles.backgroundColor=preset.backgroundColor&&preset.backgroundColor!=='transparent'?quoteColorWithOpacity(preset.backgroundColor,preset.backgroundOpacity??100):'transparent';
     if(fields.has('bold'))styles.fontWeight=preset.bold?'700':'400';
     if(fields.has('italic'))styles.fontStyle=preset.italic?'italic':'normal';
     if(fields.has('underline'))styles.textDecoration=preset.underline?'underline':'none';
@@ -14142,7 +14291,7 @@ function applyCustomFormatPreset(preset,{deferSync=false}={}){
         ...(fields.has('fontSize')?{'font-size':`${Number(preset.fontSize)||14}px`}:{}),
         ...(fields.has('letterSpacing')?{'letter-spacing':`${Number(preset.letterSpacing)||0}px`}:{}),
         ...(fields.has('color')?{color:preset.color||'inherit'}:{}),
-        ...(fields.has('backgroundColor')?{'background-color':preset.backgroundColor||'transparent'}:{}),
+        ...(fields.has('backgroundColor')?{'background-color':preset.backgroundColor&&preset.backgroundColor!=='transparent'?quoteColorWithOpacity(preset.backgroundColor,preset.backgroundOpacity??100):'transparent'}:{}),
         ...(fields.has('bold')?{'font-weight':preset.bold?'700':'400'}:{}),
         ...(fields.has('italic')?{'font-style':preset.italic?'italic':'normal'}:{}),
         ...(fields.has('underline')?{'text-decoration':preset.underline?'underline':'none'}:{})
@@ -14169,7 +14318,7 @@ function applyCustomFormatPreset(preset,{deferSync=false}={}){
       ...(fields.has('fontSize')?{'font-size':`${Number(preset.fontSize)||14}px`}:{}),
       ...(fields.has('letterSpacing')?{'letter-spacing':`${Number(preset.letterSpacing)||0}px`}:{}),
       ...(fields.has('color')?{color:preset.color||'inherit'}:{}),
-      ...(fields.has('backgroundColor')?{'background-color':preset.backgroundColor||'transparent'}:{}),
+      ...(fields.has('backgroundColor')?{'background-color':preset.backgroundColor&&preset.backgroundColor!=='transparent'?quoteColorWithOpacity(preset.backgroundColor,preset.backgroundOpacity??100):'transparent'}:{}),
       ...(fields.has('bold')?{'font-weight':preset.bold?'700':'400'}:{}),
       ...(fields.has('italic')?{'font-style':preset.italic?'italic':'normal'}:{}),
       ...(fields.has('underline')?{'text-decoration':preset.underline?'underline':'none'}:{})
@@ -14189,7 +14338,7 @@ function applyCustomFormatPreset(preset,{deferSync=false}={}){
   if(fields.has('fontSize'))span.style.fontSize=`${Number(preset.fontSize)||14}px`;
   if(fields.has('letterSpacing'))span.style.letterSpacing=`${Number(preset.letterSpacing)||0}px`;
   if(fields.has('color'))span.style.setProperty('color',preset.color||'inherit');
-  if(fields.has('backgroundColor'))span.style.setProperty('background-color',preset.backgroundColor||'transparent');
+  if(fields.has('backgroundColor'))span.style.setProperty('background-color',preset.backgroundColor&&preset.backgroundColor!=='transparent'?quoteColorWithOpacity(preset.backgroundColor,preset.backgroundOpacity??100):'transparent');
   if(fields.has('bold'))span.style.fontWeight=preset.bold?'700':'400';
   if(fields.has('italic'))span.style.fontStyle=preset.italic?'italic':'normal';
   if(fields.has('underline'))span.style.textDecoration=preset.underline?'underline':'none';
@@ -15535,6 +15684,13 @@ function preservePreviewFormatOnDelete(e){
   }
   const block=closestPreviewBlock(range.startContainer);
   if(!block||block.closest('pre,table'))return false;
+  if(backward&&previewBlockIsEmpty(block)&&block.nextElementSibling?.matches('table')&&previewRangeSideIsEmpty(block,range,true)){
+    const previous=block.previousElementSibling;
+    if(previous&&!previous.matches('table,hr,.code-block')){
+      e.preventDefault();e.stopPropagation();pushHistory(true);
+      block.remove();placeCaretAtPreviewEnd(previous);rememberPreviewRange();syncFromPreview();pushHistory(true);return true;
+    }
+  }
   const origin=range.startContainer.nodeType===Node.ELEMENT_NODE?range.startContainer:range.startContainer.parentElement;
   const emptyQuote=origin?.closest?.('blockquote');
   if(backward&&emptyQuote&&previewBlockIsEmpty(emptyQuote)&&previewBlockIsEmpty(block)&&previewRangeSideIsEmpty(block,range,true)){
@@ -16156,7 +16312,7 @@ function safePreviewLinkUrl(link){
   if(!raw)return'';
   try{
     const resolved=new URL(raw,location.href);
-    return /^(https?:|mailto:|tel:|file:)$/.test(resolved.protocol)?resolved.href:'';
+    return /^(https?:|mailto:|tel:)$/.test(resolved.protocol)?resolved.href:'';
   }catch{return''}
 }
 [els.convertPreview,els.mergeResult,els.hoverPreview].forEach(root=>root?.addEventListener('click',event=>{
@@ -16300,13 +16456,20 @@ function updatePreviewSelectionColors(range){
   if(!range||range.collapsed)return;
   const details=selectedPreviewFormatDetails(range);
   if(!details)return;
-  const text=details.options.color.available?cssColorSample(details.options.color.value):null;
+  // Match the background palette: inherited/default document colors do not
+  // overwrite the user's last picker value merely because text was selected.
+  // Only an explicitly formatted, uniform text color is reflected here.
+  const text=details.options.explicitColor.available?cssColorSample(details.options.explicitColor.value):null;
   const background=details.options.backgroundColor.available?cssColorSample(details.options.backgroundColor.value):null;
   if(text)setHexInputValue($('fmt-color'),text.hex);
   if(background){
     setHexInputValue($('fmt-bg'),background.hex);
     const opacity=$('fmt-bg-opacity');
-    if(opacity){opacity.value=String(Math.round(background.alpha*100));if(opacity.nextElementSibling)opacity.nextElementSibling.textContent=`${opacity.value}%`}
+    if(opacity){
+      opacity.value=String(Math.round(background.alpha*100));
+      const row=opacity.closest('.font-bg-opacity'),number=row?.querySelector('.opacity-number'),output=row?.querySelector('output');
+      if(number)number.value=opacity.value;if(output)output.textContent=`${opacity.value}%`;
+    }
   }
   if(text||background)syncColorButtons();
 }
@@ -16822,11 +16985,14 @@ function ensureQuoteColorTabs(){
     button.onclick=event=>{event.stopPropagation();setQuoteColorKind(button.dataset.quoteColorKind)};tabs.appendChild(button);
   });
   const opacity=document.createElement('label');opacity.className='quote-color-opacity';
-  opacity.innerHTML=`<span>${uiLanguage==='en'?'Opacity':'투명도'}</span><input type="range" min="0" max="100" value="100" step="1" data-quote-opacity><output>100%</output>`;
-  const slider=opacity.querySelector('input'),output=opacity.querySelector('output');
-  slider.onpointerdown=()=>{quoteColorInteraction=null;beginQuoteColorInteraction(true)};
-  slider.oninput=event=>{event.stopPropagation();output.textContent=`${slider.value}%`;previewQuoteColorValue(getHexInputValue($('fmt-color')),Number(slider.value))};
+  opacity.innerHTML=`<span>${uiLanguage==='en'?'Opacity':'투명도'}</span><input type="range" min="0" max="100" value="100" step="1" data-quote-opacity><input class="opacity-number" type="number" min="0" max="100" value="100" step="1" data-quote-opacity-number aria-label="${uiLanguage==='en'?'Opacity percent':'투명도 퍼센트'}"><output>100%</output>`;
+  const slider=opacity.querySelector('[data-quote-opacity]'),number=opacity.querySelector('[data-quote-opacity-number]'),output=opacity.querySelector('output');
+  slider.onpointerdown=()=>beginQuoteColorInteraction();
+  const updateOpacity=value=>{const next=Math.max(0,Math.min(100,Number(value)||0));slider.value=number.value=String(next);output.textContent=`${next}%`;previewQuoteColorValue(getHexInputValue($('fmt-color')),next)};
+  slider.oninput=event=>{event.stopPropagation();updateOpacity(slider.value)};
+  number.oninput=event=>{event.stopPropagation();updateOpacity(number.value)};
   slider.onchange=()=>commitQuoteColorInteraction(getHexInputValue($('fmt-color')),Number(slider.value));
+  number.onchange=()=>commitQuoteColorInteraction(getHexInputValue($('fmt-color')),Number(number.value));
   panel.prepend(tabs,opacity);
 }
 function configureQuoteColorTabs(type){
@@ -16926,7 +17092,7 @@ function setQuoteColorKind(kind){
   setHexInputValue($('fmt-color'),color);syncColorButtons();
   const inline=quote.style.getPropertyValue(quoteColorProperty(kind,true)),alpha=inline&&/rgba/i.test(inline)?(inline.match(/[\d.]+/g)?.map(Number)?.[3]??1):1;
   const slider=panel.querySelector('[data-quote-opacity]'),percent=saved?Math.round(saved.opacity):Math.round(alpha*100);
-  if(slider){slider.value=String(percent);slider.nextElementSibling.textContent=`${percent}%`}
+  if(slider){slider.value=String(percent);const number=panel.querySelector('[data-quote-opacity-number]');if(number)number.value=String(percent);panel.querySelector('.quote-color-opacity output').textContent=`${percent}%`}
 }
 function closeAllPanels(){
   if(quoteColorInteraction)commitQuoteColorInteraction(getHexInputValue($('fmt-color')),Number($('text-color-panel')?.querySelector('[data-quote-opacity]')?.value??100));
@@ -17963,12 +18129,12 @@ const EN_TEXT={
   '문장 중 강조할 부분에 형광펜처럼 배경색을 표시합니다.':'Highlights part of a sentence with a marker-like background.','회의는 ==오후 3시==에 시작합니다.':'The meeting starts at ==3 PM==.','회의는':'The meeting starts at','오후 3시':'3 PM','에 시작합니다.':'.',
   '찾을 내용':'Find','바꿀 내용':'Replace with','비워두면 찾은 내용을 삭제합니다':'Leave blank to delete matches','대소문자 구분':'Match case','단어 전체':'Whole words','다음 찾기':'Find next','바꾸기':'Replace','모두 바꾸기':'Replace all','일치 항목 없음':'No matches','원문에서 바꿀 위치를 찾지 못했습니다':'Could not locate the match in the source'
   ,'표 작업 실패':'Table operation failed','표를 변경하지 못해 작업 전 상태로 복구했습니다.':'The table could not be changed and was restored to its previous state.'
-  ,'파일 열기':'Open file','문서 열기':'Open document','폴더 열기':'Open folder','문서로 저장':'Save as document','PDF 저장':'Save PDF','MD 저장':'Save MD','Word 저장 (.docx)':'Save as Word (.docx)','한글 저장 (.hwpx)':'Save as Hangul (.hwpx)','ZIP 저장':'Save ZIP','ZIP에 포함':'Include in ZIP','변경된 문서만':'Changed documents only','문서 선택…':'Select documents…','폴더 전체':'Entire folder',
+  ,'파일 열기':'Open file','문서 열기':'Open document','폴더 열기':'Open folder','문서로 저장':'Save as document','PDF 저장':'Save PDF','MD 저장':'Save MD','Word 저장 (.docx)':'Save as Word (.docx)','한글 저장 (.hwpx)':'Save as Hangul (.hwpx)','ZIP 저장':'Save ZIP','이미지 포함 저장':'Include images','변경된 문서만':'Changed documents only','문서 선택…':'Select documents…','폴더 전체':'Entire folder',
   '문서 저장 중':'Saving document','현재 문서 변환이 끝난 뒤 다시 시도해 주세요.':'Wait for the current conversion to finish, then try again.',
   'PDF는 한 번에 문서 하나를 선택해 주세요.':'Select one document at a time when saving as PDF.','목차 수정 실패':'Could not update table of contents','원문에서 선택한 목차를 찾지 못했습니다. 미리보기를 새로 고친 뒤 다시 시도해 주세요.':'Could not find the selected table of contents in the source. Refresh Preview and try again.',
   '미리보기 축소':'Zoom Preview out','미리보기 확대':'Zoom Preview in','배율 낮추기':'Zoom out','배율 높이기':'Zoom in','배율 5% 낮추기':'Decrease zoom by 5%','배율 5% 높이기':'Increase zoom by 5%','PDF 파일에는 적용되지 않는 보기 배율':'Preview zoom does not affect PDF files',
   '문서를 복원하는 중…':'Restoring documents…','작업을 복원하는 중…':'Restoring workspace…','파일을 불러오는 중…':'Loading files…','분할 보기를 닫았습니다. 변경 내용은 작업공간에 자동 보관됩니다.':'Split view closed. Changes remain saved in the workspace.','미리보기를 원문에 반영하지 못했습니다. 기존 원문은 보존되었습니다.':'Could not apply Preview changes to the source. The existing source was preserved.',
-  'TTF, OTF, WOFF 또는 WOFF2 폰트 파일을 선택해 주세요.':'Select a TTF, OTF, WOFF, or WOFF2 font file.','사용자 폰트':'User font','저장된 글자색':'Saved text colors','저장된 배경색':'Saved background colors','색상 코드':'Color code','투명도':'Opacity','드래그해서 이미지 크기 조절':'Drag to resize image','이미지 크기 조절':'Resize image',
+  'TTF, OTF, WOFF 또는 WOFF2 폰트 파일을 선택해 주세요.':'Select a TTF, OTF, WOFF, or WOFF2 font file.','사용자 폰트':'User font','저장된 글자색':'Saved text colors','저장된 배경색':'Saved background colors','색상 코드':'Color code','투명도':'Opacity','투명도 퍼센트':'Opacity percent','배경색 투명도 퍼센트':'Background opacity percent','0.8부터 4 사이의 값을 입력하세요.':'Enter a value from 0.8 to 4.','드래그해서 이미지 크기 조절':'Drag to resize image','이미지 크기 조절':'Resize image',
   '모두 선택':'Select all','모두 해제':'Clear all','이미 사용 중':'Already in use','기존 서식이 있습니다':'Formatting already exists','현재 색상과 굵기를 유지할지 선택하세요.':'Choose whether to preserve the current color and bold formatting.','서식 유지하고 변경':'Preserve formatting and convert','목록 서식':'List formatting','인용문 서식':'Quote formatting','선택한 블록을 옮길 위치를 클릭하세요.':'Click where you want to move the selected block.','문서 목차 위치 이동':'Move table of contents','클릭: 이동 · Ctrl+드래그: 목차 순서 변경':'Click to navigate · Ctrl-drag to reorder',
   'Word로 저장':'Save as Word','Word에서 편집 가능한 문서':'Editable Word document','한글로 저장':'Save as Hangul','한컴오피스에서 편집 가능한 문서':'Editable Hancom Office document','DOCX 저장 실패':'DOCX export failed','HWPX 저장 실패':'HWPX export failed','문서를 만드는 중…':'Creating document…',
   '추가':'Add','+ 옵션 추가':'+ Add option','전용 서식 출력은 PDF 저장만 지원합니다. MD 저장에는 문법 원문이 보존됩니다.':'Rich formatting is supported only when saving as PDF. The original syntax is preserved when saving as MD.',
@@ -19431,6 +19597,12 @@ function captureColorTarget(){
   colorTargetSnapshot={cells,range,editorSelection,math,mathIndex,surface:math||cells.length||range?'preview':editorSelection?'editor':state.lastInsertionSurface};
 }
 function colorTargetMath(){
+  const selection=window.getSelection();
+  if(selection?.rangeCount){
+    const range=selection.getRangeAt(0);
+    if(!range.collapsed&&els.preview.contains(range.commonAncestorContainer)&&range.toString().replace(/\s+/g,''))return null;
+  }
+  if(colorTargetSnapshot?.range&&!colorTargetSnapshot.range.collapsed&&colorTargetSnapshot.range.toString().replace(/\s+/g,''))return null;
   const selected=selectedPreviewMath();
   if(selected)return selected;
   if(colorTargetSnapshot?.math?.isConnected&&els.preview.contains(colorTargetSnapshot.math))return colorTargetSnapshot.math;
@@ -19537,6 +19709,23 @@ function applyPickedColor(type,value){
     applyQuoteColorValue(value||'',opacity);
     if(pickedValue)trackColor(type,pickedValue);
     return;
+  }
+  // Reset must act on the selection the user can currently see. Saved table,
+  // equation, or toolbar snapshots may still exist after opening the palette;
+  // letting those run first is what made the first click clear an old target
+  // and the second click finally clear the selected text.
+  const currentSelection=window.getSelection();
+  if(type==='text'&&pickedValue===''&&currentSelection?.rangeCount){
+    const currentRange=currentSelection.getRangeAt(0);
+    if(!currentRange.collapsed&&currentRange.toString()&&els.preview.contains(currentRange.commonAncestorContainer)){
+      state.lastInsertionSurface='preview';
+      state.savedPreviewRange=currentRange.cloneRange();
+      if(clearPreviewInlineStyle(currentRange,'color')){
+        refreshColorTargetSnapshot();
+        revealAppliedColor();
+        return;
+      }
+    }
   }
   // A selected equation is an explicit formatting target. Handle it before
   // stale table/editor selections so the color command cannot be intercepted.
@@ -19835,14 +20024,19 @@ $('fmt-bg').addEventListener('input',e=>{const c=getHexInputValue(e.target);if(c
 $('fmt-bg').addEventListener('change',e=>applyPickedColor('bg',e.target.value));
 const fontBackgroundOpacity=$('fmt-bg-opacity');
 if(fontBackgroundOpacity){
-  const output=fontBackgroundOpacity.nextElementSibling;
-  fontBackgroundOpacity.addEventListener('input',()=>{
-    if(output)output.textContent=`${fontBackgroundOpacity.value}%`;
+  const row=fontBackgroundOpacity.closest('.font-bg-opacity'),number=row?.querySelector('.opacity-number'),output=row?.querySelector('output');
+  const updateBackgroundOpacity=value=>{
+    const next=Math.max(0,Math.min(100,Number(value)||0));
+    fontBackgroundOpacity.value=String(next);if(number)number.value=String(next);
+    if(output)output.textContent=`${next}%`;
     if(!colorDragState)initColorDrag('bg');
     const color=getHexInputValue($('fmt-bg'));
-    if(color)applyColorLive('bg',quoteColorWithOpacity(color,Number(fontBackgroundOpacity.value)));
-  });
+    if(color)applyColorLive('bg',quoteColorWithOpacity(color,next));
+  };
+  fontBackgroundOpacity.addEventListener('input',()=>updateBackgroundOpacity(fontBackgroundOpacity.value));
+  number?.addEventListener('input',()=>updateBackgroundOpacity(number.value));
   fontBackgroundOpacity.addEventListener('change',()=>applyPickedColor('bg',getHexInputValue($('fmt-bg'))));
+  number?.addEventListener('change',()=>applyPickedColor('bg',getHexInputValue($('fmt-bg'))));
 }
 document.querySelectorAll('.cp-picker-main').forEach(picker=>{
   const type=picker.dataset.colorTarget;
@@ -19866,16 +20060,18 @@ document.querySelectorAll('.cp-picker-main').forEach(picker=>{
     setHexInputValue(input,nextColor);
     if(type==='theme')setCustomThemeColor(nextColor,false);
     else{
-      syncColorButtons();
-      if(type==='text'&&quoteColorTarget?.quote?.isConnected&&$('text-color-panel')?.classList.contains('quote-color-mode'))previewQuoteColorValue(nextColor,Number($('text-color-panel').querySelector('[data-quote-opacity]')?.value??100));
-      else applyColorLive(type,nextColor);
+      const quoteEditing=type==='text'&&quoteColorTarget?.quote?.isConnected&&$('text-color-panel')?.classList.contains('quote-color-mode');
+      if(quoteEditing){
+        const chip=$('text-color-chip'),current=$('text-color-current');if(chip)chip.style.background=nextColor;if(current)current.style.background=nextColor;
+        previewQuoteColorValue(nextColor,Number($('text-color-panel').querySelector('[data-quote-opacity]')?.value??100));
+      }else{syncColorButtons();applyColorLive(type,nextColor)}
     }
   };
   picker.querySelectorAll('.cp-sv,.cp-hue').forEach(part=>part.addEventListener('pointerdown',e=>{
     if(e.button!==0)return;
     e.preventDefault();
     const quoteColorDrag=type==='text'&&quoteColorTarget?.quote?.isConnected&&$('text-color-panel')?.classList.contains('quote-color-mode');
-    if(quoteColorDrag){quoteColorInteraction=null;beginQuoteColorInteraction(true)}
+    if(quoteColorDrag)beginQuoteColorInteraction()
     else if(type!=='theme')initColorDrag(type);
     part.setPointerCapture(e.pointerId);
     update(part,e);
@@ -19940,8 +20136,8 @@ $('clear-text-color').onclick=e=>{
 };
 $('clear-bg-color').onclick=e=>{e.preventDefault();e.stopPropagation();applyPickedColor('bg','');closeAllPanels()};
 
-const ZZ_DB_NAME='zz-md-workspace',ZZ_DB_VERSION=1,ZZ_EMERGENCY_WORKSPACE_KEY='zz-md-emergency-workspace-v1';
-let zzDbPromise=null,autosaveTimer=0,autosaveIdle=0,emergencySaveTimer=0,emergencySaveStartedAt=0,lastVersionFileKey='',lastVersionText=null,retainedRecoverySnapshot=null;
+const ZZ_DB_NAME='zz-md-workspace',ZZ_DB_VERSION=2,ZZ_EMERGENCY_WORKSPACE_KEY='zz-md-emergency-workspace-v1';
+let zzDbPromise=null,autosaveTimer=0,autosaveIdle=0,emergencySaveTimer=0,emergencySaveStartedAt=0,lastVersionFileKey='',lastVersionText=null,retainedRecoverySnapshot=null,lastWorkspaceAssetsSignature=null;
 const CUSTOM_FONT_ENABLED_KEY='md-custom-font-enabled',CUSTOM_FONT_ACTIVE_KEY='md-custom-font-active';
 let customFontEnabled=savedOption(CUSTOM_FONT_ENABLED_KEY,false),customFonts=[],customFontsLoaded=false;
 const customFontFaces=new Map();
@@ -19953,7 +20149,7 @@ function zzDb(){
     const request=indexedDB.open(ZZ_DB_NAME,ZZ_DB_VERSION);
     request.onupgradeneeded=()=>{
       const db=request.result;
-      ['session','versions','fonts'].forEach(name=>{if(!db.objectStoreNames.contains(name))db.createObjectStore(name)});
+      ['session','versions','fonts','assets'].forEach(name=>{if(!db.objectStoreNames.contains(name))db.createObjectStore(name)});
     };
     request.onsuccess=()=>resolve(request.result);
     request.onerror=()=>reject(request.error);
@@ -20137,12 +20333,57 @@ function scheduleEmergencyWorkspace(){
 function readEmergencyWorkspace(){
   try{return JSON.parse(localStorage.getItem(ZZ_EMERGENCY_WORKSPACE_KEY)||'null')}catch(_){return null}
 }
+function workspaceAssetsSignature(assets){
+  return assets.map(([path,file])=>`${path}\u0000${file?.name||''}\u0000${file?.size||0}\u0000${file?.lastModified||0}\u0000${file?.type||''}`).join('\u0001');
+}
+async function persistWorkspaceAssets(assets){
+  const signature=workspaceAssetsSignature(assets);
+  if(signature===lastWorkspaceAssetsSignature)return;
+  await zzStorePut('assets','library',assets);
+  lastWorkspaceAssetsSignature=signature;
+}
+async function readDurableWorkspaceSnapshot(){
+  const [snapshot,storedAssets]=await Promise.all([
+    zzStoreGet('session','latest').catch(()=>null),
+    zzStoreGet('assets','library').catch(()=>null)
+  ]);
+  if(!snapshot)return null;
+  if(snapshot.assets?.length)return snapshot; // v1 migration path
+  const assets=Array.isArray(storedAssets)?storedAssets:[];
+  lastWorkspaceAssetsSignature=workspaceAssetsSignature(assets);
+  return{...snapshot,assets};
+}
+function recoveryWorkspaceSnapshot(stored,emergency){
+  if(!stored)return emergency||null;
+  if(!emergency)return stored;
+  if((emergency.savedAt||0)<=(stored.savedAt||0))return stored;
+  // localStorage is the last-resort text journal and intentionally cannot
+  // carry File/Blob image data. It is normally written a few milliseconds
+  // after the complete IndexedDB snapshot, so choosing it solely by savedAt
+  // used to restore the newest text while silently discarding every image.
+  // Keep its newer document state, but graft on the binary asset library from
+  // the latest durable IndexedDB snapshot.
+  return{
+    ...stored,
+    ...emergency,
+    assets:stored.assets?.length?stored.assets:(emergency.assets||[]),
+    assetRoots:{...(stored.assetRoots||{}),...(emergency.assetRoots||{})}
+  };
+}
 async function saveWorkspaceSession(){
   const snapshot=serializableWorkspace();
   if(!snapshot.files.length&&retainedRecoverySnapshot?.files?.length)return;
   if(snapshot.files.length)retainedRecoverySnapshot=null;
   writeEmergencyWorkspace();
-  try{await zzStorePut('session','latest',snapshot)}catch(_){}
+  try{
+    const assets=snapshot.assets;
+    // Image/File blobs are immutable and usually unchanged while typing.
+    // Persist them independently so each 1.6 s text autosave only clones the
+    // lightweight document/session metadata instead of every binary asset.
+    await persistWorkspaceAssets(assets);
+    snapshot.assets=[];
+    await zzStorePut('session','latest',snapshot);
+  }catch(_){}
 }
 function scheduleWorkspaceSave(){
   scheduleEmergencyWorkspace();
@@ -20227,8 +20468,9 @@ function waitForActivePreviewRender(text=els.editor.value,timeout=5000){
 }
 async function showVersionHistory(){
   const file=state.files[state.active];
-  const storedSnapshot=await zzStoreGet('session','latest').catch(()=>null),emergencySnapshot=readEmergencyWorkspace();
-  const snapshot=[storedSnapshot,emergencySnapshot,retainedRecoverySnapshot].filter(item=>item?.files?.length).sort((a,b)=>(b.savedAt||0)-(a.savedAt||0))[0]||null;
+  const storedSnapshot=await readDurableWorkspaceSnapshot(),emergencySnapshot=readEmergencyWorkspace();
+  const durableSnapshot=recoveryWorkspaceSnapshot(storedSnapshot,emergencySnapshot);
+  const snapshot=[durableSnapshot,retainedRecoverySnapshot].filter(item=>item?.files?.length).sort((a,b)=>(b.savedAt||0)-(a.savedAt||0))[0]||null;
   const versions=file?await zzStoreGet('versions',file.path||file.name)||[]:[];
   if(!file&&!snapshot?.files?.length){showInfoNotice('버전 기록','저장된 버전이 없습니다.');return}
   const locale=uiLanguage==='en'?'en-US':'ko-KR';
@@ -20267,8 +20509,8 @@ async function showVersionHistory(){
 }
 async function restoreWorkspaceSession(){
   const finishLookup=beginBusyNotice(uiLanguage==='en'?'Checking recovery data…':'복원 데이터를 확인하는 중…');
-  const stored=await zzStoreGet('session','latest').catch(()=>null).finally(finishLookup),emergency=readEmergencyWorkspace();
-  const snapshot=emergency?.savedAt>(stored?.savedAt||0)?emergency:stored;
+  const stored=await readDurableWorkspaceSnapshot().finally(finishLookup),emergency=readEmergencyWorkspace();
+  const snapshot=recoveryWorkspaceSnapshot(stored,emergency);
   if(!(snapshot?.files?.length||snapshot?.sidebarFolders?.length||snapshot?.assets?.length)||state.files.length)return;
   retainedRecoverySnapshot=snapshot;
   const savedDate=new Date(snapshot.savedAt),locale=uiLanguage==='en'?'en-US':'ko-KR';
@@ -20355,9 +20597,10 @@ async function confirmExportCompatibility(text,target='md'){
 }
 function fileBaseName(name){return String(name||'').replace(/\.[^.]+$/,'')}
 async function insertImageAsset(file){
+  const uploadScrollSnapshot=captureFormatScrollSnapshot();
   const path=storeImageAsset(file);
   replaceSelection(`![${fileBaseName(file.name)}](${encodeURI(path)})`);
-  renderList();scheduleWorkspaceSave();
+  renderList();scheduleWorkspaceSave();scheduleFormatScrollRestore(uploadScrollSnapshot);
 }
 async function insertHtmlAsset(file){
   const html=await readText(file),payload=zzEncodePayload(html);
@@ -20503,6 +20746,13 @@ $('edit-close-doc').onclick=closeDocument;
       if(item==='-'){const hr=document.createElement('hr');m.appendChild(hr);return;}
       const row=document.createElement('div');row.className='tb-menu-row';
       const b=document.createElement('button');b.type='button';b.innerHTML=item.label;
+      if(item.checkbox){
+        b.classList.add('tb-menu-checkbox');
+        const input=document.createElement('input');input.type='checkbox';input.checked=!!item.checked();input.tabIndex=-1;
+        b.prepend(input);
+        b.onclick=event=>{event.stopPropagation();input.checked=!input.checked;item.action(input.checked)};
+        row.appendChild(b);m.appendChild(row);return;
+      }
       if(item.className)b.classList.add(item.className);
       if(item.trailing){const trailing=document.createElement('span');trailing.className='tb-menu-trailing';trailing.innerHTML=item.trailing;b.appendChild(trailing)}
       if(item.children){
@@ -20547,7 +20797,8 @@ $('edit-close-doc').onclick=closeDocument;
     ]},
     '-',
     {label:'<svg width="13" height="13" viewBox="0 0 13 13" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"><path d="M2 3h9v8H2zM3 1h7v2H3z"/><path d="M6.5 3v5M5.5 4h2M5.5 6h2"/></svg> ZIP 저장',children:[
-      {heading:'ZIP에 포함'},
+      {label:'<span>이미지 포함 저장</span>',checkbox:true,checked:()=>zipIncludeImages,action:setZipIncludeImages},
+      '-',
       {label:'<svg viewBox="0 0 18 18" aria-hidden="true"><path d="M4 2.5h7l3 3v10H4zM11 2.5v3h3"/><path d="m6.5 10 1.4 1.4 3.2-3.2"/></svg><span>변경된 문서만</span>',action:saveChangedZip},
       {label:'<svg viewBox="0 0 18 18" aria-hidden="true"><rect x="3" y="3" width="9" height="11" rx="1"/><path d="M6 1.5h8.5v10M5.5 7.5l1.5 1.5 2.5-2.5"/></svg><span>문서 선택…</span>',trailing:'›',action:saveSelectedZip},
       {label:'<svg viewBox="0 0 18 18" aria-hidden="true"><path d="M2.5 5h5l1.5 1.7h6.5v8.8h-13z"/></svg><span>폴더 전체</span>',action:saveAllZip},

@@ -77,8 +77,11 @@ function auditFormattingStability(mainSource,indexSource,styleSource){
   assert(styleSource.includes(':where(.app,.modal-backdrop,.file-context-menu,#tbl-ctx,.cp-panel,.saved-color-window,.saved-custom-format-window,.source-syntax-popover,.find-replace-panel) { font-family:var(--font); }'),'Dynamic application UI can fall back from Pretendard.');
   assert(styleSource.includes("--font:     Pretendard")&&styleSource.includes('button, input, textarea, select { font: inherit;'),'Pretendard is not the global UI font or form controls do not inherit it.');
   assert(indexSource.includes('id="fmt-bg-opacity"'),'Background opacity control is missing.');
+  assert(indexSource.includes('class="opacity-number"')&&mainSource.includes('data-custom-color-opacity-number')&&mainSource.includes('data-quote-opacity-number'),'An opacity-capable palette is missing direct percentage entry.');
+  assert(mainSource.includes('backgroundOpacity')&&mainSource.includes('quoteColorWithOpacity(preset.backgroundColor'),'Custom-format backgrounds do not preserve opacity.');
   assert(styleSource.includes('.font-bg-opacity'),'Background opacity control styles are missing.');
   assert(mainSource.includes('function refreshColorTargetSnapshot()'),'Color target refresh guard is missing.');
+  assert(mainSource.includes("if(!e.target.closest('input'))e.preventDefault()")&&mainSource.includes('Math.round(Math.max(.8,Math.min(4,Number(value)||1.8))*100)/100'),'The custom line-spacing field cannot be focused or still exposes floating-point artifacts.');
   assert(mainSource.includes('function mutateQuoteDesign('),'Quote formatting scroll guard is missing.');
   assert(mainSource.includes("type==='bg'&&pickedValue?quoteColorWithOpacity"),'Background opacity is not applied to picked colors.');
   assert(mainSource.includes("root.addEventListener('contextmenu',event=>"),'Preview background context-menu suppression is missing.');
@@ -90,6 +93,7 @@ function auditFormattingStability(mainSource,indexSource,styleSource){
   assert((indexSource.match(/최근 사용 <small>우클릭으로 저장<\/small>/g)||[]).length===3&&mainSource.includes('최근 사용 <small>우클릭으로 저장</small>'),'A color palette is missing the right-click-to-save hint beside Recent colors.');
   assert(!indexSource.includes('글자색 기본')&&!indexSource.includes('배경색 기본')&&!mainSource.includes("'글자색 기본'")&&!mainSource.includes("'배경색 기본'"),'Color reset controls still use the word 기본.');
   assert(mainSource.includes('function colorTargetMath()'),'Equation color targeting is not preserved while using the palette.');
+  assert(mainSource.includes("clickMoveElement?.matches?.('.zz-math')")&&mainSource.includes("&&(!range||range.collapsed||!selectedText)"),'A stale selected equation can still intercept alignment of a multi-line text selection.');
   assert(mainSource.includes("}else applyPickedColor('text','');"),'Resetting text color must remove the explicit color instead of applying a theme color.');
   assert(mainSource.includes("const groups=[{id:'',name:'',collapsed:customFormatRootCollapsed}"),'The unfiled custom-style label is still visible.');
   assert(mainSource.includes('listItem&&previewRangeSideIsEmpty(listItem,range,true)'),'Enter at the start of a list item does not create a preceding blank item.');
@@ -191,6 +195,8 @@ function auditLifecycleStability(mainSource){
   assert(mainSource.includes('data-settings-search')&&mainSource.includes('const filterSettings=()=>')&&mainSource.includes('data-settings-search-empty')&&styleSource.includes('.app-settings-search:focus-within'),'Settings search is missing or does not restore category filtering.');
   assert(mainSource.includes('class="check-row" title="${htmlEsc(name)}"')&&mainSource.includes('class="zip-file-details"')&&styleSource.includes('.zip-file-list .merge-name')&&styleSource.includes('overflow-x: hidden'),'ZIP document rows do not expose the full file name on hover or can still force horizontal scrolling.');
   assert(styleSource.includes('.zip-select-tools { display: flex; justify-content: flex-end;')&&!mainSource.includes("className:'zip-default',trailing:'✓',action:saveChangedZip"),'ZIP selection tools are not right-aligned or Changed documents only still looks preselected.');
+  assert(!mainSource.includes("{heading:'ZIP에 포함'}")&&mainSource.includes("checkbox:true,checked:()=>zipIncludeImages,action:setZipIncludeImages"),'ZIP menu still has the old heading or lacks the image-inclusion checkbox.');
+  assert(mainSource.includes('function movePreviewCaretAcrossTableCell(')&&mainSource.includes('tableCellEdgeTextNode(target,atEnd)'),'Arrow navigation can still leave the caret on a phantom table-cell boundary.');
   assert(!mainSource.includes('<span class="table-delimiter-title">구분자 · 여러 개 선택 가능</span>'),'The redundant delimiter heading is still visible.');
   assert(mainSource.includes('class="recovery-date"')&&mainSource.includes('class="recovery-time"')&&mainSource.includes('class="recovery-count"'),'Recovery date, time, and document count are not independently emphasized.');
   assert(mainSource.includes("classList.toggle('has-no-document',!primaryFile)")&&mainSource.includes("classList.toggle('has-empty-document',!els.editor.value.trim())")&&styleSource.includes('.document-split:is(.has-no-document,.has-empty-document) .preview-box .preview'),'Empty Preview or Markdown panes still reserve a scrollbar gutter.');
@@ -237,7 +243,10 @@ function auditLifecycleStability(mainSource){
   assert(mainSource.includes('formatScrollRestoreToken')&&mainSource.includes('restoreToken!==formatScrollRestoreToken'),'A delayed formatting restore can overwrite the scroll position of a newly opened list color target.');
   assert(mainSource.includes('quoteColorTarget?.scrollSnapshot')&&mainSource.includes('quoteSnapshot||formatScrollSnapshot'),'List and quote palette events can fall back to a stale generic formatting snapshot.');
   assert(mainSource.includes('function refreshQuoteColorScrollSnapshot(')&&mainSource.includes('snapshot.anchor=null;snapshot.anchorTop=null'),'List color adjustments do not lock the exact live scroll position before each change.');
-  assert(mainSource.includes('function restoreQuoteColorScroll(')&&mainSource.includes('beginQuoteColorInteraction(true)'),'List color drags do not directly lock and restore the live preview scroll position.');
+  assert(mainSource.includes('function restoreQuoteColorScroll(')&&mainSource.includes('if(quoteColorDrag)beginQuoteColorInteraction()'),'List color drags do not directly lock and restore the live preview scroll position.');
+  assert(!mainSource.includes('if(quoteColorDrag){quoteColorInteraction=null;beginQuoteColorInteraction(true)}'),'Hue dragging still discards the active quote color transaction and restores a stale color.');
+  assert(mainSource.includes("const text=host.textContent.replace(/\\b(?:StartFragment|EndFragment)\\b/gi,'')"),'Copying a mixed text/equation selection still drops equation syntax from plain text.');
+  assert(mainSource.includes("block.nextElementSibling?.matches('table')"),'An empty paragraph immediately before a table cannot be removed.');
   assert(mainSource.includes('quoteColorTarget.values?.set')&&mainSource.includes('const saved=quoteColorTarget.values?.get(kind)'),'Quote/list color tabs do not preserve their latest edited values.');
   assert(mainSource.includes('id="option-search"')&&mainSource.includes('data-option-group')&&mainSource.includes('function filterOptions('),'Editor options are missing searchable accordion groups.');
   assert(mainSource.includes('placeholder="기능 찾기"')&&mainSource.includes("'기능 찾기':'Find a feature'"),'Option search wording is still redundant with the panel title.');
@@ -247,7 +256,7 @@ function auditLifecycleStability(mainSource){
   assert(styleSource.includes('.option-example-head { display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:5px;'),'Option preview headings are spaced too far from their descriptions.');
   assert(mainSource.includes('function installMobilePreviewScrollDrag(')&&mainSource.includes("rangeX.addEventListener('input'")&&mainSource.includes("rangeY.addEventListener('input'")&&styleSource.includes('.mobile-preview-vscroll { top:10px'),'Mobile preview scroll controls are not persistently visible or synchronized on both axes.');
   assert(mainSource.includes('ZZ_EMERGENCY_WORKSPACE_KEY')&&mainSource.includes('writeEmergencyWorkspace();')&&mainSource.includes('readEmergencyWorkspace()'),'Rapid reloads can lose the latest workspace before IndexedDB autosave completes.');
-  assert(mainSource.includes('retainedRecoverySnapshot')&&mainSource.includes('[storedSnapshot,emergencySnapshot,retainedRecoverySnapshot]'),'Dismissing startup recovery can still make its snapshot disappear from Version history.');
+  assert(mainSource.includes('retainedRecoverySnapshot')&&mainSource.includes('[durableSnapshot,retainedRecoverySnapshot]'),'Dismissing startup recovery can still make its snapshot disappear from Version history.');
   assert(mainSource.includes('function scheduleEmergencyWorkspace(')&&mainSource.includes('now-emergencySaveStartedAt>=1000?0:180')&&mainSource.includes('scheduleEmergencyWorkspace();'),'Emergency recovery still serializes every open document on each keystroke.');
   assert(mainSource.includes('class="ac-dependent-options"')&&styleSource.includes('.ac-dependent-options'),'Document split dependencies are not visually grouped beneath their parent option.');
   assert(styleSource.includes('.ac-panel label:hover .ac-desc'),'Option descriptions are still permanently visible instead of appearing on demand.');
@@ -304,6 +313,20 @@ function auditResourceIntegrity(mainSource,indexSource,lockSource){
   assert(mainSource.includes("import './vendor-runtime.js'"),'The verified local vendor runtime is not loaded.');
 }
 
+function auditContentSecurity(mainSource,indexSource){
+  const csp=indexSource.match(/<meta http-equiv="Content-Security-Policy" content="([^"]+)"/i)?.[1]||'';
+  assert(csp&&!/unsafe-eval/i.test(csp),'The Content Security Policy is missing or permits unsafe-eval.');
+  assert(csp.includes("object-src 'none'")&&csp.includes("base-uri 'none'")&&csp.includes("form-action 'self'"),'The Content Security Policy is missing object, base, or form restrictions.');
+  assert(mainSource.includes('function sanitizeDocumentHtml(value)')&&mainSource.includes('return sanitizeDocumentHtml(html);'),'Rendered Markdown does not pass through the shared HTML sanitizer.');
+  assert(mainSource.includes("const UNSAFE_HTML_ELEMENTS='script,style,object,embed,base,meta,link,form'"),'Active raw-HTML elements are not centrally blocked.');
+  assert(mainSource.includes("compact.startsWith('javascript:')")&&mainSource.includes("compact.startsWith('vbscript:')")&&mainSource.includes("compact.startsWith('file:')"),'Dangerous URL schemes are not rejected after control-character normalization.');
+  assert(mainSource.includes("rel.add('noopener');rel.add('noreferrer')"),'New-window document links are missing opener isolation.');
+  assert(mainSource.includes("frame.classList.contains('zz-html-frame')")&&mainSource.includes("frame.getAttribute('sandbox')==='allow-forms allow-scripts'"),'Untrusted frames are not removed or embedded HTML is not sandboxed.');
+  assert((mainSource.match(/return sanitizeDocumentHtml\((?:payload\.innerHTML|table\.outerHTML)\)/g)||[]).length===2,'Trusted-looking clipboard fragments can bypass the shared HTML sanitizer.');
+  assert(mainSource.includes("holder.innerHTML=sanitizeDocumentHtml(String(html||''))"),'Pasted table HTML does not pass through the shared sanitizer.');
+  assert(mainSource.includes("return /^(https?:|mailto:|tel:)$/.test(resolved.protocol)")&&!mainSource.includes("mailto:|tel:|file:"),'Preview navigation still permits local file URLs.');
+}
+
 function auditPreviewLocalization(mainSource){
   assert(mainSource.includes('function previewUiText(korean,english)'),'Generated Preview UI has no localization helper.');
   assert(mainSource.includes("previewUiText('문서를 찾을 수 없음','Document not found')"),'Missing embedded documents are not localized.');
@@ -331,6 +354,31 @@ function auditDocumentContinuity(mainSource,styleSource){
   assert(mainSource.includes('requestAnimationFrame(()=>{restore();requestAnimationFrame(restore)})'),'Per-document scroll state is not restored after layout settles.');
   assert(mainSource.includes('function pasteWholeTableAtPreview')&&mainSource.includes("const targetPreview=e.target.closest?.('#preview')"),'A copied table cannot be pasted into a different document Preview.');
   assert(styleSource.includes('#tbl-ctx .tbl-ctx-submenu button { min-height:28px;color:var(--t1)')&&!styleSource.includes('#tbl-ctx .tbl-ctx-submenu button { min-height:28px;color:#f5f5f5'),'Table menus still bypass the user-selected theme text color.');
+}
+
+function auditSingleClickColorReset(mainSource){
+  assert(mainSource.includes("if(styleName==='color')removeNestedInlineStyle(outer,'color')"),'Font-color reset can still expose a nested color layer and require a second click.');
+  assert(mainSource.includes("if(type==='text'&&pickedValue===''&&currentSelection?.rangeCount)")&&mainSource.includes("if(clearPreviewInlineStyle(currentRange,'color'))"),'Font-color reset does not prioritize the live Preview selection over stale formatting targets.');
+}
+
+function auditRecoveryAssets(mainSource){
+  assert(mainSource.includes('function recoveryWorkspaceSnapshot(stored,emergency)'),'Recovery does not reconcile the emergency text journal with the durable workspace snapshot.');
+  assert(mainSource.includes("assets:stored.assets?.length?stored.assets:(emergency.assets||[])")&&mainSource.includes('const snapshot=recoveryWorkspaceSnapshot(stored,emergency);'),'A newer emergency journal can still discard images saved in IndexedDB during workspace recovery.');
+  assert(mainSource.includes("['session','versions','fonts','assets']")&&mainSource.includes("zzStorePut('assets','library',assets)")&&mainSource.includes('if(signature===lastWorkspaceAssetsSignature)return;'),'Unchanged image blobs are still cloned into IndexedDB on every text autosave.');
+  assert(mainSource.includes('async function readDurableWorkspaceSnapshot()')&&mainSource.includes("if(snapshot.assets?.length)return snapshot; // v1 migration path"),'Separated recovery assets are not rehydrated or older embedded snapshots cannot migrate.');
+}
+
+function auditImageUploadScroll(mainSource){
+  assert(mainSource.includes('const uploadScrollSnapshot=uploadingImages?captureFormatScrollSnapshot():null')&&mainSource.includes('deferPreview:state.mode===\'edit\'&&!activePreviewNeedsAssetRefresh'),'Image-only uploads can still skip their Preview refresh or rebuild it without preserving scroll.');
+  assert((mainSource.match(/scheduleFormatScrollRestore\(uploadScrollSnapshot\)/g)||[]).length>=3,'An image insertion path can still jump the document to the top.');
+}
+
+function auditSaveMenuIcons(styleSource){
+  assert(styleSource.includes('.tb-menu-row > button > svg { width:17px;height:17px;flex:0 0 17px;'),'ZIP save menu icons can render at their intrinsic oversized SVG dimensions.');
+}
+
+function auditColorPickerSelectionMemory(mainSource){
+  assert(mainSource.includes('function explicitPreviewColor(element)')&&mainSource.includes('details.options.explicitColor.available'),'Selecting ordinary text can still replace the last-used text picker color with the inherited theme color.');
 }
 
 async function packageText(zip,pattern){
@@ -382,8 +430,14 @@ auditPerformanceGuards(mainSource);
 auditLifecycleStability(mainSource);
 auditEmbeddedObjectEditing(mainSource,styleSource);
 auditResourceIntegrity(mainSource,indexSource,lockSource);
+auditContentSecurity(mainSource,indexSource);
 auditPreviewLocalization(mainSource);
 auditThemePaletteAndTableMenu(mainSource,indexSource,styleSource);
 auditDocumentContinuity(mainSource,styleSource);
+auditSingleClickColorReset(mainSource);
+auditRecoveryAssets(mainSource);
+auditImageUploadScroll(mainSource);
+auditSaveMenuIcons(styleSource);
+auditColorPickerSelectionMemory(mainSource);
 const sizes=await auditOfficeExports();
 console.log(`QA passed · translations/menu/DOM/formatting/performance/lifecycle · DOCX ${sizes.docxBytes.toLocaleString()} bytes · HWPX ${sizes.hwpxBytes.toLocaleString()} bytes`);
