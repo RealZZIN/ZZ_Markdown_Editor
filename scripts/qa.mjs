@@ -99,6 +99,15 @@ function auditFormattingStability(mainSource,indexSource,styleSource){
   assert(mainSource.includes('listItem&&previewRangeSideIsEmpty(listItem,range,true)'),'Enter at the start of a list item does not create a preceding blank item.');
   assert(mainSource.includes('listItem.before(blankItem)'),'A leading list split does not preserve list numbering.');
   assert(styleSource.includes('.font-bg-opacity input { width:100%;margin:0;accent-color:var(--t1); }'),'Background opacity does not follow the active theme text color.');
+  assert(styleSource.includes('mask:url("data:image/svg+xml')&&styleSource.includes('input[type="search"]::-webkit-search-cancel-button'),'Search clear buttons are not rendered as a solid monochrome icon.');
+  assert(indexSource.includes('data-opacity-step="1"')&&mainSource.includes("event.target.closest('[data-opacity-step]')"),'Opacity inputs do not use the shared custom stepper.');
+  assert(mainSource.includes('function refreshSidebarImagesOnly()')&&mainSource.includes('refreshSidebarImagesOnly()'),'Image filter changes still rebuild the entire sidebar.');
+  assert(mainSource.includes('const selectedCustomFormatIds=new Set()')&&mainSource.includes("action==='duplicate'")&&mainSource.includes("text/x-zz-custom-formats")&&mainSource.includes('customFormatSavedWindow?.isConnected'),'Custom-style multi-selection, duplication, folder movement, or fixed-window protection regressed.');
+  assert(mainSource.includes("const groups=[...store.folders,{id:'',name:''")&&mainSource.includes('custom-format-folder-count'),'Custom-style folders are not kept above standalone styles with inline counts.');
+  assert(mainSource.includes("['fraction','분수']")&&mainSource.includes("['arrow','화살표']")&&mainSource.includes('math-template-browser'),'The beginner equation browser is missing its structure-based categories.');
+  assert(mainSource.includes('MATH_CATEGORY_GROUPS')&&mainSource.includes('math-template-groups')&&mainSource.includes("id:`greek-lower-${id}`")&&mainSource.includes("['omega','오메가'"),'The equation browser is missing hierarchical groups or individual Greek symbols.');
+  assert(mainSource.includes('math-template-search-wrap')&&styleSource.includes('.math-template-search-wrap svg'),'The equation search field is missing its search icon.');
+  assert(mainSource.includes("latex.replace(/\\\\placeholder\\{\\}/g,'\\\\square')"),'Equation template placeholders can still be reported as syntax errors.');
   assert(styleSource.includes('.save-format-extension { align-self:stretch;display:grid;place-items:center;'),'Save-format extension labels are not centered within their column.');
   assert(styleSource.includes('.save-format-choice-copy b { font-size:15.5px;'),'Save-format title labels are too small.');
   assert(mainSource.includes('DOCUMENT_DEFAULT_FONT_SIZE_KEY')&&mainSource.includes('data-document-default-preview')&&mainSource.includes('data-document-default-reset'),'Document default formatting settings are incomplete.');

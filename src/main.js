@@ -5666,6 +5666,17 @@ function renderSidebarContents(parent,node,pathKey,depth=0){
 }
 function renderList(){
   if(documentSplitState.secondaryFile&&!state.files.includes(documentSplitState.secondaryFile))closeSecondaryDocument();
+  if(!state.files.length){
+    let changed=false;
+    if(localExtensionFilters.size){localExtensionFilters.clear();localStorage.removeItem('md-local-extension-filters');changed=true}
+    if(uploadedExtensionFilters.size){uploadedExtensionFilters.clear();localStorage.removeItem('md-uploaded-extension-filters');changed=true}
+    if(sidebarBookmarksOnly){sidebarBookmarksOnly=false;localStorage.removeItem('md-sidebar-bookmarks-only');changed=true}
+    if(changed)document.querySelectorAll('.sidebar-extension-filter-popup').forEach(menu=>menu.remove());
+  }
+  if(![...state.assets.keys()].some(path=>imageExt.test(path))&&(!imageUsageFilters.has('all')||imageExtensionFilters.size)){
+    imageUsageFilters=new Set(['all']);imageExtensionFilters.clear();
+    localStorage.removeItem('md-image-usage-filter');localStorage.removeItem('md-image-extension-filters');
+  }
   const n=state.files.length;$('sidebar-files-tab').textContent=`파일 [${n}]`;els.count.textContent='';els.count.style.display='none';els.list.classList.toggle('sticky-subfolders-enabled',stickySubfolderEnabled);els.list.innerHTML='';
   const query=sidebarFileSearchQuery.trim().toLocaleLowerCase();
   buildSidebarTrees().forEach(node=>{
@@ -5797,9 +5808,14 @@ function deleteUnusedSidebarImages(assets){
   showInfoNotice('미사용 이미지 삭제',`이미지 ${unused.length}개를 삭제했습니다.`);
 }
 let sidebarFilterRenderFrame=0;
+function refreshSidebarImagesOnly(){
+  const current=els.list.querySelector('.sidebar-image-library');
+  if(current)current.remove();
+  renderSidebarImages();
+}
 function scheduleSidebarFilterRender(){
   cancelAnimationFrame(sidebarFilterRenderFrame);
-  sidebarFilterRenderFrame=requestAnimationFrame(()=>{sidebarFilterRenderFrame=0;renderList()});
+  sidebarFilterRenderFrame=requestAnimationFrame(()=>{sidebarFilterRenderFrame=0;refreshSidebarImagesOnly()});
 }
 function showSidebarImageFilter(event,assets){
   event.preventDefault();event.stopPropagation();
@@ -5838,7 +5854,7 @@ function showSidebarImageFilter(event,assets){
     else{imageUsageFilters=new Set(['all']);imageExtensionFilters=new Set(extensions.map(([extension])=>extension))}
     localStorage.setItem('md-image-usage-filter',JSON.stringify([...imageUsageFilters]));
     localStorage.setItem('md-image-extension-filters',JSON.stringify([...imageExtensionFilters]));
-    renderList();menu.remove();
+    scheduleSidebarFilterRender();menu.remove();
   };
   document.body.appendChild(menu);positionContextMenu(menu,event.clientX,event.clientY);
   const close=closeEvent=>{if(menu.contains(closeEvent.target))return;menu.remove();document.removeEventListener('pointerdown',close,true)};setTimeout(()=>document.addEventListener('pointerdown',close,true),0);
@@ -14090,7 +14106,7 @@ function customFormatEditor(preset=null,source=null){
           <div class="cp-panel custom-format-color-panel hidden" data-custom-color-panel>
               <div class="cp-picker-row">
               <div class="cp-picker-top"><span>색 조절</span><span class="cp-current" data-custom-color-current></span></div>
-              <label class="custom-format-opacity" data-custom-color-opacity-row><span>투명도</span><input type="range" min="0" max="100" step="1" data-custom-color-opacity><span class="opacity-value"><input class="opacity-number" type="number" min="0" max="100" step="1" data-custom-color-opacity-number aria-label="배경색 투명도 퍼센트"><i>%</i></span></label>
+              <label class="custom-format-opacity" data-custom-color-opacity-row><span>투명도</span><input type="range" min="0" max="100" step="1" data-custom-color-opacity><span class="opacity-value"><input class="opacity-number" type="number" min="0" max="100" step="1" data-custom-color-opacity-number aria-label="배경색 투명도 퍼센트"><i>%</i><span class="size-stepper opacity-stepper" aria-label="투명도 조절"><button class="size-up" type="button" data-opacity-step="1" aria-label="투명도 높이기"></button><button class="size-down" type="button" data-opacity-step="-1" aria-label="투명도 낮추기"></button></span></span></label>
               <div class="cp-picker-main" data-custom-color-picker><div class="cp-sv"><span class="cp-sv-handle"></span></div><div class="cp-hue"><span class="cp-hue-handle"></span></div></div>
               <label class="cp-hex-field"><span class="cp-hex-prefix">#</span><input class="cp-hex" data-custom-color-hex maxlength="6" spellcheck="false" aria-label="색상 코드"></label>
               <div class="cp-quick" data-custom-color-quick></div>
@@ -16376,19 +16392,84 @@ function showLinkDialog(initialText='',initialUrl='https://',editing=false,initi
 let mathLiveRuntimePromise=null;
 const MATH_TEMPLATE_FAVORITES_KEY='md-math-template-favorites';
 const MATH_TEMPLATE_RECENT_KEY='md-math-template-recent';
+const MATH_CATEGORY_GROUPS=[
+  {id:'structure',label:'수식 구조',categories:[['fraction','분수'],['root','근호'],['script','첨자·꾸미기'],['bracket','괄호'],['matrix','행렬·조건식']]},
+  {id:'calculus',label:'큰 연산',categories:[['sum','합·곱'],['integral','적분'],['limit','극한·미분']]},
+  {id:'symbol',label:'수학 기호',categories:[['relation','관계'],['operator','연산자'],['arrow','화살표'],['set','집합'],['logic','논리']]},
+  {id:'letter',label:'문자',categories:[['greek-lower','그리스 소문자'],['greek-upper','그리스 대문자'],['accent','문자 꾸미기']]}
+];
 const MATH_TEMPLATES=[
-  {id:'fraction',category:'basic',label:'분수',latex:'\\frac{\\placeholder{}}{\\placeholder{}}',search:'분수 fraction'},
-  {id:'sqrt',category:'basic',label:'제곱근',latex:'\\sqrt{\\placeholder{}}',search:'루트 제곱근 root square'},
+  {id:'fraction',category:'fraction',label:'일반 분수',latex:'\\frac{\\placeholder{}}{\\placeholder{}}',search:'분수 fraction'},
+  {id:'small-fraction',category:'fraction',label:'작은 분수',latex:'{}^{\\placeholder{}}\\!\\big/{}_{\\!\\placeholder{}}',search:'작은 분수 slash'},
+  {id:'mixed-fraction',category:'fraction',label:'대분수',latex:'\\placeholder{}\\frac{\\placeholder{}}{\\placeholder{}}',search:'대분수 mixed fraction'},
+  {id:'sqrt',category:'root',label:'제곱근',latex:'\\sqrt{\\placeholder{}}',search:'루트 제곱근 root square'},
+  {id:'nth-root',category:'root',label:'n제곱근',latex:'\\sqrt[\\placeholder{}]{\\placeholder{}}',search:'n제곱근 nth root'},
   {id:'power',category:'script',label:'거듭제곱',latex:'\\placeholder{}^{\\placeholder{}}',search:'제곱 지수 power'},
   {id:'subscript',category:'script',label:'아래 첨자',latex:'\\placeholder{}_{\\placeholder{}}',search:'아래 첨자 subscript'},
-  {id:'sum',category:'calculus',label:'시그마',latex:'\\sum_{i=1}^{n} \\placeholder{}',search:'합 시그마 sum sigma'},
-  {id:'integral',category:'calculus',label:'정적분',latex:'\\int_{a}^{b} \\placeholder{} \\, dx',search:'적분 integral'},
-  {id:'limit',category:'calculus',label:'극한',latex:'\\lim_{x \\to \\placeholder{}} \\placeholder{}',search:'극한 limit'},
-  {id:'derivative',category:'calculus',label:'미분',latex:'\\frac{d}{dx}\\placeholder{}',search:'미분 derivative'},
+  {id:'both-script',category:'script',label:'위·아래 첨자',latex:'\\placeholder{}_{\\placeholder{}}^{\\placeholder{}}',search:'위 아래 첨자 script'},
+  {id:'overline',category:'script',label:'윗줄',latex:'\\overline{\\placeholder{}}',search:'윗줄 overline'},
+  {id:'hat',category:'script',label:'모자',latex:'\\hat{\\placeholder{}}',search:'모자 hat'},
+  {id:'sum',category:'sum',label:'합',latex:'\\sum_{i=1}^{n} \\placeholder{}',search:'합 시그마 sum sigma'},
+  {id:'product',category:'sum',label:'곱',latex:'\\prod_{i=1}^{n} \\placeholder{}',search:'곱 product pi'},
+  {id:'coproduct',category:'sum',label:'쌍대곱',latex:'\\coprod_{i=1}^{n} \\placeholder{}',search:'쌍대곱 coproduct'},
+  {id:'integral',category:'integral',label:'정적분',latex:'\\int_{a}^{b} \\placeholder{} \\, dx',search:'적분 integral'},
+  {id:'indefinite-integral',category:'integral',label:'부정적분',latex:'\\int \\placeholder{} \\, dx',search:'부정적분 integral'},
+  {id:'double-integral',category:'integral',label:'이중적분',latex:'\\iint_{\\placeholder{}} \\placeholder{} \\, dA',search:'이중적분 double integral'},
+  {id:'contour-integral',category:'integral',label:'선적분',latex:'\\oint_{\\placeholder{}} \\placeholder{} \\, ds',search:'선적분 contour integral'},
+  {id:'limit',category:'limit',label:'극한',latex:'\\lim_{x \\to \\placeholder{}} \\placeholder{}',search:'극한 limit'},
+  {id:'limit-infinity',category:'limit',label:'무한대 극한',latex:'\\lim_{x \\to \\infty} \\placeholder{}',search:'무한대 극한 infinity limit'},
+  {id:'derivative',category:'limit',label:'미분',latex:'\\frac{d}{dx}\\placeholder{}',search:'미분 derivative'},
+  {id:'partial-derivative',category:'limit',label:'편미분',latex:'\\frac{\\partial}{\\partial \\placeholder{}}\\placeholder{}',search:'편미분 partial derivative'},
   {id:'matrix2',category:'matrix',label:'2×2 행렬',latex:'\\begin{bmatrix}\\placeholder{}&\\placeholder{}\\\\\\placeholder{}&\\placeholder{}\\end{bmatrix}',search:'행렬 matrix'},
+  {id:'matrix3',category:'matrix',label:'3×3 행렬',latex:'\\begin{bmatrix}\\placeholder{}&\\placeholder{}&\\placeholder{}\\\\\\placeholder{}&\\placeholder{}&\\placeholder{}\\\\\\placeholder{}&\\placeholder{}&\\placeholder{}\\end{bmatrix}',search:'3 행렬 matrix'},
+  {id:'determinant',category:'matrix',label:'행렬식',latex:'\\begin{vmatrix}\\placeholder{}&\\placeholder{}\\\\\\placeholder{}&\\placeholder{}\\end{vmatrix}',search:'행렬식 determinant'},
   {id:'cases',category:'matrix',label:'조건식',latex:'\\begin{cases}\\placeholder{}&\\placeholder{}\\\\\\placeholder{}&\\placeholder{}\\end{cases}',search:'조건식 cases'},
-  {id:'parentheses',category:'basic',label:'큰 괄호',latex:'\\left(\\placeholder{}\\right)',search:'괄호 parentheses'},
-  {id:'vector',category:'script',label:'벡터',latex:'\\vec{\\placeholder{}}',search:'벡터 vector'}
+  {id:'parentheses',category:'bracket',label:'소괄호',latex:'\\left(\\placeholder{}\\right)',search:'소괄호 parentheses'},
+  {id:'square-brackets',category:'bracket',label:'대괄호',latex:'\\left[\\placeholder{}\\right]',search:'대괄호 square brackets'},
+  {id:'braces',category:'bracket',label:'중괄호',latex:'\\left\\{\\placeholder{}\\right\\}',search:'중괄호 braces'},
+  {id:'absolute',category:'bracket',label:'절댓값',latex:'\\left|\\placeholder{}\\right|',search:'절댓값 absolute'},
+  {id:'norm',category:'bracket',label:'노름',latex:'\\left\\|\\placeholder{}\\right\\|',search:'노름 norm'},
+  {id:'equal',category:'relation',label:'같음',latex:'\\placeholder{}=\\placeholder{}',search:'같음 equal'},
+  {id:'not-equal',category:'relation',label:'같지 않음',latex:'\\placeholder{}\\ne\\placeholder{}',search:'같지 않음 not equal'},
+  {id:'less-equal',category:'relation',label:'작거나 같음',latex:'\\placeholder{}\\leq\\placeholder{}',search:'작거나 같음 less equal'},
+  {id:'greater-equal',category:'relation',label:'크거나 같음',latex:'\\placeholder{}\\geq\\placeholder{}',search:'크거나 같음 greater equal'},
+  {id:'approx',category:'relation',label:'근사',latex:'\\placeholder{}\\approx\\placeholder{}',search:'근사 approx'},
+  {id:'plus-minus',category:'operator',label:'플러스마이너스',latex:'\\placeholder{}\\pm\\placeholder{}',search:'플러스 마이너스 plus minus'},
+  {id:'times',category:'operator',label:'곱하기',latex:'\\placeholder{}\\times\\placeholder{}',search:'곱하기 times'},
+  {id:'dot',category:'operator',label:'점 곱',latex:'\\placeholder{}\\cdot\\placeholder{}',search:'점 곱 dot'},
+  {id:'infinity',category:'operator',label:'무한대',latex:'\\infty',search:'무한대 infinity'},
+  {id:'vector',category:'arrow',label:'벡터',latex:'\\vec{\\placeholder{}}',search:'벡터 vector'},
+  {id:'right-arrow',category:'arrow',label:'오른쪽 화살표',latex:'\\placeholder{}\\to\\placeholder{}',search:'오른쪽 화살표 right arrow'},
+  {id:'left-arrow',category:'arrow',label:'왼쪽 화살표',latex:'\\placeholder{}\\leftarrow\\placeholder{}',search:'왼쪽 화살표 left arrow'},
+  {id:'double-arrow',category:'arrow',label:'양방향 화살표',latex:'\\placeholder{}\\leftrightarrow\\placeholder{}',search:'양방향 화살표 double arrow'},
+  {id:'implies',category:'arrow',label:'따라서',latex:'\\placeholder{}\\Rightarrow\\placeholder{}',search:'따라서 implies arrow'},
+  {id:'mapsto',category:'arrow',label:'대응',latex:'\\placeholder{}\\mapsto\\placeholder{}',search:'대응 mapsto arrow'},
+  {id:'in-set',category:'set',label:'원소',latex:'\\placeholder{}\\in\\placeholder{}',search:'원소 집합 in set'},
+  {id:'not-in-set',category:'set',label:'원소 아님',latex:'\\placeholder{}\\notin\\placeholder{}',search:'원소 아님 not in set'},
+  {id:'subset',category:'set',label:'부분집합',latex:'\\placeholder{}\\subset\\placeholder{}',search:'부분집합 subset'},
+  {id:'subset-equal',category:'set',label:'부분집합 또는 같음',latex:'\\placeholder{}\\subseteq\\placeholder{}',search:'부분집합 같음 subset equal'},
+  {id:'union',category:'set',label:'합집합',latex:'\\placeholder{}\\cup\\placeholder{}',search:'합집합 union'},
+  {id:'intersection',category:'set',label:'교집합',latex:'\\placeholder{}\\cap\\placeholder{}',search:'교집합 intersection'},
+  {id:'empty-set',category:'set',label:'공집합',latex:'\\varnothing',search:'공집합 empty set'},
+  {id:'forall',category:'logic',label:'모든',latex:'\\forall \\placeholder{}',search:'모든 forall logic'},
+  {id:'exists',category:'logic',label:'존재',latex:'\\exists \\placeholder{}',search:'존재 exists logic'},
+  {id:'not',category:'logic',label:'부정',latex:'\\neg \\placeholder{}',search:'부정 not logic'},
+  {id:'and',category:'logic',label:'그리고',latex:'\\placeholder{}\\land\\placeholder{}',search:'그리고 and logic'},
+  {id:'or',category:'logic',label:'또는',latex:'\\placeholder{}\\lor\\placeholder{}',search:'또는 or logic'},
+  {id:'therefore',category:'logic',label:'그러므로',latex:'\\therefore',search:'그러므로 therefore'},
+  {id:'because',category:'logic',label:'왜냐하면',latex:'\\because',search:'왜냐하면 because'},
+  ...[
+    ['alpha','알파','\\alpha'],['beta','베타','\\beta'],['gamma','감마','\\gamma'],['delta','델타','\\delta'],['epsilon','엡실론','\\epsilon'],['zeta','제타','\\zeta'],['eta','에타','\\eta'],['theta','세타','\\theta'],['iota','이오타','\\iota'],['kappa','카파','\\kappa'],['lambda','람다','\\lambda'],['mu','뮤','\\mu'],['nu','뉴','\\nu'],['xi','크시','\\xi'],['omicron','오미크론','o'],['pi','파이','\\pi'],['rho','로','\\rho'],['sigma','시그마','\\sigma'],['tau','타우','\\tau'],['upsilon','입실론','\\upsilon'],['phi','파이(φ)','\\phi'],['chi','카이','\\chi'],['psi','프사이','\\psi'],['omega','오메가','\\omega']
+  ].map(([id,label,latex])=>({id:`greek-lower-${id}`,category:'greek-lower',label,latex,search:`그리스 소문자 ${id} ${label}`})),
+  ...[
+    ['Gamma','감마','\\Gamma'],['Delta','델타','\\Delta'],['Theta','세타','\\Theta'],['Lambda','람다','\\Lambda'],['Xi','크시','\\Xi'],['Pi','파이','\\Pi'],['Sigma','시그마','\\Sigma'],['Upsilon','입실론','\\Upsilon'],['Phi','파이(Φ)','\\Phi'],['Psi','프사이','\\Psi'],['Omega','오메가','\\Omega']
+  ].map(([id,label,latex])=>({id:`greek-upper-${id}`,category:'greek-upper',label,latex,search:`그리스 대문자 ${id} ${label}`})),
+  {id:'accent-vector',category:'accent',label:'벡터 화살표',latex:'\\vec{\\placeholder{}}',search:'문자 벡터 화살표'},
+  {id:'accent-hat',category:'accent',label:'모자',latex:'\\hat{\\placeholder{}}',search:'문자 모자 hat'},
+  {id:'accent-bar',category:'accent',label:'윗줄',latex:'\\bar{\\placeholder{}}',search:'문자 윗줄 bar'},
+  {id:'accent-dot',category:'accent',label:'윗점',latex:'\\dot{\\placeholder{}}',search:'문자 윗점 dot'},
+  {id:'accent-ddot',category:'accent',label:'윗점 두 개',latex:'\\ddot{\\placeholder{}}',search:'문자 윗점 두개 ddot'},
+  {id:'accent-tilde',category:'accent',label:'물결',latex:'\\tilde{\\placeholder{}}',search:'문자 물결 tilde'}
 ];
 function mathStoredIds(key){try{const value=JSON.parse(localStorage.getItem(key)||'[]');return Array.isArray(value)?value:[]}catch{return[]}}
 function loadMathLiveRuntime(){
@@ -16411,13 +16492,12 @@ async function showMathDialog(initialLatex='',initialDisplay='inline'){
       <p>수식은 표준 Markdown의 $...$ 또는 $$...$$ 형태로 저장됩니다.</p>
       <div class="math-dialog-tools"><button class="tool ${initialDisplay==='inline'?'active':''}" type="button" data-math-mode="inline">인라인</button><button class="tool ${initialDisplay==='block'?'active':''}" type="button" data-math-mode="block">블록</button></div>
       <div class="math-field-wrap" data-math-field-wrap></div>
-      <div class="math-template-quick" data-math-template-quick><span>빠른 입력</span><button type="button" data-math-template-id="fraction">분수</button><button type="button" data-math-template-id="sqrt">제곱근</button><button type="button" data-math-template-id="power">거듭제곱</button><button type="button" data-math-template-id="subscript">아래 첨자</button></div>
-      <button class="math-template-disclosure-toggle" type="button" data-math-template-toggle aria-expanded="false">템플릿 더 보기 <span>⌄</span></button>
-      <section class="math-template-disclosure" data-math-template-disclosure hidden>
-        <div class="math-template-controls"><input class="math-template-search" type="search" placeholder="수식 찾기" aria-label="수식 템플릿 검색"><button class="tool" type="button" data-math-category="favorite">★ 즐겨찾기</button></div>
-        <div class="math-template-categories"><button type="button" class="active" data-math-category="all">전체</button><button type="button" data-math-category="recent">최근 사용</button><button type="button" data-math-category="basic">기본</button><button type="button" data-math-category="script">첨자</button><button type="button" data-math-category="calculus">미적분</button><button type="button" data-math-category="matrix">행렬</button></div>
+      <section class="math-template-browser">
+        <div class="math-template-controls"><label class="math-template-search-wrap"><input class="math-template-search" type="search" placeholder="이름·기호로 찾기" aria-label="수식 템플릿 검색"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.25"></circle><path d="m12.5 12.5 4 4"></path></svg></label><button class="tool" type="button" data-math-category="recent">최근</button><button class="tool" type="button" data-math-category="favorite">★ 즐겨찾기</button></div>
+        <div class="math-template-groups" aria-label="수식 대분류"></div>
+        <div class="math-template-categories" aria-label="수식 종류"></div>
         <div class="math-template-grid" data-math-template-grid></div>
-        <small class="math-template-hint">템플릿의 빈칸은 Tab으로 이동합니다.</small>
+        <small class="math-template-hint">원하는 모양을 누른 뒤 파란 빈칸에 값을 입력하세요. Tab을 누르면 다음 빈칸으로 이동합니다.</small>
       </section>
       <div class="math-live-preview" data-math-preview></div>
       <div class="file-dialog-error" aria-live="polite"></div>
@@ -16434,15 +16514,16 @@ async function showMathDialog(initialLatex='',initialDisplay='inline'){
     host.appendChild(field);
     const preview=wrap.querySelector('[data-math-preview]');
     const error=wrap.querySelector('.file-dialog-error');
-    const templateGrid=wrap.querySelector('[data-math-template-grid]'),templateSearch=wrap.querySelector('.math-template-search');
-    let templateCategory='all',favoriteIds=new Set(mathStoredIds(MATH_TEMPLATE_FAVORITES_KEY)),recentIds=mathStoredIds(MATH_TEMPLATE_RECENT_KEY);
+    const templateGrid=wrap.querySelector('[data-math-template-grid]'),templateSearch=wrap.querySelector('.math-template-search'),templateGroups=wrap.querySelector('.math-template-groups'),templateCategories=wrap.querySelector('.math-template-categories');
+    let templateGroup='structure',templateCategory='fraction',favoriteIds=new Set(mathStoredIds(MATH_TEMPLATE_FAVORITES_KEY)),recentIds=mathStoredIds(MATH_TEMPLATE_RECENT_KEY);
     const value=()=>String(field.value||'').trim();
     const render=()=>{
       const latex=value();
       error.textContent='';
       if(!latex){preview.innerHTML='<span class="muted">수식을 입력해 주세요.</span>';return}
       try{
-        preview.innerHTML=window.katex?katex.renderToString(latex,{displayMode:mode==='block',throwOnError:true,trust:false,strict:'warn'}):htmlEsc(latex);
+        const previewLatex=latex.replace(/\\placeholder\{\}/g,'\\square');
+        preview.innerHTML=window.katex?katex.renderToString(previewLatex,{displayMode:mode==='block',throwOnError:true,trust:false,strict:'warn'}):htmlEsc(previewLatex);
       }catch(err){
         preview.textContent=latex;
         error.textContent='수식 문법을 확인해 주세요.';
@@ -16457,10 +16538,15 @@ async function showMathDialog(initialLatex='',initialDisplay='inline'){
     const renderTemplates=()=>{
       const query=templateSearch.value.trim().toLocaleLowerCase();
       let templates=MATH_TEMPLATES.filter(template=>!query||`${template.label} ${template.search}`.toLocaleLowerCase().includes(query));
-      if(templateCategory==='favorite')templates=templates.filter(template=>favoriteIds.has(template.id));
+      if(query){/* Search spans every category so beginners do not need to know where a symbol lives. */}
+      else if(templateCategory==='favorite')templates=templates.filter(template=>favoriteIds.has(template.id));
       else if(templateCategory==='recent')templates=recentIds.map(id=>templates.find(template=>template.id===id)).filter(Boolean);
-      else if(templateCategory!=='all')templates=templates.filter(template=>template.category===templateCategory);
-      templateGrid.innerHTML=templates.map(template=>`<div class="math-template-item"><button type="button" data-math-template-id="${template.id}">${htmlEsc(template.label)}</button><button type="button" class="math-template-star${favoriteIds.has(template.id)?' active':''}" data-math-favorite="${template.id}" aria-label="${favoriteIds.has(template.id)?'즐겨찾기 해제':'즐겨찾기 추가'}">${favoriteIds.has(template.id)?'★':'☆'}</button></div>`).join('')||'<div class="math-template-empty">일치하는 수식이 없습니다.</div>';
+      else templates=templates.filter(template=>template.category===templateCategory);
+      templateGrid.innerHTML=templates.map(template=>`<div class="math-template-item"><button type="button" data-math-template-id="${template.id}"><span data-math-template-preview="${template.id}">${htmlEsc(template.label)}</span><b>${htmlEsc(template.label)}</b></button><button type="button" class="math-template-star${favoriteIds.has(template.id)?' active':''}" data-math-favorite="${template.id}" aria-label="${favoriteIds.has(template.id)?'즐겨찾기 해제':'즐겨찾기 추가'}">${favoriteIds.has(template.id)?'★':'☆'}</button></div>`).join('')||'<div class="math-template-empty">일치하는 수식이 없습니다.</div>';
+      templateGrid.querySelectorAll('[data-math-template-preview]').forEach(node=>{
+        const template=MATH_TEMPLATES.find(item=>item.id===node.dataset.mathTemplatePreview);if(!template)return;
+        try{node.innerHTML=window.katex?katex.renderToString(template.latex.replace(/\\placeholder\{\}/g,'□'),{throwOnError:false,trust:false}):htmlEsc(template.label)}catch{node.textContent=template.label}
+      });
     };
     const done=result=>{document.removeEventListener('keydown',onKey);wrap.remove();resolve(result)};
     const insert=()=>{const latex=value();if(!latex){error.textContent='수식을 입력해 주세요.';field.focus();return}done({latex,display:mode})};
@@ -16473,22 +16559,27 @@ async function showMathDialog(initialLatex='',initialDisplay='inline'){
       wrap.querySelectorAll('[data-math-mode]').forEach(item=>item.classList.toggle('active',item===button));
       render();
     });
-    wrap.querySelectorAll('[data-math-category]').forEach(button=>button.onclick=()=>{templateCategory=button.dataset.mathCategory;wrap.querySelectorAll('[data-math-category]').forEach(item=>item.classList.toggle('active',item===button));renderTemplates()});
+    const renderCategoryNavigation=()=>{
+      templateGroups.innerHTML=MATH_CATEGORY_GROUPS.map(group=>`<button type="button" class="${group.id===templateGroup?'active':''}" data-math-group="${group.id}">${group.label}</button>`).join('');
+      const group=MATH_CATEGORY_GROUPS.find(item=>item.id===templateGroup)||MATH_CATEGORY_GROUPS[0];
+      templateCategories.innerHTML=group.categories.map(([id,label])=>`<button type="button" class="${id===templateCategory?'active':''}" data-math-category="${id}">${label}</button>`).join('');
+    };
+    templateGroups.addEventListener('click',event=>{const button=event.target.closest('[data-math-group]');if(!button)return;templateGroup=button.dataset.mathGroup;templateCategory=MATH_CATEGORY_GROUPS.find(group=>group.id===templateGroup)?.categories[0]?.[0]||'fraction';templateSearch.value='';renderCategoryNavigation();renderTemplates()});
+    templateCategories.addEventListener('click',event=>{const button=event.target.closest('[data-math-category]');if(!button)return;templateCategory=button.dataset.mathCategory;templateSearch.value='';renderCategoryNavigation();renderTemplates()});
+    wrap.querySelectorAll('.math-template-controls [data-math-category]').forEach(button=>button.onclick=()=>{templateCategory=button.dataset.mathCategory;templateSearch.value='';renderCategoryNavigation();renderTemplates()});
     templateSearch.addEventListener('input',renderTemplates);
     templateGrid.addEventListener('click',event=>{
       const favorite=event.target.closest('[data-math-favorite]');
       if(favorite){const id=favorite.dataset.mathFavorite;favoriteIds.has(id)?favoriteIds.delete(id):favoriteIds.add(id);localStorage.setItem(MATH_TEMPLATE_FAVORITES_KEY,JSON.stringify([...favoriteIds]));renderTemplates();return}
       const button=event.target.closest('[data-math-template-id]');if(button)insertTemplate(MATH_TEMPLATES.find(template=>template.id===button.dataset.mathTemplateId));
     });
-    wrap.querySelector('[data-math-template-quick]').addEventListener('click',event=>{const button=event.target.closest('[data-math-template-id]');if(button)insertTemplate(MATH_TEMPLATES.find(template=>template.id===button.dataset.mathTemplateId))});
-    wrap.querySelector('[data-math-template-toggle]').onclick=event=>{const disclosure=wrap.querySelector('[data-math-template-disclosure]'),open=disclosure.hidden;disclosure.hidden=!open;event.currentTarget.setAttribute('aria-expanded',String(open));event.currentTarget.querySelector('span').textContent=open?'⌃':'⌄'};
     field.addEventListener('input',render);
     wrap.querySelector('[data-math-action="cancel"]').onclick=()=>done(null);
     wrap.querySelector('[data-math-action="insert"]').onclick=insert;
     wrap.addEventListener('click',e=>{if(e.target===wrap)done(null)});
     document.addEventListener('keydown',onKey);
     document.body.appendChild(wrap);
-    render();renderTemplates();
+    render();renderCategoryNavigation();renderTemplates();
     setTimeout(()=>field.focus(),0);
   });
 }
@@ -17276,7 +17367,7 @@ function ensureQuoteColorTabs(){
     button.onclick=event=>{event.stopPropagation();setQuoteColorKind(button.dataset.quoteColorKind)};tabs.appendChild(button);
   });
   const opacity=document.createElement('label');opacity.className='quote-color-opacity';
-  opacity.innerHTML=`<span>${uiLanguage==='en'?'Opacity':'투명도'}</span><input type="range" min="0" max="100" value="100" step="1" data-quote-opacity><span class="opacity-value"><input class="opacity-number" type="number" min="0" max="100" value="100" step="1" data-quote-opacity-number aria-label="${uiLanguage==='en'?'Opacity percent':'투명도 퍼센트'}"><i>%</i></span>`;
+  opacity.innerHTML=`<span>${uiLanguage==='en'?'Opacity':'투명도'}</span><input type="range" min="0" max="100" value="100" step="1" data-quote-opacity><span class="opacity-value"><input class="opacity-number" type="number" min="0" max="100" value="100" step="1" data-quote-opacity-number aria-label="${uiLanguage==='en'?'Opacity percent':'투명도 퍼센트'}"><i>%</i><span class="size-stepper opacity-stepper" aria-label="${uiLanguage==='en'?'Adjust opacity':'투명도 조절'}"><button class="size-up" type="button" data-opacity-step="1" aria-label="${uiLanguage==='en'?'Increase opacity':'투명도 높이기'}"></button><button class="size-down" type="button" data-opacity-step="-1" aria-label="${uiLanguage==='en'?'Decrease opacity':'투명도 낮추기'}"></button></span></span>`;
   const slider=opacity.querySelector('[data-quote-opacity]'),number=opacity.querySelector('[data-quote-opacity-number]'),output=opacity.querySelector('output');
   slider.onpointerdown=()=>beginQuoteColorInteraction();
   const updateOpacity=value=>{const next=Math.max(0,Math.min(100,Number(value)||0));slider.value=number.value=String(next);if(output)output.textContent=`${next}%`;previewQuoteColorValue(getHexInputValue($('fmt-color')),next)};
@@ -18419,7 +18510,7 @@ const EN_TEXT={
   '동기화 블록':'Synchronized block','같은 ID의 내용 연결':'Link content with the same ID',
   '서식':'Style','크기':'Size','양식':'Form','구분':'Separator','문법':'Syntax',
   'Enter를 누르면 다음 줄이 바로 만들어집니다.':'Press Enter to create the next line immediately.','첫 번째 줄':'First line','두 번째 줄':'Second line',
-  '사용자 지정 서식':'Custom formatting','새 서식':'New style','선택 서식 저장':'Save selected style','서식 검색':'Search styles','사용자 지정 서식 검색':'Search custom formatting','사용자 지정 서식명 검색':'Search custom style names',
+  '사용자 지정 서식':'Custom formatting','새 서식':'New style','선택 서식 저장':'Save selected style','서식 검색':'Search styles','사용자 지정 서식 검색':'Search custom formatting','사용자 지정 서식명 검색':'Search custom style names','투명도 조절':'Adjust opacity','투명도 높이기':'Increase opacity','투명도 낮추기':'Decrease opacity',
   '1. 원하는 모양을 이름으로 저장':'1. Save an appearance by name','노란 배경과 굵은 글씨를 만든 뒤':'Create yellow highlighting and bold text, then save it as','라는 이름으로 저장합니다.':'.','문서에서 만든 모양':'Appearance in the document','저장된 서식':'Saved style','2. 다른 글에도 한 번에 적용':'2. Apply it to other text','글을 드래그한 다음 저장된':'Select text, then choose the saved','를 누르면 같은 모양으로 바뀝니다.':'style to apply the same appearance.','선택한 글':'Selected text','적용 결과':'Result','처음부터 직접 만들기':'Create from scratch','글자색·배경·크기·정렬을 직접 정합니다.':'Set text color, background, size, and alignment.','선택한 글 모양 가져오기':'Capture selected text','지금 드래그한 글의 모양을 그대로 저장합니다.':'Save the formatting of the currently selected text.',
   '서식 등록과 선택한 글에 적용하는 방법':'How to save styles and apply them to selected text',
   '개별 서식':'Custom styles','저장된 서식이 없습니다.':'No saved styles.','검색 결과가 없습니다.':'No matching styles.','미리보기 텍스트':'Preview text',
@@ -18477,7 +18568,7 @@ const EN_TEXT={
   '각 줄을 같은 칸 수로 가장 잘 나누는 구분자를 자동으로 찾습니다.':'Automatically finds the delimiter that divides each line into the most consistent number of columns.',
   '입력 예시':'Input preview','텍스트를 표로 변환':'Convert text to table',
   '링크 수정':'Edit link','링크 삽입':'Insert link','미리보기':'Preview','표시할 텍스트':'Display text','비워두면 링크 주소를 표시':'Leave blank to display the link URL','링크 주소':'Link URL','표시 형식':'Display style','일반 링크':'Standard link','기존 밑줄 링크':'Standard underlined link','출처 칩':'Source chip','둥근 출처 표시':'Rounded source label','링크 주소를 입력해 주세요.':'Enter a link URL.',
-  '수식 입력':'Insert equation','수식은 표준 Markdown의 $...$ 또는 $$...$$ 형태로 저장됩니다.':'Equations are saved as standard Markdown using $...$ or $$...$$.','인라인':'Inline','블록':'Block','행렬':'Matrix','수식을 입력해 주세요.':'Enter an equation.','수식 문법을 확인해 주세요.':'Check the equation syntax.','수식 찾기':'Find an equation','수식 템플릿 검색':'Search equation templates','★ 즐겨찾기':'★ Favorites','전체':'All','최근 사용':'Recent','기본':'Basic','첨자':'Scripts','미적분':'Calculus','일치하는 수식이 없습니다.':'No matching equations.','템플릿의 빈칸은 Tab으로 이동합니다.':'Press Tab to move between template fields.','중요 파일만 보기':'Show starred files only','중요 표시':'Mark as important','중요 표시 해제':'Remove important mark','즐겨찾기 추가':'Add to favorites','즐겨찾기 해제':'Remove from favorites',
+  '수식 입력':'Insert equation','수식은 표준 Markdown의 $...$ 또는 $$...$$ 형태로 저장됩니다.':'Equations are saved as standard Markdown using $...$ or $$...$$.','인라인':'Inline','블록':'Block','행렬':'Matrix','수식을 입력해 주세요.':'Enter an equation.','수식 문법을 확인해 주세요.':'Check the equation syntax.','수식 찾기':'Find an equation','이름으로 수식 찾기':'Find an equation by name','이름·기호로 찾기':'Find by name or symbol','수식 대분류':'Equation group','수식 종류':'Equation type','수식 템플릿 검색':'Search equation templates','★ 즐겨찾기':'★ Favorites','전체':'All','최근':'Recent','최근 사용':'Recent','기본':'Basic','첨자':'Scripts','미적분':'Calculus','일치하는 수식이 없습니다.':'No matching equations.','템플릿의 빈칸은 Tab으로 이동합니다.':'Press Tab to move between template fields.','원하는 모양을 누른 뒤 파란 빈칸에 값을 입력하세요. Tab을 누르면 다음 빈칸으로 이동합니다.':'Choose a layout, then type in the blue fields. Press Tab to move to the next field.','중요 파일만 보기':'Show starred files only','중요 표시':'Mark as important','중요 표시 해제':'Remove important mark','즐겨찾기 추가':'Add to favorites','즐겨찾기 해제':'Remove from favorites',
   '빠른 입력':'Quick insert','분수':'Fraction','제곱근':'Square root','거듭제곱':'Power','아래 첨자':'Subscript','템플릿 더 보기':'More templates',
   '이미지 보기':'Image view','문서 사용 상태':'Document usage','파일 확장자':'File extension','이미지 필터':'Image filters','전체 이미지':'All images','현재 문서에서 사용':'Used in current document','다른 문서에서 사용':'Used in other documents','어느 문서에서도 사용 안 함':'Not used in any document','조건에 맞는 이미지가 없습니다.':'No images match these filters.','현재 문서':'Current document','다른 문서':'Other documents','미사용 이미지':'Unused images','미사용 이미지 모두 삭제':'Delete all unused images','삭제할 이미지 없음':'No images to delete','사용되지 않는 이미지가 없습니다.':'There are no unused images.','미사용 이미지 삭제':'Unused images deleted',
   '라디오 단추':'Radio button','콤보 상자':'Combo box','입력 상자':'Text field','명령 단추':'Command button','기본 선택':'Default selection','표시명':'Display name','저장값':'Stored value','옵션 삭제':'Delete option','기본':'Default','옵션 추가':'Add option','입력':'Enter text'
@@ -19227,7 +19318,7 @@ function sourceSelectionHasFormatting(text){
   return /(?:\*\*[^*\n]+\*\*|__[^_\n]+__|~~[^~\n]+~~|`[^`\n]+`|(?<!\*)\*[^*\n]+\*(?!\*)|(?<!_)_[^_\n]+_(?!_)|!?\[[^\]\n]+\]\([^)\n]+\)|<(?:span|font|b|strong|i|em|u|mark|code|a|s|del)\b)/i.test(text);
 }
 async function applyQuote(level){
-  if(await insertPreviewQuote(level))return;
+  if(state.lastInsertionSurface==='preview'&&await insertPreviewQuote(level))return;
   const saved=state.savedSelection||state.lastEditorSelection||{start:els.editor.selectionStart,end:els.editor.selectionEnd};
   const start=Math.max(0,Math.min(els.editor.value.length,saved.start)),end=Math.max(start,Math.min(els.editor.value.length,saved.end));
   const selected=els.editor.value.slice(start,end);
@@ -20412,6 +20503,15 @@ if(fontBackgroundOpacity){
   fontBackgroundOpacity.addEventListener('change',()=>applyPickedColor('bg',getHexInputValue($('fmt-bg'))));
   number?.addEventListener('change',()=>applyPickedColor('bg',getHexInputValue($('fmt-bg'))));
 }
+document.addEventListener('click',event=>{
+  const button=event.target.closest('[data-opacity-step]');if(!button)return;
+  const row=button.closest('.font-bg-opacity,.quote-color-opacity,.custom-format-opacity');
+  const number=row?.querySelector('.opacity-number');if(!number)return;
+  event.preventDefault();event.stopPropagation();
+  number.value=String(Math.max(0,Math.min(100,(Number(number.value)||0)+Number(button.dataset.opacityStep))));
+  number.dispatchEvent(new Event('input',{bubbles:true}));
+  number.dispatchEvent(new Event('change',{bubbles:true}));
+});
 document.querySelectorAll('.cp-picker-main').forEach(picker=>{
   const type=picker.dataset.colorTarget;
   const input=$(type==='text'?'fmt-color':type==='bg'?'fmt-bg':'custom-theme-color');
