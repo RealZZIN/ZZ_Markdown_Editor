@@ -79,6 +79,9 @@ function auditFormattingStability(mainSource,indexSource,styleSource){
   assert(indexSource.includes('id="fmt-bg-opacity"'),'Background opacity control is missing.');
   assert(indexSource.includes('class="opacity-number"')&&mainSource.includes('data-custom-color-opacity-number')&&mainSource.includes('data-quote-opacity-number'),'An opacity-capable palette is missing direct percentage entry.');
   assert(mainSource.includes('backgroundOpacity')&&mainSource.includes('quoteColorWithOpacity(preset.backgroundColor'),'Custom-format backgrounds do not preserve opacity.');
+  assert(styleSource.includes('.custom-format-opacity[hidden] { display:none!important; }'),'Custom-format text color can incorrectly expose the background opacity control.');
+  assert(mainSource.includes("event.key===' '||event.code==='Space'")&&mainSource.includes("wrap.querySelector('[data-edit-guide-next]')?.click()"),'Mode tutorials cannot advance with Space.');
+  assert(mainSource.includes('storedDemoIndex===null?null:Number(storedDemoIndex)'),'Feature-guide rotation still treats an empty history as the custom-format entry.');
   assert(styleSource.includes('.font-bg-opacity'),'Background opacity control styles are missing.');
   assert(mainSource.includes('function refreshColorTargetSnapshot()'),'Color target refresh guard is missing.');
   assert(mainSource.includes("if(!e.target.closest('input'))e.preventDefault()")&&mainSource.includes('Math.round(Math.max(.8,Math.min(4,Number(value)||1.8))*100)/100'),'The custom line-spacing field cannot be focused or still exposes floating-point artifacts.');
@@ -192,13 +195,13 @@ function auditLifecycleStability(mainSource){
   assert(mainSource.includes("['right','bottom'].forEach(edge=>"),'Saved custom styles do not have full-edge resize handles.');
   assert(mainSource.includes("'letterSpacing','textAlign'")&&mainSource.includes('data-custom-align="left"')&&mainSource.includes('data-custom-control="letterSpacing"'),'Custom styles are missing icon alignment controls or letter spacing.');
   assert(mainSource.includes('data-custom-letter-step="0.1"')&&mainSource.includes('data-custom-folder-add')&&mainSource.includes("customFormatId('folder')"),'Custom style editing is missing the matching spacing stepper or inline folder creation.');
-  assert(styleSource.includes('.custom-format-color-panel {')&&styleSource.includes('position:fixed;')&&mainSource.includes('positionColorPanel(button)'),'The custom-style color picker still expands the editor or forces an outer scrollbar.');
+  assert(styleSource.includes('.custom-format-color-panel {')&&styleSource.includes('position:fixed;')&&mainSource.includes('positionColorPanel(button)'),'The custom-style color picker no longer opens as a floating palette.');
   assert(mainSource.includes('<span class="custom-format-unit">px</span>')&&styleSource.includes('grid-template-rows:subgrid'),'Custom style size units or the top/bottom section alignment regressed.');
   assert(mainSource.includes("colorChannel==='backgroundColor'?buttonRect.right+gap:buttonRect.left-panelRect.width-gap"),'Text and background color pickers no longer open immediately beside their controls.');
   assert(styleSource.includes('--accent:   #66705d;')&&styleSource.includes('--accent: #a7b09d;')&&styleSource.includes('--on-accent:#171917;'),'Light and dark themes do not use the requested green-gray accent pair.');
   assert(styleSource.includes('.table-delimiter-options { display:grid;')&&styleSource.includes('.table-delimiter-option { position:relative;display:flex;'),'Delimiter choices reverted to the heavy pill-chip layout.');
   assert(mainSource.includes('class="table-delimiter-info"')&&mainSource.includes('각 줄을 같은 칸 수로 가장 잘 나누는 구분자를 자동으로 찾습니다.')&&mainSource.includes('data-document-default-line-height><b>배</b>'),'Delimiter help or the unit for multiplier-based line spacing is missing.');
-  assert(styleSource.includes('width:min(270px,calc(100vw - 16px))')&&styleSource.includes('.cp-section:not(.recent-colors) > .cp-swatches')&&mainSource.includes('MAX_CSAVE=64'),'Custom color palettes do not match the document palette width or retain scrollable saved colors.');
+  assert(styleSource.includes('width:min(330px,calc(100vw - 16px))')&&styleSource.includes('.cp-section:not(.recent-colors) > .cp-swatches')&&mainSource.includes('MAX_CSAVE=64'),'Custom color palettes do not stay within the viewport or retain scrollable saved colors.');
   assert(styleSource.includes(".cp-section summary::after { content: '▸'; color: var(--t3); font-size: 12px; }"),'Color palette disclosure icons are smaller than the requested size.');
   assert(mainSource.includes('class="app-settings-head"')&&mainSource.includes('문서와 편집 환경을 원하는 방식으로 조정합니다.')&&styleSource.includes('.app-settings-categories button.active::after')&&styleSource.includes('.app-settings-group-toggle:hover'),'Settings did not adopt the refined option-panel hierarchy.');
   assert(mainSource.includes('data-settings-search')&&mainSource.includes('const filterSettings=()=>')&&mainSource.includes('data-settings-search-empty')&&styleSource.includes('.app-settings-search:focus-within'),'Settings search is missing or does not restore category filtering.');
@@ -353,6 +356,9 @@ function auditThemePaletteAndTableMenu(mainSource,indexSource,styleSource){
   assert(mainSource.includes('const accent=effectiveText;'),'Custom themes do not use their applied text color as the accent.');
   assert(mainSource.includes('const bareItemCount=core.match(/^(\\d+)개$/)'),'Split recovery metadata can leave the Korean item-count suffix visible in English mode.');
   assert(styleSource.includes('color:var(--t1);font-weight:750')&&!styleSource.includes('recovery-count) { color:#a7b09d'),'Recovery metadata still uses a hard-coded theme accent.');
+  assert(mainSource.includes("inBold&&=style.fontWeight==='bold'||Number(style.fontWeight)>=600")&&!mainSource.includes("inBold&&=!!(element.closest('strong,b')"),'Preview formatting state still ignores nested reset styles.');
+  assert(mainSource.includes('tailRange.setEndAfter(host)')&&!mainSource.includes('tailHost=tail.childNodes.length?host.cloneNode(false):null'),'Caret formatting exit can still recursively nest reset spans.');
+  assert(mainSource.includes('if(!active)return false;')&&mainSource.includes("bold:pointStyle.fontWeight==='bold'||Number(pointStyle.fontWeight)>=600"),'Caret formatting exit does not respect an already-reset inner run.');
   assert(mainSource.includes("const wholeTable=!!e.target.closest('.table-move-handle')")&&mainSource.includes('showMenu(e,e.target,{wholeTable})'),'The table move handle does not open a whole-table context menu.');
   assert(mainSource.includes("menu.innerHTML=wholeTable?")&&mainSource.includes('표 복사')&&mainSource.includes('표 형태 초기화'),'The whole-table context menu is missing table-scoped actions.');
 }
