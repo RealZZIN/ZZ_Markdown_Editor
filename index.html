@@ -23,6 +23,11 @@
       <button class="sidebar-tab active" id="sidebar-files-tab" type="button" role="tab" aria-selected="true">파일 [0]</button>
       <button class="sidebar-tab" id="sidebar-outline-tab" type="button" role="tab" aria-selected="false">문서</button>
     </div>
+    <label class="sidebar-file-search" id="sidebar-file-search-wrap">
+      <input type="search" id="sidebar-file-search" placeholder="파일 검색" aria-label="파일 검색" autocomplete="off">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/></svg>
+    </label>
+    <div class="sidebar-search-divider" aria-hidden="true"></div>
     <div class="file-list" id="file-list"></div>
     <div class="outline-list" id="outline-list" hidden></div>
     <input type="file" id="folder-input" webkitdirectory directory multiple>
@@ -161,7 +166,8 @@
         <div class="format-row format-row-text">
         <button class="tool" id="fmt-bold"><b>B</b></button>
         <button class="tool" id="fmt-italic"><i>I</i></button>
-        <button class="tool" id="fmt-underline"><u>U</u></button>
+        <button class="tool" id="fmt-underline" title="밑줄"><u>U</u></button>
+        <button class="tool" id="fmt-strike" title="취소선"><s>S</s></button>
         <div class="format-sep"></div>
         <div class="cp-wrap">
           <button class="color-apply" id="apply-text-color" type="button" title="현재 글씨색 적용"><span class="color-chip" id="text-color-chip" style="background:#111110"></span></button>
@@ -176,7 +182,7 @@
           <button class="color-apply" id="apply-bg-color" type="button" title="현재 배경색 적용"><span class="color-chip" id="bg-color-chip" style="background:#f0efed"></span></button>
           <button class="cp-toggle" id="bg-color-toggle" title="색상 팔레트">▾</button>
           <div class="cp-panel hidden" id="bg-color-panel">
-            <label class="font-bg-opacity"><span>투명도</span><input id="fmt-bg-opacity" type="range" min="0" max="100" value="100" step="1"><input class="opacity-number" type="number" min="0" max="100" value="100" step="1" aria-label="배경색 투명도 퍼센트"><output>100%</output></label>
+            <label class="font-bg-opacity"><span>투명도</span><input id="fmt-bg-opacity" type="range" min="0" max="100" value="100" step="1"><span class="opacity-value"><input class="opacity-number" type="number" min="0" max="100" value="100" step="1" aria-label="배경색 투명도 퍼센트"><i>%</i></span></label>
             <div class="cp-picker-row"><div class="cp-picker-top"><span>색 조절</span><span class="cp-current" id="bg-color-current" style="background:#f0efed"></span></div><div class="cp-picker-main" data-color-target="bg"><div class="cp-sv"><span class="cp-sv-handle"></span></div><div class="cp-hue"><span class="cp-hue-handle"></span></div></div><label class="cp-hex-field"><span class="cp-hex-prefix">#</span><input class="cp-hex" id="fmt-bg" value="f0efed" maxlength="6" spellcheck="false" title="배경색" aria-label="배경 색상 코드"></label><div class="cp-quick" data-color-target="bg"><button type="button" data-color="#111111" style="background:#111111"></button><button type="button" data-color="#ffffff" style="background:#ffffff"></button><button type="button" data-color="#f3f4f6" style="background:#f3f4f6"></button><button type="button" data-color="#f8f4e6" style="background:#f8f4e6"></button><button type="button" data-color="#e3d5d5" style="background:#e3d5d5"></button><button type="button" data-color="#cae4e8" style="background:#cae4e8"></button><button type="button" data-color="#ddd6fe" style="background:#ddd6fe"></button><button type="button" data-color="#fce7f3" style="background:#fce7f3"></button></div></div>
             <details class="cp-section recent-colors" open><summary>최근 사용 <small>우클릭으로 저장</small></summary><div class="cp-swatches" id="bg-color-hist"></div></details>
             <details class="cp-section" open><summary>저장됨 <small>우클릭으로 삭제</small></summary><div class="cp-swatches" id="bg-color-saved"></div><div class="cp-save-row"><button class="cp-save-btn" id="clear-bg-color" type="button" title="배경색 초기화" aria-label="배경색 초기화">초기화</button></div></details>
@@ -195,7 +201,7 @@
         <div class="format-row format-row-insert">
         <button class="tool icon-tool" id="fmt-image" title="이미지 삽입"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="12" height="10" rx="1.5"/><circle cx="6" cy="6.2" r="1.1"/><path d="M3.5 12l3.2-3.4 2.2 2.2 1.5-1.6 2.1 2.8"/></svg></button>
         <button class="tool icon-tool" id="fmt-link" title="링크 삽입"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M6.7 5.5l1.2-1.2a3 3 0 014.2 4.2l-1.4 1.4a3 3 0 01-4.2 0"/><path d="M9.3 10.5l-1.2 1.2a3 3 0 01-4.2-4.2l1.4-1.4a3 3 0 014.2 0"/></svg></button>
-        <button class="tool icon-tool" id="fmt-math" title="수식 삽입" aria-label="수식 삽입"><span style="font-family:serif;font-size:17px">∑</span></button>
+        <button class="tool icon-tool" id="fmt-math" title="수식 삽입" aria-label="수식 삽입"><span style="font-family:var(--font);font-size:17px">∑</span></button>
         <div class="format-sep"></div>
         <div class="format-tool-slot">
           <button class="tool" id="fmt-form" type="button" title="양식 개체 삽입"><span class="format-tool-label">양식</span></button>

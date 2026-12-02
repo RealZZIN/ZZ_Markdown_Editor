@@ -95,7 +95,7 @@ function auditFormattingStability(mainSource,indexSource,styleSource){
   assert(mainSource.includes('function colorTargetMath()'),'Equation color targeting is not preserved while using the palette.');
   assert(mainSource.includes("clickMoveElement?.matches?.('.zz-math')")&&mainSource.includes("&&(!range||range.collapsed||!selectedText)"),'A stale selected equation can still intercept alignment of a multi-line text selection.');
   assert(mainSource.includes("}else applyPickedColor('text','');"),'Resetting text color must remove the explicit color instead of applying a theme color.');
-  assert(mainSource.includes("const groups=[{id:'',name:'',collapsed:customFormatRootCollapsed}"),'The unfiled custom-style label is still visible.');
+  assert(mainSource.includes("{id:'',name:'',collapsed:customFormatRootCollapsed}")&&mainSource.includes("const groups=[...store.folders"),'Custom-style folders are not kept above the unlabeled unfiled styles.');
   assert(mainSource.includes('listItem&&previewRangeSideIsEmpty(listItem,range,true)'),'Enter at the start of a list item does not create a preceding blank item.');
   assert(mainSource.includes('listItem.before(blankItem)'),'A leading list split does not preserve list numbering.');
   assert(styleSource.includes('.font-bg-opacity input { width:100%;margin:0;accent-color:var(--t1); }'),'Background opacity does not follow the active theme text color.');
@@ -154,7 +154,7 @@ function auditLifecycleStability(mainSource){
   assert(mainSource.includes("loadMermaidRuntime().then(runtime=>")&&mainSource.includes("console.warn('Mermaid render failed',error)"),'Async Mermaid failures are not contained.');
   assert(mainSource.includes('Preview enhancement stage ${currentStage+1} failed'),'Preview enhancement stages are not isolated.');
   assert(mainSource.includes('sandbox="allow-forms allow-scripts"')&&!mainSource.includes('sandbox="allow-forms allow-scripts allow-same-origin"'),'Uploaded HTML must run inside an opaque-origin sandbox.');
-  assert(styleSource.includes('.zz-html-frame { display:block; width:100%; height:calc(100% - 35px); min-height:220px; border:0; background:#fff; pointer-events:auto; }'),'Uploaded HTML interactions are disabled by the preview stylesheet.');
+  assert(styleSource.includes('.zz-html-frame')&&styleSource.includes('pointer-events:auto')&&styleSource.includes('overflow:auto'),'Uploaded HTML interactions or scrolling are disabled by the preview stylesheet.');
   assert(mainSource.includes("const MERGE_ORDER_STORAGE_KEY='md-merge-order-v1'")&&mainSource.includes('function commitMergeListOrder()'),'Merge order cannot be rearranged or restored.');
   assert(mainSource.includes('data-merge-shift="-1"')&&mainSource.includes("grip.addEventListener('dragstart'"),'Merge order is missing pointer and keyboard-friendly controls.');
   assert(indexSource.includes('id="merge-order-list"')&&indexSource.includes('id="merge-search"'),'Merge selection and merge order are not separated for large document sets.');
@@ -275,7 +275,7 @@ function auditLifecycleStability(mainSource){
   assert(mainSource.includes('function deleteTableCellBackwardWithoutBlock(e,range,cell)')&&mainSource.includes('if(backward)return deleteTableCellBackwardWithoutBlock(e,range,cell)'),'Backspace inside a one-line table cell can still invoke native block splitting.');
   assert(mainSource.includes("els.secondaryPreview.addEventListener('beforeinput',e=>")&&mainSource.includes('try{insertPreviewTableSpace(e)}finally'),'The secondary document pane does not share the table-space stability path.');
   assert(mainSource.includes("e.target.closest('#preview,#secondary-preview,#convert-preview')")&&mainSource.includes("ctxSecondary=!!target.closest?.('#secondary-preview')"),'Table context-menu actions are not routed through the secondary document pane.');
-  assert(mainSource.includes("if(!e.shiftKey&&quote){")&&mainSource.includes('return exitPreviewStructuredBlock(quote);'),'Enter inside a quote can still create another quoted line.');
+  assert(mainSource.includes("if(!e.shiftKey&&quote){")&&mainSource.includes("const br=document.createElement('br'),tail=document.createTextNode('\\u200b')")&&mainSource.includes('function exitPreviewQuoteWithArrowDown(event)'),'Quotes do not keep Enter inside the quote and reserve ArrowDown for exiting.');
   assert(mainSource.includes('scheduleTableCellOverflow(table)')&&mainSource.includes('requestAnimationFrame(()=>{'),'Table resizing still performs overflow layout work on every pointer event.');
   assert(mainSource.includes("if(placement.c<targetColumn&&placement.c+placement.colSpan>targetColumn){cell.colSpan+=1"),'Adding a column inside a merged region can still split the merged cell.');
   assert(mainSource.includes('resolve({rows:boundedValue(columnInput),cols:boundedValue(rowInput)})'),'Cell split row/column controls do not follow the editor\'s displayed orientation.');
