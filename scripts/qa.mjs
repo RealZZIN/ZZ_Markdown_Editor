@@ -80,6 +80,9 @@ function auditFormattingStability(mainSource,indexSource,styleSource){
   assert(indexSource.includes('class="opacity-number"')&&mainSource.includes('data-custom-color-opacity-number')&&mainSource.includes('data-quote-opacity-number'),'An opacity-capable palette is missing direct percentage entry.');
   assert(mainSource.includes('backgroundOpacity')&&mainSource.includes('quoteColorWithOpacity(preset.backgroundColor'),'Custom-format backgrounds do not preserve opacity.');
   assert(styleSource.includes('.custom-format-opacity[hidden] { display:none!important; }'),'Custom-format text color can incorrectly expose the background opacity control.');
+  assert(styleSource.includes('.custom-format-opacity .opacity-stepper {')&&styleSource.includes('visibility:visible!important'),'Custom-format background opacity stepper can collapse or remain hidden.');
+  assert(styleSource.includes('.opacity-stepper .size-up::after { border-bottom:4px solid currentColor; }')&&!styleSource.includes(".opacity-stepper .size-up::after { content:")&&!styleSource.includes(".opacity-stepper .size-down::after { content:"),'Opacity steppers still depend on encoding-sensitive arrow glyphs.');
+  assert((styleSource.match(/grid-template-columns:max-content minmax\(140px,1fr\) 80px/g)||[]).length>=3&&styleSource.includes('.opacity-value { display:grid;grid-template-columns:minmax(27px,1fr) 13px 22px;'),'Background opacity rows do not share the compact value field, close label spacing, and expanded slider layout.');
   assert(mainSource.includes("event.key===' '||event.code==='Space'")&&mainSource.includes("wrap.querySelector('[data-edit-guide-next]')?.click()"),'Mode tutorials cannot advance with Space.');
   assert(mainSource.includes('storedDemoIndex===null?null:Number(storedDemoIndex)'),'Feature-guide rotation still treats an empty history as the custom-format entry.');
   assert(styleSource.includes('.font-bg-opacity'),'Background opacity control styles are missing.');
@@ -160,13 +163,17 @@ function auditPerformanceGuards(mainSource){
   assert(mainSource.includes("matchMedia('(max-width:860px)')")&&mainSource.includes('mobilePreviewScrollInstalled'),'Desktop mode still installs mobile-only preview scroll observers.');
   assert(mainSource.includes("observe(preview,{childList:true,subtree:true})")&&!mainSource.includes("observe(preview,{childList:true,subtree:true,attributes:true})"),'Mobile preview scroll sync watches every attribute mutation.');
   assert(mainSource.includes("els.preview.addEventListener('scroll',()=>{onPreviewScroll();schedulePreviewVisualScroll()}"),'Preview scroll work is split across duplicate listeners.');
+  assert(mainSource.includes('mergeSearchTimer=setTimeout')&&mainSource.includes('sidebarSearchTimer=setTimeout'),'Large file and merge searches still rebuild their full trees on every keystroke.');
+  assert(mainSource.includes('convertSearchFrame=requestAnimationFrame'),'Convert search DOM filtering is not frame-coalesced.');
+  assert(mainSource.includes("row.hidden=!show;row.style.display=show?'':'none'"),'Convert search hidden rows can still be forced visible by component display styles.');
+  assert(mainSource.includes('workspaceSaveInFlight')&&mainSource.includes('queuedWorkspaceSnapshot')&&mainSource.includes('while(queuedWorkspaceSnapshot)')&&mainSource.includes('if(queuedWorkspaceSnapshot)startWorkspaceSaveDrain()'),'Overlapping workspace saves can still race, persist stale text, or strand a snapshot during promise settlement.');
 }
 
 function auditLifecycleStability(mainSource){
   assert(mainSource.includes("loadMermaidRuntime().then(runtime=>")&&mainSource.includes("console.warn('Mermaid render failed',error)"),'Async Mermaid failures are not contained.');
   assert(mainSource.includes('Preview enhancement stage ${currentStage+1} failed'),'Preview enhancement stages are not isolated.');
   assert(mainSource.includes('sandbox="allow-forms allow-scripts"')&&!mainSource.includes('sandbox="allow-forms allow-scripts allow-same-origin"'),'Uploaded HTML must run inside an opaque-origin sandbox.');
-  assert(styleSource.includes('.zz-html-frame')&&styleSource.includes('pointer-events:auto')&&styleSource.includes('overflow:auto'),'Uploaded HTML interactions or scrolling are disabled by the preview stylesheet.');
+  assert(styleSource.includes('.zz-html-frame')&&styleSource.includes('pointer-events:auto')&&styleSource.includes('overflow:auto'),'Uploaded HTML interactions or its long-content scrolling are disabled by the preview stylesheet.');
   assert(mainSource.includes("const MERGE_ORDER_STORAGE_KEY='md-merge-order-v1'")&&mainSource.includes('function commitMergeListOrder()'),'Merge order cannot be rearranged or restored.');
   assert(mainSource.includes('data-merge-shift="-1"')&&mainSource.includes("grip.addEventListener('dragstart'"),'Merge order is missing pointer and keyboard-friendly controls.');
   assert(indexSource.includes('id="merge-order-list"')&&indexSource.includes('id="merge-search"'),'Merge selection and merge order are not separated for large document sets.');
@@ -313,6 +320,10 @@ function auditEmbeddedObjectEditing(mainSource,styleSource){
   assert(mainSource.includes("block?.dataset.referenceSource"),'Reference blocks cannot preserve their source during copy and paste.');
   assert(mainSource.includes('class="zz-sheet" contenteditable="false"')&&mainSource.includes('class="zz-html-embed" contenteditable="false"'),'Read-only embedded objects can still be partially edited or leave an empty shell.');
   assert(styleSource.includes('.zz-html-frame')&&styleSource.includes('pointer-events:none'),'Read-only HTML iframe content still intercepts selection and context-menu input.');
+  assert(mainSource.includes('function addObjectResizeHandle(block)')&&mainSource.includes('function updateEmbedSourceSize(block,width,height)')&&styleSource.includes('.object-resize-handle'),'HTML, sheet, and code objects do not have a persisted bottom-right resize handle.');
+  assert(mainSource.includes("data.type!=='zz-html-size'")&&mainSource.includes("data-html-auto-height=\"0\"")&&mainSource.includes('scrolling="yes"')&&mainSource.includes('data:text/html;base64,'),'Sandboxed HTML does not keep a scrollable viewport or run in an isolated data document.');
+  assert(mainSource.includes("data.type==='zz-html-object-key'")&&mainSource.includes("if(data.key==='delete')deleteSelectedPreviewElement()"),'Keyboard input focused inside an HTML frame cannot select and delete the containing object.');
+  assert(mainSource.includes("e.key.toLowerCase()==='a'")&&mainSource.includes("clickMoveElement.matches('.zz-sheet,.zz-html-embed,.zz-doc-embed,.code-block')"),'Ctrl+A followed by Delete can still select page text instead of the chosen embedded object.');
 }
 
 function auditResourceIntegrity(mainSource,indexSource,lockSource){
@@ -323,6 +334,19 @@ function auditResourceIntegrity(mainSource,indexSource,lockSource){
   assert(!/<(?:script|link)\b[^>]*https?:\/\//i.test(indexSource),'Executable code or styles are still loaded directly from a remote CDN.');
   assert(!/(?:import\s*\(|\.src\s*=)[^\n]*(?:cdnjs|cdn\.jsdelivr|unpkg)/i.test(mainSource),'Runtime code can still execute an unverified remote module.');
   assert(mainSource.includes("import './vendor-runtime.js'"),'The verified local vendor runtime is not loaded.');
+}
+
+function auditCustomFormatBackup(mainSource,styleSource){
+  assert(mainSource.includes("CUSTOM_FORMAT_BACKUP_EXTENSION='.zzstyles'")&&mainSource.includes('CUSTOM_FORMAT_BACKUP_MAX_BYTES=1024*1024'),'Custom style backups do not use the dedicated extension or enforce a safe file-size limit.');
+  assert(mainSource.includes("value.kind!=='zz-custom-formats'")&&mainSource.includes('CUSTOM_FORMAT_FIELDS.includes(field)')&&mainSource.includes("/^#[0-9a-f]{6}$/i"),'Imported custom styles are not schema-checked or restricted to safe properties and colors.');
+  assert(mainSource.includes("data-import-mode=\"append\"")&&mainSource.includes("data-import-mode=\"replace\"")&&mainSource.includes("showInsertDialog('현재 서식 목록 바꾸기'"),'Custom style import does not support safe append/replace choices with replacement confirmation.');
+  assert(styleSource.includes('.custom-format-transfer')&&mainSource.includes('data-custom-format-export')&&mainSource.includes('data-custom-format-import'),'Custom style backup controls are missing from Settings.');
+  assert(mainSource.includes("APP_SETTINGS_BACKUP_EXTENSION='.zzsettings'")&&mainSource.includes('safePortableSettings(value)')&&mainSource.includes('isPortableSettingKey(key)'),'Whole user-settings backups lack a dedicated extension or strict key/schema validation.');
+  assert(mainSource.includes("showInsertDialog('현재 사용자 설정 바꾸기'")&&mainSource.includes("chooseCustomFormatImportMode('settings')"),'Replacing imported user settings is not separately confirmed.');
+  assert(mainSource.includes("if(!snapshot?.files?.length||state.files.length)return"),'An empty workspace can still offer a misleading zero-document recovery.');
+  assert(mainSource.includes('pendingPreviewTypingFormats.has(command)')&&mainSource.includes("breakSpan.dataset.typingBreak='1'"),'Collapsed-caret formatting cannot be reliably canceled before typing.');
+  assert(mainSource.includes('sidebarDraggedFile(sidebarDragItem)')&&mainSource.includes("els.preview.classList.add('sidebar-file-insert-target')"),'Uploaded sidebar assets cannot be dragged into the current document.');
+  assert(mainSource.includes('<p class="zz-embed-exit"><br></p>')&&styleSource.includes('.zz-embed-exit'),'Embedded HTML does not leave an editable caret target after the object.');
 }
 
 function auditContentSecurity(mainSource,indexSource){
@@ -358,7 +382,14 @@ function auditThemePaletteAndTableMenu(mainSource,indexSource,styleSource){
   assert(styleSource.includes('color:var(--t1);font-weight:750')&&!styleSource.includes('recovery-count) { color:#a7b09d'),'Recovery metadata still uses a hard-coded theme accent.');
   assert(mainSource.includes("inBold&&=style.fontWeight==='bold'||Number(style.fontWeight)>=600")&&!mainSource.includes("inBold&&=!!(element.closest('strong,b')"),'Preview formatting state still ignores nested reset styles.');
   assert(mainSource.includes('tailRange.setEndAfter(host)')&&!mainSource.includes('tailHost=tail.childNodes.length?host.cloneNode(false):null'),'Caret formatting exit can still recursively nest reset spans.');
-  assert(mainSource.includes('if(!active)return false;')&&mainSource.includes("bold:pointStyle.fontWeight==='bold'||Number(pointStyle.fontWeight)>=600"),'Caret formatting exit does not respect an already-reset inner run.');
+  assert(mainSource.includes('previousCaretElement')&&mainSource.includes('next.setStart(breakSpan.firstChild,0);next.setEnd(breakSpan.firstChild,1)'),'Caret formatting exit misses a formatted run immediately before a boundary caret or leaves Chromium\'s pending typing style active.');
+  assert(mainSource.includes("if(origin?.closest?.('[data-typing-break]'))return;"),'Inline-format inheritance can pull a deliberately unformatted caret back into the previous style.');
+  assert(mainSource.includes("marker.removeAttribute('data-typing-break')")&&mainSource.includes("textNode.data.replace(/\\u200B/g,'')"),'The neutral typing run is removed before Chromium commits the first unformatted character.');
+  assert(mainSource.includes("['insertText','insertReplacementText','insertCompositionText']")&&mainSource.includes('marker.textContent=event.data'),'The first character after a collapsed-caret format exit can still be routed back into Chromium\'s previous typing command.');
+  assert(mainSource.includes("bold:element=>element.matches('strong,b')||element.style.fontWeight==='bold'")&&mainSource.includes("preserveWith(preserve.underline,'u'"),'Collapsed-caret toggles still confuse inherited formatting with its source or discard other active formats.');
+  assert(mainSource.includes('async function insertTextAsset(file)')&&mainSource.includes('async function insertMarkdownAsset(file)')&&mainSource.includes('name="zz-html-mode" value="preview"')&&mainSource.includes('name="zz-html-mode" value="code"')&&!mainSource.includes('name="zz-html-mode" value="text"'),'Insert-file flow does not offer the intended purpose-based text, Markdown, and HTML choices.');
+  assert(indexSource.includes('id="insert-file-input" accept=".md,.markdown,'),'Markdown files cannot be selected for insertion into the current document.');
+  assert(styleSource.includes('.home-merge-workflow .home-merge-list { flex:0 1 auto;min-height:0;max-height:320px;margin-bottom:4px;overflow:auto; }'),'Home merge list is not bounded with scrolling above its action buttons.');
   assert(mainSource.includes("const wholeTable=!!e.target.closest('.table-move-handle')")&&mainSource.includes('showMenu(e,e.target,{wholeTable})'),'The table move handle does not open a whole-table context menu.');
   assert(mainSource.includes("menu.innerHTML=wholeTable?")&&mainSource.includes('표 복사')&&mainSource.includes('표 형태 초기화'),'The whole-table context menu is missing table-scoped actions.');
 }
@@ -445,6 +476,7 @@ auditPerformanceGuards(mainSource);
 auditLifecycleStability(mainSource);
 auditEmbeddedObjectEditing(mainSource,styleSource);
 auditResourceIntegrity(mainSource,indexSource,lockSource);
+auditCustomFormatBackup(mainSource,styleSource);
 auditContentSecurity(mainSource,indexSource);
 auditPreviewLocalization(mainSource);
 auditThemePaletteAndTableMenu(mainSource,indexSource,styleSource);

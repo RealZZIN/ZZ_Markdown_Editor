@@ -638,6 +638,24 @@ function renderEmbeddedSheet(attrsRaw,payload){
   const limit=truncated?`<div class="zz-sheet-limit">${uiLanguage==='en'?`This large sheet shows only ${visibleRowCount} rows × ${visibleCols} columns. Saved data is preserved.`:`큰 시트라 화면에는 ${visibleRowCount}행 × ${visibleCols}열만 표시합니다. 저장 데이터는 유지됩니다.`}</div>`:'';
   return `<div class="zz-sheet" contenteditable="false" aria-readonly="true" tabindex="0" role="group" aria-label="${previewUiText('스프레드시트','Spreadsheet')}" data-embed-source="${htmlEsc(encodeURIComponent(source))}" style="width:${width}px;height:${height}px;${scroll?'':'overflow:hidden;'}--sheet-zoom:${zoom}"><div class="zz-embed-head"><span>${htmlEsc(attrs.name||previewUiText('스프레드시트','Spreadsheet'))}</span><span>${htmlEsc(attrs.sheet||'Sheet1')} · ${htmlEsc(attrs.range||previewUiText('전체','All'))}</span></div>${table}${limit}</div>`;
 }
+function prepareEmbeddedHtml(html,frameId){
+  const documentNode=new DOMParser().parseFromString(String(html||''),'text/html');
+  // Preserve the uploaded page's native script order and shared global scope.
+  // The frame is already isolated without same-origin access. Rebuilding each
+  // script through a separate Function breaks pages whose event handlers use
+  // top-level const/let state. Remove only a page CSP that could block the
+  // editor-owned resize/delete bridge inside this sandboxed preview.
+  documentNode.querySelectorAll('meta[http-equiv]').forEach(meta=>{
+    if(meta.getAttribute('http-equiv')?.toLowerCase()==='content-security-policy')meta.remove();
+  });
+  const scrollbarStyle=documentNode.createElement('style');
+  scrollbarStyle.textContent=`html{scrollbar-width:thin;scrollbar-color:#7778 transparent}::-webkit-scrollbar{width:10px;height:10px}::-webkit-scrollbar-track{background:transparent}::-webkit-scrollbar-thumb{background:#7778;border:2px solid transparent;border-radius:999px;background-clip:padding-box}::-webkit-scrollbar-thumb:hover{background:#777;background-clip:padding-box}`;
+  documentNode.head.append(scrollbarStyle);
+  const runtime=documentNode.createElement('script');runtime.type='application/json';runtime.id='zz-html-runtime';runtime.textContent=zzEncodePayload(JSON.stringify({frameId,scripts:[],events:[]}));
+  const bridge=documentNode.createElement('script');bridge.src=new URL('src/html-frame-bridge.js',location.href).href;
+  documentNode.body.append(runtime,bridge);
+  return `<!doctype html>${documentNode.documentElement.outerHTML}`;
+}
 function renderEmbeddedHtml(attrsRaw,payload){
   const attrs=parseZzAttributes(attrsRaw),source=`<!-- zz:html${attrsRaw} -->\n${payload}\n<!-- /zz:html -->`;
   // srcdoc is escaped as an attribute below, so rewriting closing script tags
@@ -645,10 +663,39 @@ function renderEmbeddedHtml(attrsRaw,payload){
   // scripts and forms may work, but without allow-same-origin they cannot read
   // the editor's DOM, storage, or cookies.
   const html=zzDecodePayload(payload);
-  const width=Math.max(280,Number(attrs.width)||720),height=Math.max(180,Number(attrs.height)||420);
+  const requestedWidth=Number(attrs.width);
+  const width=Number.isFinite(requestedWidth)&&requestedWidth>0?Math.max(280,requestedWidth):null;
+  const height=Math.max(180,Number(attrs.height)||560);
   const title=attrs.name||previewUiText('HTML 미리보기','HTML preview');
-  return `<div class="zz-html-embed" contenteditable="false" aria-readonly="true" tabindex="0" role="group" aria-label="${htmlEsc(title)}" data-embed-source="${htmlEsc(encodeURIComponent(source))}" style="width:${width}px;height:${height}px"><div class="zz-embed-head"><span>${htmlEsc(title)}</span><span>${previewUiText('격리 실행','Sandboxed')}</span></div><iframe class="zz-html-frame" scrolling="yes" sandbox="allow-forms allow-scripts" srcdoc="${htmlEsc(html)}" title="${htmlEsc(title)}"></iframe></div>`;
+  const frameId=`zz-html-${++embeddedHtmlFrameSequence}-${crypto.randomUUID?.()||Math.random().toString(36).slice(2)}`;
+  const bridged=prepareEmbeddedHtml(html,frameId);
+  const documentUrl=`data:text/html;base64,${zzEncodePayload(bridged)}`;
+  const widthStyle=width&&width!==720?`min(100%,${width}px)`:'100%';
+  return `<div class="zz-html-embed" contenteditable="false" aria-readonly="true" tabindex="0" role="group" aria-label="${htmlEsc(title)}" data-embed-source="${htmlEsc(encodeURIComponent(source))}" data-html-auto-height="0" style="width:${widthStyle};height:${height}px"><div class="zz-embed-head"><span>${htmlEsc(title)}</span><span>${previewUiText('격리 실행','Sandboxed')}</span></div><iframe class="zz-html-frame" data-html-frame-id="${frameId}" scrolling="yes" sandbox="allow-forms allow-scripts" src="${documentUrl}" title="${htmlEsc(title)}"></iframe></div><p class="zz-embed-exit"><br></p>`;
 }
+let embeddedHtmlFrameSequence=0;
+window.addEventListener('message',event=>{
+  const data=event.data;
+  if(!data||typeof data.id!=='string')return;
+  const frame=els.preview?.querySelector?.(`.zz-html-frame[data-html-frame-id="${CSS.escape(data.id)}"]`);
+  // The untrusted frame receives a per-render nonce and can resize only its
+  // own matching host. Some sandboxed srcdoc implementations expose a proxy
+  // Window object that is not strictly equal to contentWindow, so the nonce is
+  // the reliable association here.
+  if(!frame)return;
+  const embed=frame.closest('.zz-html-embed');
+  if(data.type==='zz-html-object-key'){
+    if(!embed)return;
+    clearClickMove();clickMoveElement=embed;embed.classList.add('move-selected');embed.setAttribute('aria-selected','true');
+    window.getSelection()?.removeAllRanges();
+    if(data.key==='delete')deleteSelectedPreviewElement();
+    return;
+  }
+  if(data.type!=='zz-html-size')return;
+  if(!embed||embed.dataset.htmlAutoHeight==='0')return;
+  const contentHeight=Math.max(180,Math.min(6000,Math.ceil(Number(data.height)||0)));
+  embed.style.height=`${contentHeight+35}px`;
+});
 function renderEmbeddedDocument(name,mode,start=1,end=20){
   const file=state.files.find(item=>item.name===name||item.path===name||item.name.replace(/\.md$/i,'')===name.replace(/\.md$/i,''));
   const syntax=`[[${name}!${mode}${mode==='MINI'?`:${start}-${end}`:''}]]`;
@@ -1173,7 +1220,7 @@ function sanitizeDocumentHtml(value){
     const trusted=frame.classList.contains('zz-html-frame')&&frame.getAttribute('sandbox')==='allow-forms allow-scripts';
     if(!trusted){frame.remove();return}
     [...frame.attributes].forEach(attribute=>{
-      if(!['class','sandbox','srcdoc','title'].includes(attribute.name.toLowerCase()))frame.removeAttribute(attribute.name);
+      if(!['class','sandbox','srcdoc','src','title','scrolling','data-html-frame-id'].includes(attribute.name.toLowerCase()))frame.removeAttribute(attribute.name);
     });
   });
   template.content.querySelectorAll('*').forEach(node=>{
@@ -1183,6 +1230,7 @@ function sanitizeDocumentHtml(value){
         node.removeAttribute(attribute.name);return;
       }
       if(['href','xlink:href','src','poster'].includes(name)){
+        if(node.matches('iframe.zz-html-frame[sandbox="allow-forms allow-scripts"]')&&name==='src'&&/^data:text\/html;base64,/i.test(attribute.value))return;
         const image=node.tagName==='IMG'&&name==='src';
         if(!safeDocumentUrl(attribute.value,{image}))node.removeAttribute(attribute.name);
         return;
@@ -1812,6 +1860,45 @@ function makeMoveHandle(title='드래그해서 위치 이동'){
   handle.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();handle.click()}};
   return handle;
 }
+function updateEmbedSourceSize(block,width,height){
+  if(!block?.dataset.embedSource)return;
+  let source='';
+  try{source=decodeURIComponent(block.dataset.embedSource)}catch{return}
+  if(!/^<!--\s*zz:(?:html|sheet)\b/i.test(source))return;
+  source=source.replace(/^<!--\s*(zz:(?:html|sheet))\b([^>]*)-->/i,(_,kind,raw)=>{
+    const withoutSize=raw.replace(/\s+(?:width|height)\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi,'');
+    return `<!-- ${kind}${withoutSize} width="${Math.round(width)}" height="${Math.round(height)}" -->`;
+  });
+  block.dataset.embedSource=encodeURIComponent(source);
+}
+function addObjectResizeHandle(block){
+  if(!block||block.querySelector(':scope > .object-resize-handle'))return;
+  const handle=document.createElement('span');
+  handle.className='object-resize-handle';handle.contentEditable='false';handle.setAttribute('aria-hidden','true');
+  handle.title=previewUiText('가로·세로 크기 조절','Resize width and height');
+  handle.addEventListener('pointerdown',event=>{
+    if(event.button!==0)return;
+    event.preventDefault();event.stopPropagation();
+    const rect=block.getBoundingClientRect(),startX=event.clientX,startY=event.clientY,startWidth=rect.width,startHeight=rect.height;
+    block.dataset.htmlAutoHeight='0';block.classList.add('object-resizing');handle.setPointerCapture?.(event.pointerId);
+    const move=moveEvent=>{
+      const maxWidth=Math.max(280,els.preview.clientWidth-24);
+      block.style.width=`${Math.max(280,Math.min(maxWidth,startWidth+moveEvent.clientX-startX))}px`;
+      block.style.height=`${Math.max(150,startHeight+moveEvent.clientY-startY)}px`;
+    };
+    const end=()=>{
+      handle.removeEventListener('pointermove',move);handle.removeEventListener('pointerup',end);handle.removeEventListener('pointercancel',end);
+      block.classList.remove('object-resizing');
+      const finalRect=block.getBoundingClientRect();
+      updateEmbedSourceSize(block,finalRect.width,finalRect.height);
+      const pre=block.matches('.code-block')?block.querySelector(':scope > pre'):null;
+      if(pre){pre.style.width=`${Math.round(finalRect.width)}px`;pre.style.height=`${Math.round(Math.max(120,finalRect.height-35))}px`}
+      syncFromPreview();pushHistory(true);
+    };
+    handle.addEventListener('pointermove',move);handle.addEventListener('pointerup',end);handle.addEventListener('pointercancel',end);
+  });
+  block.appendChild(handle);
+}
 function decorateCodeBlocks(container){
   scopedElements(container,'pre').forEach(pre=>{
     if(pre.closest('.code-block'))return;
@@ -1823,6 +1910,7 @@ function decorateCodeBlocks(container){
     head.className='code-head';
     head.contentEditable='false';
     const language=codeLanguage(code);
+    if(language==='html'||language==='xml')wrap.classList.add('code-wrap-full');
     const main=document.createElement('span');main.className='code-head-main';
     const collapse=document.createElement('button');collapse.type='button';collapse.className='code-collapse';collapse.title=previewUiText('코드블록 접기','Collapse code block');collapse.setAttribute('aria-label',collapse.title);collapse.setAttribute('aria-expanded','true');collapse.innerHTML='<span class="code-collapse-icon" aria-hidden="true">▾</span>';
     collapse.onclick=e=>{e.preventDefault();e.stopPropagation();const collapsed=wrap.classList.toggle('collapsed');const title=collapsed?previewUiText('코드블록 펼치기','Expand code block'):previewUiText('코드블록 접기','Collapse code block');collapse.setAttribute('aria-expanded',String(!collapsed));collapse.setAttribute('aria-label',title);collapse.title=title};
@@ -1842,6 +1930,7 @@ function decorateCodeBlocks(container){
     }
     pre.before(wrap);
     wrap.append(head,pre);
+    if(container===els.preview||els.preview.contains(pre))addObjectResizeHandle(wrap);
   });
 }
 function scopedElements(root,selector){
@@ -1871,6 +1960,7 @@ function addMovableElements(root){
     const handle=makeMoveHandle(uiLanguage==='en'?englishMoveTitle:`${label} 위치 이동`);
     handle.classList.add('unique-block-move-handle');
     block.appendChild(handle);
+    if(block.matches('.zz-sheet,.zz-html-embed,.zz-doc-embed'))addObjectResizeHandle(block);
   });
   scopedElements(root,'img,a,code:not(pre code),hr,.zz-math,.zz-form-control,mark.obsidian-highlight').forEach(el=>{
     if(el.matches('a.zz-toc-link')||el.closest('.zz-toc')){
@@ -2486,7 +2576,7 @@ document.addEventListener('contextmenu',e=>{
   }
 },true);
 els.preview.addEventListener('dblclick',event=>{
-  const block=event.target.closest('.zz-html-embed[data-embed-source]');
+  const block=event.target.closest('.zz-sheet[data-embed-source],.zz-html-embed[data-embed-source],.zz-doc-embed[data-embed-source],.code-block');
   if(!block||!els.preview.contains(block))return;
   event.preventDefault();event.stopPropagation();clearClickMove();
   clickMoveElement=block;block.classList.add('move-selected');block.setAttribute('aria-selected','true');
@@ -3318,6 +3408,7 @@ function normalizeClickedPreviewCaret(event){
 }
 els.preview.addEventListener('pointerdown',e=>{
   if(e.button!==0||e.target.closest('.block-move-handle,.form-move-handle,.zz-form-control input,.zz-form-control select,.zz-form-control button'))return;
+  pendingPreviewTypingFormats.clear();
   const range=previewRangeOutsideMath(document.caretRangeFromPoint?.(e.clientX,e.clientY),e.clientX);
   if(range&&els.preview.contains(range.commonAncestorContainer)){
     state.lastInsertionSurface='preview';
@@ -3461,6 +3552,11 @@ document.addEventListener('mousedown',e=>{
 });
 document.addEventListener('keydown',e=>{
   if(e.key==='Escape'){clearClickMove();selectPreviewImage(null);return}
+  if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='a'&&clickMoveElement&&els.preview.contains(clickMoveElement)&&clickMoveElement.matches('.zz-sheet,.zz-html-embed,.zz-doc-embed,.code-block')){
+    e.preventDefault();e.stopImmediatePropagation();
+    els.preview.focus({preventScroll:true});window.getSelection()?.removeAllRanges();
+    return;
+  }
   if((e.key==='Delete'||e.key==='Backspace')&&clickMoveElement&&els.preview.contains(clickMoveElement)&&!clickMoveElement.matches('table,img')){
     if(clickMoveElement.matches('.zz-math')){
       // A rendered formula is contenteditable=false. Native deletion may
@@ -6821,7 +6917,14 @@ function renderMergeList(skipPreview=false){
   }else els.mergeList.innerHTML=`<div class="muted merge-search-empty">${uiLanguage==='en'?'No matching documents.':'일치하는 문서가 없습니다.'}</div>`;
   updateMergeToggleAll();if(!skipPreview)updateMergePreview();
 }
-els.mergeSearch?.addEventListener('input',()=>renderMergeList(true));
+let mergeSearchTimer=0;
+els.mergeSearch?.addEventListener('input',()=>{
+  clearTimeout(mergeSearchTimer);
+  // Rebuilding the nested merge tree for every keydown makes a large
+  // workspace feel sticky. Keep the field immediate and coalesce only the
+  // derived list work at the end of a short typing burst.
+  mergeSearchTimer=setTimeout(()=>{mergeSearchTimer=0;renderMergeList(true)},90);
+});
 const mergeOrderDialog=$('merge-order-dialog');
 function closeMergeOrderDialog(){if(mergeOrderDialog)mergeOrderDialog.hidden=true}
 $('merge-order-open')?.addEventListener('click',()=>{renderMergeOrderList();mergeOrderDialog.hidden=false;requestAnimationFrame(()=>mergeOrderDialog.querySelector('.merge-order-grip')?.focus())});
@@ -7611,7 +7714,7 @@ function cleanPreviewHtml(root,{preserveMath=false}={}){
     link.replaceWith(document.createTextNode(`[[${target}${label&&label!==file&&label!==link.dataset.wikiHeading?`|${label}`:''}]]`));
   });
   root.querySelectorAll('mark.obsidian-highlight').forEach(mark=>mark.replaceWith(document.createTextNode(`==${mark.textContent||''}==`)));
-  root.querySelectorAll('.block-move-handle,.form-move-handle,.code-head').forEach(el=>el.remove());
+  root.querySelectorAll('.block-move-handle,.form-move-handle,.code-head,.object-resize-handle').forEach(el=>el.remove());
   root.querySelectorAll('.code-block').forEach(wrap=>{
     const pre=wrap.querySelector(':scope > pre');
     if(pre)wrap.replaceWith(pre);
@@ -7725,7 +7828,7 @@ function cachePreviewHistorySnapshot(){
   // normal renderer when undone.
   if(!source||source.length>PREVIEW_HISTORY_SNAPSHOT_CHAR_LIMIT||previewHistorySnapshots.has(source)||!els.preview.hasChildNodes()||els.preview.getElementsByTagName('*').length>PREVIEW_HISTORY_SNAPSHOT_ELEMENT_LIMIT)return;
   const snapshot=els.preview.cloneNode(true);
-  snapshot.querySelectorAll('.tbl-resize-handle,.tbl-row-resize-handle,.tbl-table-resize-handle,.img-resize-handle,.table-filter-button,.block-move-handle,.unique-block-move-handle').forEach(node=>node.remove());
+  snapshot.querySelectorAll('.tbl-resize-handle,.tbl-row-resize-handle,.tbl-table-resize-handle,.img-resize-handle,.object-resize-handle,.table-filter-button,.block-move-handle,.unique-block-move-handle').forEach(node=>node.remove());
   snapshot.querySelectorAll('[data-resize-ready]').forEach(node=>node.removeAttribute('data-resize-ready'));
   snapshot.querySelectorAll('img').forEach(img=>img.classList.remove('img-resizing','img-selected'));
   previewHistorySnapshots.set(source,snapshot);
@@ -10728,6 +10831,30 @@ els.list.addEventListener('drop',event=>{
   if(validSidebarDrop(item,destination))moveSidebarItem(item,destination);
   els.app.classList.remove('drag');
 });
+function sidebarDraggedFile(item){
+  const entry=item?.file;if(!entry)return null;
+  if(entry.assetFile instanceof Blob)return entry.assetFile;
+  const asset=state.assets.get(entry.path)||state.assets.get(String(entry.path||'').replace(/\\/g,'/'));
+  if(asset instanceof Blob)return asset;
+  if(typeof entry.text==='string')return new File([entry.text],entry.originalName||entry.name||'document.txt',{type:'text/plain'});
+  return null;
+}
+els.preview.addEventListener('dragover',event=>{
+  const file=sidebarDraggedFile(sidebarDragItem);if(!file)return;
+  event.preventDefault();event.stopImmediatePropagation();event.dataTransfer.dropEffect='copy';
+  els.preview.classList.add('sidebar-file-insert-target');
+},true);
+els.preview.addEventListener('dragleave',event=>{
+  if(!els.preview.contains(event.relatedTarget))els.preview.classList.remove('sidebar-file-insert-target');
+},true);
+els.preview.addEventListener('drop',async event=>{
+  const file=sidebarDraggedFile(sidebarDragItem);if(!file)return;
+  event.preventDefault();event.stopImmediatePropagation();
+  const range=document.caretRangeFromPoint?.(event.clientX,event.clientY);
+  if(range&&els.preview.contains(range.commonAncestorContainer)){state.lastInsertionSurface='preview';state.savedPreviewRange=range.cloneRange()}
+  sidebarDragItem=null;els.preview.classList.remove('sidebar-file-insert-target');els.app.classList.remove('drag');
+  await insertFilesIntoDocument([file]);
+},true);
 const documentDropZones=$('document-drop-zones');
 documentDropZones.addEventListener('dragover',event=>{
   if(!sidebarDragItem?.file)return;
@@ -10986,7 +11113,10 @@ function filterConvertList(){
   let visible=0;
   els.convertList.querySelectorAll('.convert-item').forEach(row=>{
     const show=!query||row.textContent.toLocaleLowerCase().includes(query);
-    row.hidden=!show;if(show)visible++;
+    // Some component rules explicitly set display:flex and can override the
+    // browser's low-specificity [hidden] rule. Set display as well so filtered
+    // rows are actually removed from layout and accessibility hit-testing.
+    row.hidden=!show;row.style.display=show?'':'none';if(show)visible++;
   });
   let empty=els.convertList.querySelector(':scope > .convert-search-empty');
   if(!visible&&state.files.length){
@@ -10994,7 +11124,11 @@ function filterConvertList(){
     empty.textContent=uiLanguage==='en'?'No matching documents.':'일치하는 문서가 없습니다.';
   }else empty?.remove();
 }
-els.convertSearch?.addEventListener('input',filterConvertList);
+let convertSearchFrame=0;
+els.convertSearch?.addEventListener('input',()=>{
+  if(convertSearchFrame)return;
+  convertSearchFrame=requestAnimationFrame(()=>{convertSearchFrame=0;filterConvertList()});
+});
 $('convert-run-selected').onclick=runSelectedConvert;
 function explicitInlineFormatHost(element){
   if(!element||element.nodeType!==1)return null;
@@ -11025,6 +11159,9 @@ function inheritPreviewInlineFormatBeforeInput(e){
   const range=selection.getRangeAt(0);
   if(!range.collapsed||!els.preview.contains(range.commonAncestorContainer))return;
   const origin=range.startContainer.nodeType===1?range.startContainer:range.startContainer.parentElement;
+  // A toolbar toggle deliberately places the caret in this neutral marker.
+  // Do not immediately inherit the formatting we just exited.
+  if(origin?.closest?.('[data-typing-break]'))return;
   if(origin?.closest?.('pre,code,.code-head')||origin?.closest?.('span[style],font[color],strong,b,em,i,u,mark,s,del'))return;
   const formatHost=previousInlineFormatHostAtCaret(range);
   if(!formatHost||!els.preview.contains(formatHost))return;
@@ -13124,6 +13261,7 @@ function styleTableTextSelection(styleName,value,selection=tableFormatTextParts(
   }
   syncFromPreview();scheduleFormatScrollRestore(scrollSnapshot);return true;
 }
+const pendingPreviewTypingFormats=new Set();
 function applyPreviewCommand(command,value=null){
   const commandScrollSnapshot=captureFormatScrollSnapshot();
   const align={justifyLeft:'left',justifyCenter:'center',justifyRight:'right',justifyFull:'justify'}[command];
@@ -13173,10 +13311,12 @@ function applyPreviewCommand(command,value=null){
   // A caret is not a formatting selection. Never insert a placeholder when a
   // mobile toolbar tap has collapsed the user's native text selection.
   if(range.collapsed){
-    if(exitPreviewInlineFormatAtCaret(range,command))return true;
+    const pending=pendingPreviewTypingFormats.has(command);
+    if(exitPreviewInlineFormatAtCaret(range,command,pending)){pendingPreviewTypingFormats.delete(command);return true}
     els.preview.focus({preventScroll:true});
     const selection=window.getSelection();selection.removeAllRanges();selection.addRange(range);
     document.execCommand(command,false,value);
+    if(inline)pendingPreviewTypingFormats.add(command);
     rememberPreviewRange();updatePreviewFormatButtons(previewRange()||range);
     return true;
   }
@@ -13201,43 +13341,113 @@ function applyPreviewCommand(command,value=null){
   scheduleFormatScrollRestore(commandScrollSnapshot);
   return true;
 }
-function exitPreviewInlineFormatAtCaret(range,command){
-  const point=range.startContainer.nodeType===Node.ELEMENT_NODE?range.startContainer:range.startContainer.parentElement;
-  if(!point||point===els.preview)return false;
-  const pointStyle=getComputedStyle(point);
-  const active={
-    bold:pointStyle.fontWeight==='bold'||Number(pointStyle.fontWeight)>=600,
-    italic:pointStyle.fontStyle==='italic'||pointStyle.fontStyle==='oblique',
-    underline:pointStyle.textDecorationLine.includes('underline'),
-    strikeThrough:pointStyle.textDecorationLine.includes('line-through')
-  }[command];
-  if(!active)return false;
+function exitPreviewInlineFormatAtCaret(range,command,forcePending=false){
+  const ownDecoration=element=>`${element.style.textDecoration||''} ${element.style.textDecorationLine||''}`;
   const tests={
-    bold:element=>element.matches('strong,b')||Number(getComputedStyle(element).fontWeight)>=600,
-    italic:element=>element.matches('em,i')||/italic|oblique/.test(getComputedStyle(element).fontStyle),
-    underline:element=>element.matches('u')||getComputedStyle(element).textDecorationLine.includes('underline'),
-    strikeThrough:element=>element.matches('s,strike,del')||getComputedStyle(element).textDecorationLine.includes('line-through')
+    bold:element=>element.matches('strong,b')||element.style.fontWeight==='bold'||Number(element.style.fontWeight)>=600,
+    italic:element=>element.matches('em,i')||/italic|oblique/.test(element.style.fontStyle),
+    underline:element=>element.matches('u')||ownDecoration(element).includes('underline'),
+    strikeThrough:element=>element.matches('s,strike,del')||ownDecoration(element).includes('line-through')
   };
   const test=tests[command];if(!test)return false;
-  let host=range.startContainer.nodeType===Node.ELEMENT_NODE?range.startContainer:range.startContainer.parentElement;
-  while(host&&host!==els.preview&&!test(host))host=host.parentElement;
-  if(!host||host===els.preview)return false;
+  const elementFromNode=node=>node?.nodeType===Node.ELEMENT_NODE?node:node?.parentElement;
+  const previousCaretElement=()=>{
+    let node=null;
+    if(range.startContainer.nodeType===Node.ELEMENT_NODE){
+      node=range.startContainer.childNodes[range.startOffset-1]||null;
+    }else if(range.startOffset===0){
+      node=range.startContainer.previousSibling;
+    }
+    while(node?.lastChild)node=node.lastChild;
+    return elementFromNode(node);
+  };
+  const candidates=[elementFromNode(range.startContainer),previousCaretElement()].filter(Boolean);
+  let host=null,point=null;
+  for(const candidate of candidates){
+    let current=candidate;
+    while(current&&current!==els.preview&&!test(current))current=current.parentElement;
+    if(current&&current!==els.preview){host=current;point=candidate;break}
+  }
+  if(!host){
+    // execCommand can keep a pending typing style without creating a wrapper.
+    // Toggling that browser state is not reliable in Chromium, so create the
+    // same neutral typing anchor used when leaving a real formatted run.
+    if(!forcePending&&!document.queryCommandState(command))return false;
+    pushPreviewFormatHistory();
+    const breakSpan=document.createElement('span');breakSpan.dataset.typingBreak='1';breakSpan.textContent='\u200B';
+    const insertRange=range.cloneRange();insertRange.insertNode(breakSpan);
+    const next=document.createRange();next.selectNodeContents(breakSpan);
+    const selection=window.getSelection();selection.removeAllRanges();selection.addRange(next);
+    state.savedPreviewRange=next.cloneRange();els.preview.focus({preventScroll:true});updatePreviewFormatButtons(next);
+    return true;
+  }
+  const pointStyle=getComputedStyle(point||host);
   pushPreviewFormatHistory();
   const tailRange=document.createRange();tailRange.setStart(range.startContainer,range.startOffset);tailRange.setEndAfter(host);
   const tail=tailRange.extractContents();
   const breakSpan=document.createElement('span');breakSpan.dataset.typingBreak='1';breakSpan.textContent='\u200B';
-  host.after(breakSpan);if(tail.childNodes.length)breakSpan.after(tail);
-  const next=document.createRange();next.setStart(breakSpan.firstChild,1);next.collapse(true);
+  host.after(breakSpan);
+  const preserve={
+    bold:command!=='bold'&&(pointStyle.fontWeight==='bold'||Number(pointStyle.fontWeight)>=600),
+    italic:command!=='italic'&&(pointStyle.fontStyle==='italic'||pointStyle.fontStyle==='oblique'),
+    underline:command!=='underline'&&pointStyle.textDecorationLine.includes('underline'),
+    strike:command!=='strikeThrough'&&pointStyle.textDecorationLine.includes('line-through')
+  };
+  let typingRoot=breakSpan;
+  const preserveWith=(enabled,tag,isPresent)=>{
+    if(!enabled||isPresent(getComputedStyle(breakSpan)))return;
+    const wrapper=document.createElement(tag);typingRoot.before(wrapper);wrapper.appendChild(typingRoot);typingRoot=wrapper;
+  };
+  preserveWith(preserve.bold,'strong',style=>style.fontWeight==='bold'||Number(style.fontWeight)>=600);
+  preserveWith(preserve.italic,'em',style=>style.fontStyle==='italic'||style.fontStyle==='oblique');
+  preserveWith(preserve.underline,'u',style=>style.textDecorationLine.includes('underline'));
+  preserveWith(preserve.strike,'s',style=>style.textDecorationLine.includes('line-through'));
+  if(tail.textContent||tail.querySelector('br,img,video,audio,table,.zz-math,.zz-form-control'))typingRoot.after(tail);
+  // Select the invisible anchor itself. Chromium can retain the previous
+  // execCommand typing context even after a collapsed caret is moved outside
+  // its wrapper; replacing an actual selected node starts a genuinely neutral
+  // run while remaining visually indistinguishable from a caret.
+  const next=document.createRange();next.setStart(breakSpan.firstChild,0);next.setEnd(breakSpan.firstChild,1);
   const selection=window.getSelection();selection.removeAllRanges();selection.addRange(next);state.savedPreviewRange=next.cloneRange();
   updatePreviewFormatButtons(next);els.preview.focus({preventScroll:true});
   return true;
 }
-els.preview.addEventListener('beforeinput',event=>{
-  if(!event.inputType?.startsWith('insert'))return;
+function previewTypingBreakAtSelection(){
   const selection=window.getSelection(),range=selection?.rangeCount?selection.getRangeAt(0):null;
-  const marker=(range?.startContainer.nodeType===Node.TEXT_NODE?range.startContainer.parentElement:range?.startContainer)?.closest?.('[data-typing-break]');
+  const markerFromRange=currentRange=>(currentRange?.startContainer.nodeType===Node.TEXT_NODE?currentRange.startContainer.parentElement:currentRange?.startContainer)?.closest?.('[data-typing-break]')||null;
+  // Chromium may move the live range back into the previous execCommand run
+  // immediately before beforeinput. The explicitly saved neutral range remains
+  // authoritative for this one transition.
+  return markerFromRange(range)||markerFromRange(state.savedPreviewRange);
+}
+els.preview.addEventListener('beforeinput',event=>{
+  if(!['insertText','insertReplacementText','insertCompositionText'].includes(event.inputType)||typeof event.data!=='string')return;
+  const marker=previewTypingBreakAtSelection();
+  if(!marker||!event.cancelable)return;
+  // Chromium keeps the previous execCommand typing state even after the live
+  // range is moved. Commit the first character directly into the neutral run
+  // so it cannot be routed back into the old bold/italic/underline/strike tag.
+  event.preventDefault();
+  marker.textContent=event.data;
+  if(event.inputType!=='insertCompositionText')marker.removeAttribute('data-typing-break');
+  const textNode=marker.firstChild,next=document.createRange();next.setStart(textNode,textNode.length);next.collapse(true);
+  const selection=window.getSelection();selection.removeAllRanges();selection.addRange(next);state.savedPreviewRange=next.cloneRange();
+  if(event.inputType!=='insertCompositionText')marker.dispatchEvent(new InputEvent('input',{bubbles:true,inputType:event.inputType,data:event.data}));
+},{capture:true});
+els.preview.addEventListener('compositionend',()=>previewTypingBreakAtSelection()?.removeAttribute('data-typing-break'),{capture:true});
+els.preview.addEventListener('input',()=>{
+  const selection=window.getSelection(),range=selection?.rangeCount?selection.getRangeAt(0):null;
+  const marker=previewTypingBreakAtSelection();
   if(!marker)return;
-  marker.textContent='';const next=document.createRange();next.selectNodeContents(marker);next.collapse(true);selection.removeAllRanges();selection.addRange(next);
+  // Keep the neutral run alive until the browser has inserted the first real
+  // character. Removing the zero-width anchor in beforeinput makes Chromium
+  // resolve the already-created insertion range back into the preceding
+  // formatted element.
+  const textNode=marker.firstChild,hadAnchor=marker.textContent.includes('\u200B'),offset=Math.max(0,range.startOffset-(hadAnchor?1:0));
+  if(hadAnchor)textNode.data=textNode.data.replace(/\u200B/g,'');
+  marker.removeAttribute('data-typing-break');
+  const next=document.createRange();next.setStart(textNode,Math.min(offset,textNode.length));next.collapse(true);
+  selection.removeAllRanges();selection.addRange(next);state.savedPreviewRange=next.cloneRange();
 },{capture:true});
 function setPreviewRangeAlignment(range,align){
   if(!range||!align)return false;
@@ -13876,6 +14086,107 @@ function saveCustomFormats(store){
   localStorage.setItem(CUSTOM_FORMAT_STORAGE_KEY,JSON.stringify(store));
   customFormatShortcutCache=new Map(store.presets.filter(preset=>preset.shortcut).map(preset=>[preset.shortcut,preset]));
   if(customFormatSavedWindow)renderCustomFormatSavedWindow();
+}
+const CUSTOM_FORMAT_BACKUP_EXTENSION='.zzstyles';
+const CUSTOM_FORMAT_BACKUP_MAX_BYTES=1024*1024;
+function safeCustomFormatBackupStore(value){
+  if(!value||typeof value!=='object'||value.version!==1||value.kind!=='zz-custom-formats')throw new Error('지원하지 않는 사용자 지정 서식 파일입니다.');
+  const source=value.data;if(!source||!Array.isArray(source.folders)||!Array.isArray(source.presets))throw new Error('사용자 지정 서식 데이터가 올바르지 않습니다.');
+  if(source.folders.length>500||source.presets.length>5000)throw new Error('저장된 서식 수가 허용 범위를 초과했습니다.');
+  const text=(input,max=120)=>String(input??'').replace(/[\u0000-\u001f\u007f]/g,' ').trim().slice(0,max);
+  const folders=source.folders.map(folder=>({id:text(folder?.id,80),name:text(folder?.name,120),collapsed:!!folder?.collapsed})).filter(folder=>folder.id&&folder.name);
+  const folderIds=new Set(folders.map(folder=>folder.id));
+  const presets=source.presets.map(preset=>{
+    if(!preset||typeof preset!=='object')return null;
+    const fields=Array.isArray(preset.fields)?preset.fields.filter(field=>CUSTOM_FORMAT_FIELDS.includes(field)):[];
+    const color=value=>/^#[0-9a-f]{6}$/i.test(value||'')?value.toLowerCase():'transparent';
+    const opacity=Number(preset.backgroundOpacity);
+    return{id:text(preset.id,80),name:text(preset.name,120),folderId:folderIds.has(preset.folderId)?preset.folderId:'',previewText:text(preset.previewText,120),shortcut:text(preset.shortcut,40),fields:[...new Set(fields)],blockTag:/^(p|h[1-6])$/.test(preset.blockTag)?preset.blockTag:'p',fontSize:Math.max(6,Math.min(160,Number(preset.fontSize)||14)),letterSpacing:Math.max(-5,Math.min(20,Number(preset.letterSpacing)||0)),color:color(preset.color),backgroundColor:color(preset.backgroundColor),backgroundOpacity:Number.isFinite(opacity)?Math.max(0,Math.min(100,opacity)):100,bold:!!preset.bold,italic:!!preset.italic,underline:!!preset.underline,strike:!!preset.strike,textAlign:['left','center','right','justify'].includes(preset.textAlign)?preset.textAlign:'left'};
+  }).filter(preset=>preset?.id&&preset.name&&preset.fields.length);
+  return{folders,presets};
+}
+function exportCustomFormats(){
+  const payload={kind:'zz-custom-formats',version:1,createdAt:new Date().toISOString(),data:loadCustomFormats()};
+  download(`ZZ-사용자지정서식-${new Date().toISOString().slice(0,10)}${CUSTOM_FORMAT_BACKUP_EXTENSION}`,JSON.stringify(payload,null,2),'application/json;charset=utf-8');
+}
+function mergeImportedCustomFormats(imported,current){
+  const folderMap=new Map();
+  const folders=imported.folders.map(folder=>{const id=customFormatId('folder');folderMap.set(folder.id,id);return{...folder,id}});
+  const presets=imported.presets.map(preset=>({...preset,id:customFormatId(),folderId:folderMap.get(preset.folderId)||''}));
+  return{folders:[...current.folders,...folders],presets:[...current.presets,...presets]};
+}
+function chooseCustomFormatImportMode(kind='formats'){
+  return new Promise(resolve=>{
+    const wrap=document.createElement('div');wrap.className='modal-backdrop';
+    const settings=kind==='settings';
+    wrap.innerHTML=`<div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="custom-format-import-title"><h3 id="custom-format-import-title">${settings?'사용자 설정 불러오기':'사용자 지정 서식 불러오기'}</h3><p>${settings?'가져온 설정을 비어 있는 항목에 추가하거나 현재 사용자 설정 전체를 바꿀 수 있습니다.':'가져온 서식을 현재 목록에 추가하거나, 현재 목록을 가져온 파일의 내용으로 바꿀 수 있습니다.'}</p><div class="modal-actions"><button class="tool" type="button" data-import-mode="cancel">취소</button><button class="tool" type="button" data-import-mode="append">${settings?'비어 있는 설정에 추가':'목록에 추가'}</button><button class="tool primary" type="button" data-import-mode="replace">${settings?'현재 설정 바꾸기':'현재 목록 바꾸기'}</button></div></div>`;
+    const close=value=>{wrap.remove();resolve(value)};
+    wrap.onclick=event=>{const mode=event.target.closest('[data-import-mode]')?.dataset.importMode;if(mode)close(mode==='cancel'?null:mode)};
+    document.body.appendChild(wrap);wrap.querySelector('[data-import-mode="append"]').focus();
+  });
+}
+async function importCustomFormats(file){
+  if(!file||file.size>CUSTOM_FORMAT_BACKUP_MAX_BYTES)throw new Error('1MB 이하의 .zzstyles 파일만 불러올 수 있습니다.');
+  if(!file.name.toLowerCase().endsWith(CUSTOM_FORMAT_BACKUP_EXTENSION))throw new Error('.zzstyles 파일을 선택해 주세요.');
+  let parsed;try{parsed=JSON.parse(await file.text())}catch{throw new Error('파일 내용을 읽을 수 없습니다. 올바른 .zzstyles 파일인지 확인해 주세요.')}
+  const imported=safeCustomFormatBackupStore(parsed),mode=await chooseCustomFormatImportMode();if(!mode)return null;
+  if(mode==='replace'){
+    const confirmed=await showInsertDialog('현재 서식 목록 바꾸기','<p>현재 저장된 사용자 지정 서식이 가져온 파일의 내용으로 바뀝니다. 계속할까요?</p>','바꾸기');
+    if(!confirmed)return null;
+  }
+  saveCustomFormats(mode==='append'?mergeImportedCustomFormats(imported,loadCustomFormats()):imported);
+  renderCustomFormatPanel();return{mode,count:imported.presets.length};
+}
+const APP_SETTINGS_BACKUP_EXTENSION='.zzsettings';
+const APP_SETTINGS_BACKUP_MAX_BYTES=2*1024*1024;
+function isPortableSettingKey(key){
+  return key===LANGUAGE_KEY||key===CUSTOM_FORMAT_STORAGE_KEY||[
+    /^md-theme$/,/^md-custom-theme-(?:bg|text)$/,/^md-option-[a-z0-9-]+$/,
+    /^md-document-[a-z0-9-]+$/,/^md-(?:sidebar|local|uploaded|image)-[a-z0-9-]+$/,
+    /^md-(?:sticky|missing|feature|guide|shortcut|custom-font)-[a-z0-9-]+$/
+  ].some(pattern=>pattern.test(key));
+}
+function portableSettingsSnapshot(){
+  const settings={};
+  for(let index=0;index<localStorage.length;index++){
+    const key=localStorage.key(index);if(!key||!isPortableSettingKey(key))continue;
+    const value=localStorage.getItem(key);if(typeof value==='string'&&value.length<=200000)settings[key]=value;
+  }
+  return settings;
+}
+function safePortableSettings(value){
+  if(!value||value.kind!=='zz-user-settings'||value.version!==1||typeof value.settings!=='object'||Array.isArray(value.settings))throw new Error('지원하지 않는 설정 파일입니다.');
+  const entries=Object.entries(value.settings);if(entries.length>300)throw new Error('설정 항목 수가 허용 범위를 초과했습니다.');
+  const settings={};let total=0;
+  for(const[key,raw]of entries){
+    if(!isPortableSettingKey(key)||typeof raw!=='string'||raw.length>200000)continue;
+    total+=key.length+raw.length;if(total>APP_SETTINGS_BACKUP_MAX_BYTES)throw new Error('설정 데이터가 너무 큽니다.');
+    if(key===CUSTOM_FORMAT_STORAGE_KEY){
+      let store;try{store=JSON.parse(raw)}catch{throw new Error('사용자 지정 서식 데이터가 올바르지 않습니다.')}
+      settings[key]=JSON.stringify(safeCustomFormatBackupStore({kind:'zz-custom-formats',version:1,data:store}));continue;
+    }
+    settings[key]=raw;
+  }
+  return settings;
+}
+function exportPortableSettings(){
+  const payload={kind:'zz-user-settings',version:1,createdAt:new Date().toISOString(),settings:portableSettingsSnapshot()};
+  download(`ZZ-사용자설정-${new Date().toISOString().slice(0,10)}${APP_SETTINGS_BACKUP_EXTENSION}`,JSON.stringify(payload,null,2),'application/json;charset=utf-8');
+}
+async function importPortableSettings(file){
+  if(!file||file.size>APP_SETTINGS_BACKUP_MAX_BYTES)throw new Error('2MB 이하의 .zzsettings 파일만 불러올 수 있습니다.');
+  if(!file.name.toLowerCase().endsWith(APP_SETTINGS_BACKUP_EXTENSION))throw new Error('.zzsettings 파일을 선택해 주세요.');
+  let parsed;try{parsed=JSON.parse(await file.text())}catch{throw new Error('파일 내용을 읽을 수 없습니다. 올바른 .zzsettings 파일인지 확인해 주세요.')}
+  const settings=safePortableSettings(parsed),mode=await chooseCustomFormatImportMode('settings');if(!mode)return null;
+  if(mode==='replace'){
+    const confirmed=await showInsertDialog('현재 사용자 설정 바꾸기','<p>현재 설정과 사용자 지정 서식이 가져온 파일의 내용으로 바뀝니다. 계속할까요?</p>','바꾸기');
+    if(!confirmed)return null;
+    const removable=[];for(let index=0;index<localStorage.length;index++){const key=localStorage.key(index);if(key&&isPortableSettingKey(key))removable.push(key)}
+    removable.forEach(key=>localStorage.removeItem(key));
+  }
+  let count=0;
+  Object.entries(settings).forEach(([key,value])=>{if(mode==='append'&&localStorage.getItem(key)!==null)return;localStorage.setItem(key,value);count++});
+  return{mode,count};
 }
 function customFormatColor(value,fallback){
   if(value==='transparent')return 'transparent';
@@ -16908,7 +17219,15 @@ function updatePreviewFormatButtons(range){
     inUnder&&=style.textDecorationLine.includes('underline');
     inStrike&&=style.textDecorationLine.includes('line-through');
   };
-  if(range.collapsed)inspect(range.startContainer);
+  if(range.collapsed){
+    inspect(range.startContainer);
+    // A collapsed caret can carry a pending typing format before any styled
+    // element exists. Use that browser state for the button and second click.
+    inBold=pendingPreviewTypingFormats.has('bold')||document.queryCommandState('bold');
+    inItalic=pendingPreviewTypingFormats.has('italic')||document.queryCommandState('italic');
+    inUnder=pendingPreviewTypingFormats.has('underline')||document.queryCommandState('underline');
+    inStrike=pendingPreviewTypingFormats.has('strikeThrough')||document.queryCommandState('strikeThrough');
+  }
   else{
     const root=range.commonAncestorContainer.nodeType===Node.TEXT_NODE?range.commonAncestorContainer.parentElement:range.commonAncestorContainer;
     const walker=document.createTreeWalker(root||els.preview,NodeFilter.SHOW_TEXT);
@@ -16997,14 +17316,22 @@ function updateFormatButtons(){
   $('fmt-strike').classList.toggle('active',inStrike);
   updateFormatButtons._last={inBold,inItalic,inUnder,inStrike};
 }
+function bindInlineFormatButton(id,command,fallback){
+  const button=$(id);let pointerHandled=false;
+  const apply=()=>{if(!applyPreviewCommand(command))fallback()};
+  // Run on the first pointer release. At this point the toolbar mousedown
+  // handler has already saved the caret, while waiting for a second click is
+  // neither required nor desirable for starting a typing format.
+  button.onpointerup=event=>{
+    if(event.button!==0)return;
+    pointerHandled=true;event.preventDefault();apply();
+  };
+  button.onclick=()=>{if(pointerHandled){pointerHandled=false;return}apply()};
+}
 // Bold: use <strong> when content has HTML (e.g. <u>), else **
-$('fmt-bold').onclick=()=>{
-  if(applyPreviewCommand('bold'))return;
-  toggleEmphasis('bold');
-};
-$('fmt-italic').onclick=()=>{if(!applyPreviewCommand('italic'))toggleEmphasis('italic')};
-$('fmt-underline').onclick=()=>{
-  if(applyPreviewCommand('underline'))return;
+bindInlineFormatButton('fmt-bold','bold',()=>toggleEmphasis('bold'));
+bindInlineFormatButton('fmt-italic','italic',()=>toggleEmphasis('italic'));
+bindInlineFormatButton('fmt-underline','underline',()=>{
   const sel=selectionText();
   let core=sel.text.trimEnd(),trail=sel.text.slice(core.length);
   // 마크다운 마커 안쪽에 <u> 삽입 (**bold** → **<u>bold</u>**)
@@ -17020,8 +17347,8 @@ $('fmt-underline').onclick=()=>{
     }
   }
   toggleWrap('<u>','</u>');
-};
-$('fmt-strike').onclick=()=>{if(!applyPreviewCommand('strikeThrough'))toggleWrap('~~','~~')};
+});
+bindInlineFormatButton('fmt-strike','strikeThrough',()=>toggleWrap('~~','~~'));
 let formatStateRefreshFrame=0;
 function scheduleFormatStateRefresh(){
   if(formatStateRefreshFrame)return;
@@ -18405,9 +18732,9 @@ const FEATURE_GUIDES={
     title:'사용자 지정 서식',
     description:'자주 쓰는 글자 모양을 이름으로 저장해 다시 쓰는 기능입니다.',
     render:()=>`<div class="feature-guide-example feature-guide-custom-format-steps">
-      <section><b>1. 원하는 모양을 이름으로 저장</b><p>노란 배경과 굵은 글씨를 만든 뒤 <strong>‘중요’</strong>라는 이름으로 저장합니다.</p><div class="feature-guide-before-after is-registering"><div><small>문서에서 만든 모양</small><mark>중요한 문장</mark></div><i>→</i><div><small>저장된 서식</small><button type="button" class="feature-guide-style-chip">중요</button></div></div></section>
-      <section><b>2. 다른 글에도 한 번에 적용</b><p>글을 드래그한 다음 저장된 <strong>‘중요’</strong>를 누르면 같은 모양으로 바뀝니다.</p><div class="feature-guide-before-after is-applying"><div><small>선택한 글</small><span>중요한 문장</span></div><i>→</i><div><small>적용 결과</small><mark>중요한 문장</mark></div></div></section>
-      <div class="feature-guide-format-choice"><button type="button"><b>새 서식</b><strong>처음부터 직접 만들기</strong><span>글자색·배경·크기·정렬을 직접 정합니다.</span></button><button type="button"><b>선택 서식 저장</b><strong>선택한 글 모양 가져오기</strong><span>지금 드래그한 글의 모양을 그대로 저장합니다.</span></button></div>
+      <section><b>1. 원하는 서식을 이름으로 저장</b><p>노란 배경과 굵은 텍스트를 적용한 뒤 <strong>‘중요’</strong>라는 이름으로 서식을 저장합니다.</p><div class="feature-guide-before-after is-registering"><div><small>사용자가 설정한 서식</small><mark>중요한 문장</mark></div><i>→</i><div><small>저장된 서식</small><button type="button" class="feature-guide-style-chip">중요</button></div></div></section>
+      <section><b>2. 다른 텍스트에도 한 번에 적용</b><p>텍스트를 드래그한 다음 저장된 <strong>‘중요’</strong>를 딸깍 누르면 같은 서식으로 바뀝니다.</p><div class="feature-guide-before-after is-applying"><div><small>드래그 한 텍스트</small><span>중요한 문장</span></div><i>→</i><div><small>적용 결과</small><mark>중요한 문장</mark></div></div></section>
+      <div class="feature-guide-format-choice"><button type="button"><b>새 서식</b><strong>처음부터 직접 만들기</strong><span>텍스트 색상·배경·크기·정렬을 직접 정합니다.</span></button><button type="button"><b>선택 서식 저장</b><strong>드래그 한 텍스트의 서식 가져오기</strong><span>현재 드래그한 텍스트의 서식을 저장합니다.</span></button></div>
     </div>`
   }
 };
@@ -18506,6 +18833,9 @@ const EN_TEXT={
   '왼쪽에서 MD 파일을 추가하면 여기에 표시됩니다.':'Add Markdown files from the left to see them here.',
   '변환할 문서':'Documents to convert','변환 결과':'Conversion result','병합할 파일':'Files to merge','병합 결과':'Merge result',
   '여러 문서 저장':'Save multiple documents','ZIP으로 저장':'Save as ZIP','변환한 문서를 한 파일로 묶습니다.':'Bundle converted documents into one file.','각각 저장':'Save separately','문서별 파일로 저장합니다.':'Save one file per document.','계속':'Continue','출력 형식':'Output format','병합 순서 변경':'Change merge order',
+  '사용자 지정 서식 백업':'Custom style backup','저장한 사용자 지정 서식과 폴더를 전용 파일로 보관하거나 다른 브라우저에서 이어서 사용할 수 있습니다.':'Keep saved custom styles and folders in a dedicated file or continue using them in another browser.','서식 파일 내보내기':'Export style file','서식 파일 불러오기':'Import style file','전용 확장자: .zzstyles · 실행 코드 없이 서식 정보만 저장합니다.':'Dedicated extension: .zzstyles · Stores style data only, without executable code.','사용자 지정 서식 불러오기':'Import custom styles','가져온 서식을 현재 목록에 추가하거나, 현재 목록을 가져온 파일의 내용으로 바꿀 수 있습니다.':'Add imported styles to the current list or replace the current list with the imported file.','목록에 추가':'Add to list','현재 목록 바꾸기':'Replace current list','현재 저장된 사용자 지정 서식이 가져온 파일의 내용으로 바뀝니다. 계속할까요?':'Your currently saved custom styles will be replaced by the imported file. Continue?','바꾸기':'Replace','서식 파일을 확인하는 중...':'Checking the style file…','불러오기를 취소했습니다.':'Import canceled.',
+  '사용자 설정 백업':'User settings backup','화면·편집 설정과 사용자 지정 서식을 한 파일로 보관하거나 다른 브라우저에서 이어서 사용할 수 있습니다.':'Keep display and editing settings with custom styles in one file, or continue using them in another browser.','설정 파일 내보내기':'Export settings file','설정 파일 불러오기':'Import settings file','전용 확장자: .zzsettings · 문서 내용과 실행 코드는 저장하지 않습니다.':'Dedicated extension: .zzsettings · Document content and executable code are not stored.','현재 사용자 설정 바꾸기':'Replace current user settings','현재 설정과 사용자 지정 서식이 가져온 파일의 내용으로 바뀝니다. 계속할까요?':'Your current settings and custom styles will be replaced with the imported file. Continue?','현재 사용자 설정과 사용자 지정 서식을 내보냈습니다.':'Exported the current user settings and custom styles.','설정 파일을 확인하는 중...':'Checking the settings file…',
+  '1. 원하는 서식을 이름으로 저장':'1. Save a style by name','노란 배경과 굵은 텍스트를 적용한 뒤':'After applying a yellow background and bold text, save the style as','라는 이름으로 서식을 저장합니다.':'.','서식을 저장합니다.':'Save the style.','사용자가 설정한 서식':'Style set by the user','2. 다른 텍스트에도 한 번에 적용':'2. Apply to other text at once','텍스트를 드래그한 다음 저장된':'Drag over text, then click the saved','를 딸깍 누르면 같은 서식으로 바뀝니다.':' to apply the same style.','드래그 한 텍스트':'Dragged text','텍스트 색상·배경·크기·정렬을 직접 정합니다.':'Set text color, background, size, and alignment.','드래그 한 텍스트의 서식 가져오기':'Capture formatting from dragged text','현재 드래그한 텍스트의 서식을 저장합니다.':'Save the formatting of the currently dragged text.','현재 서식 목록 바꾸기':'Replace current style list',
   '변환 영역 너비 조절':'Resize conversion panels','병합 영역 너비 조절':'Resize merge panels',
   'PDF, MD 또는 코드 파일을 여러 개 업로드하세요.':'Upload one or more PDF, Markdown, or code files.',
   '코드 파일은 언어별 코드블록으로 변환합니다.':'Code files are converted into language-specific code blocks.',
@@ -18579,7 +18909,7 @@ const EN_TEXT={
   '문서 탭에서는 제목이나 해시태그를 눌러 원하는 위치로 이동합니다.':'Use the Document tab to jump to a heading or hashtag.',
   '변환은 PDF와 Markdown 사이의 형식을 바꿉니다.':'Convert changes files between PDF and Markdown.',
   '편집은 내용을 작성하고, 병합은 여러 문서를 하나로 합칩니다.':'Edit lets you write content, while Merge combines multiple documents.',
-  '문서 열기·저장':'Open and save documents','문서를 만들고 불러오거나 작업 결과를 저장할 때 사용하는 도구입니다.':'Use these tools to create or open documents and save your work.',
+  '문서 열기·저장':'Open and save documents','문서를 만들고 불러오거나 작업 결과를 저장할 때 사용하는 도구입니다.':'Use these tools to create or open documents and save your work.','현재 위치에 파일 삽입':'Insert file at current position','내용으로 삽입':'Insert as content','코드 블록으로 삽입':'Insert as code block','화면으로 삽입':'Insert as rendered view','HTML 코드로 삽입':'Insert as HTML code','텍스트만 삽입':'Insert text only','미니 문서로 삽입':'Insert as embedded document','텍스트 파일 삽입':'Insert text file','Markdown 삽입':'Insert Markdown','태그를 제외하고 화면에 표시되는 글만 넣습니다.':'Insert only visible text without HTML tags.','웹 화면을 안전하게 실행해 문서 안에 표시합니다.':'Run the web page safely inside the document.','소스 전체를 줄바꿈되는 코드 블록으로 넣습니다.':'Insert the complete source in a wrapping code block.','파일의 글을 현재 위치에 그대로 넣습니다.':'Insert the file text directly at the current position.','줄바꿈과 공백을 보존하는 텍스트 코드 블록으로 넣습니다.':'Insert a text code block that preserves line breaks and spacing.','Markdown 내용을 현재 문서에 이어서 넣습니다.':'Append the Markdown content at the current position.','원본 문서를 별도로 보관하고 현재 위치에는 미니 문서로 표시합니다.':'Keep the source as a separate document and embed it at the current position.','원본 문서를 추가하지 못했습니다.':'The source document could not be added.',
   '새 문서, 열기, 파일 삽입, 닫기를 사용할 수 있습니다.':'Create a new document, open one, insert a file, or close it.',
   '버전 기록에서 이전 상태를 확인하고 저장 버튼으로 결과를 저장합니다.':'Review earlier states in Version history and save the result.',
   '작업 화면과 PDF에 사용할 색상 테마를 선택합니다.':'Choose the color theme used for the workspace and PDF output.',
@@ -19165,6 +19495,12 @@ async function showAppSettings(initialCategory='general'){
     <section class="app-settings-group app-settings-group-compact" data-settings-panel="document" data-settings-section="file-list" ${settingsCategory==='document'?'':'hidden'}><h4>파일 목록</h4>
       <div class="app-settings-section"><div><strong>스크롤 시 하위 폴더 고정</strong><p>파일 목록을 스크롤할 때 현재 하위 폴더 이름을 위쪽에 표시합니다.</p></div><label class="app-settings-switch"><input type="checkbox" data-sticky-subfolders ${stickySubfolderEnabled?'checked':''}><span></span></label></div>
     </section>
+    <section class="app-settings-group" data-settings-panel="document" data-settings-section="custom-format-transfer" ${settingsCategory==='document'?'':'hidden'}><h4>사용자 설정 백업</h4>
+      <p>화면·편집 설정과 사용자 지정 서식을 한 파일로 보관하거나 다른 브라우저에서 이어서 사용할 수 있습니다.</p>
+      <input type="file" data-custom-format-import-input accept=".zzsettings,application/json" hidden>
+      <div class="custom-format-transfer"><button type="button" data-custom-format-export>설정 파일 내보내기</button><button type="button" data-custom-format-import>설정 파일 불러오기</button></div>
+      <div class="custom-format-transfer-status" data-custom-format-transfer-status>전용 확장자: .zzsettings · 문서 내용과 실행 코드는 저장하지 않습니다.</div>
+    </section>
     <section class="app-settings-group" data-settings-panel="general" data-settings-section="guide" ${settingsCategory==='general'?'':'hidden'}><h4>가이드</h4>
       <div class="app-settings-section"><div><strong>기능 가이드 표시</strong><p>${guideInteractionCopy}</p></div><label class="app-settings-switch"><input type="checkbox" data-guide-enabled ${featureGuideEnabled?'checked':''}><span></span></label></div>
       <button class="app-settings-replay" type="button" data-guide-picker><span>가이드 다시 보기</span><small>목록에서 다시 볼 가이드를 선택합니다.</small></button>
@@ -19216,6 +19552,22 @@ async function showAppSettings(initialCategory='general'){
     stickySubfolderEnabled=event.target.checked;
     localStorage.setItem(STICKY_SUBFOLDER_KEY,stickySubfolderEnabled?'1':'0');
     els.list.classList.toggle('sticky-subfolders-enabled',stickySubfolderEnabled);
+  };
+  const formatImportInput=wrap.querySelector('[data-custom-format-import-input]');
+  const formatTransferStatus=wrap.querySelector('[data-custom-format-transfer-status]');
+  wrap.querySelector('[data-custom-format-export]').onclick=()=>{
+    exportPortableSettings();formatTransferStatus.textContent='현재 사용자 설정과 사용자 지정 서식을 내보냈습니다.';
+  };
+  wrap.querySelector('[data-custom-format-import]').onclick=()=>formatImportInput.click();
+  formatImportInput.onchange=async()=>{
+    const file=formatImportInput.files?.[0];if(!file)return;
+    formatTransferStatus.textContent='설정 파일을 확인하는 중...';
+    try{
+      const result=await importPortableSettings(file);
+      if(result){formatTransferStatus.textContent=result.mode==='append'?`${result.count}개 설정을 비어 있는 항목에 추가했습니다.`:`현재 사용자 설정을 ${result.count}개 항목으로 바꿨습니다.`;setTimeout(()=>location.reload(),250)}
+      else formatTransferStatus.textContent='불러오기를 취소했습니다.';
+    }catch(error){formatTransferStatus.textContent=error?.message||'설정 파일을 불러오지 못했습니다.'}
+    finally{formatImportInput.value=''}
   };
   const defaultSizeInput=wrap.querySelector('[data-document-default-size]');
   const defaultLineHeightInput=wrap.querySelector('[data-document-default-line-height]');
@@ -20748,6 +21100,7 @@ $('clear-bg-color').onclick=e=>{e.preventDefault();e.stopPropagation();applyPick
 
 const ZZ_DB_NAME='zz-md-workspace',ZZ_DB_VERSION=2,ZZ_EMERGENCY_WORKSPACE_KEY='zz-md-emergency-workspace-v1';
 let zzDbPromise=null,autosaveTimer=0,autosaveIdle=0,emergencySaveTimer=0,emergencySaveStartedAt=0,lastVersionFileKey='',lastVersionText=null,retainedRecoverySnapshot=null,lastWorkspaceAssetsSignature=null;
+let workspaceSaveInFlight=null,queuedWorkspaceSnapshot=null;
 const CUSTOM_FONT_ENABLED_KEY='md-custom-font-enabled',CUSTOM_FONT_ACTIVE_KEY='md-custom-font-active';
 let customFontEnabled=savedOption(CUSTOM_FONT_ENABLED_KEY,false),customFonts=[],customFontsLoaded=false;
 const customFontFaces=new Map();
@@ -20980,11 +21333,7 @@ function recoveryWorkspaceSnapshot(stored,emergency){
     assetRoots:{...(stored.assetRoots||{}),...(emergency.assetRoots||{})}
   };
 }
-async function saveWorkspaceSession(){
-  const snapshot=serializableWorkspace();
-  if(!snapshot.files.length&&retainedRecoverySnapshot?.files?.length)return;
-  if(snapshot.files.length)retainedRecoverySnapshot=null;
-  writeEmergencyWorkspace();
+async function persistWorkspaceSnapshot(snapshot){
   try{
     const assets=snapshot.assets;
     // Image/File blobs are immutable and usually unchanged while typing.
@@ -20993,7 +21342,37 @@ async function saveWorkspaceSession(){
     await persistWorkspaceAssets(assets);
     snapshot.assets=[];
     await zzStorePut('session','latest',snapshot);
-  }catch(_){}
+  }catch(error){
+    console.warn('Workspace autosave failed',error);
+  }
+}
+function startWorkspaceSaveDrain(){
+  if(workspaceSaveInFlight)return workspaceSaveInFlight;
+  workspaceSaveInFlight=(async()=>{
+    while(queuedWorkspaceSnapshot){
+      const next=queuedWorkspaceSnapshot;
+      queuedWorkspaceSnapshot=null;
+      await persistWorkspaceSnapshot(next);
+    }
+  })().finally(()=>{
+    workspaceSaveInFlight=null;
+    // A snapshot can be queued in the narrow promise-settlement window after
+    // the loop's final check. Start another drain instead of leaving it until
+    // an unrelated future edit happens to schedule the next autosave.
+    if(queuedWorkspaceSnapshot)startWorkspaceSaveDrain();
+  });
+  return workspaceSaveInFlight;
+}
+function saveWorkspaceSession(){
+  const snapshot=serializableWorkspace();
+  if(!snapshot.files.length&&retainedRecoverySnapshot?.files?.length)return workspaceSaveInFlight||Promise.resolve();
+  if(snapshot.files.length)retainedRecoverySnapshot=null;
+  writeEmergencyWorkspace();
+  // IndexedDB writes can outlive an autosave interval on image-heavy
+  // workspaces. Keep only the newest pending snapshot and drain writes in
+  // order so older transactions can never finish after newer document text.
+  queuedWorkspaceSnapshot=snapshot;
+  return startWorkspaceSaveDrain();
 }
 function scheduleWorkspaceSave(){
   scheduleEmergencyWorkspace();
@@ -21121,7 +21500,9 @@ async function restoreWorkspaceSession(){
   const finishLookup=beginBusyNotice(uiLanguage==='en'?'Checking recovery data…':'복원 데이터를 확인하는 중…',{longLabel:uiLanguage==='en'?'There are many documents. Recovery data is being checked safely.':'문서가 많아 확인에 시간이 걸리고 있어요. 복구 데이터를 안전하게 확인하는 중입니다.'});
   const stored=await readDurableWorkspaceSnapshot().finally(finishLookup),emergency=readEmergencyWorkspace();
   const snapshot=recoveryWorkspaceSnapshot(stored,emergency);
-  if(!(snapshot?.files?.length||snapshot?.sidebarFolders?.length||snapshot?.assets?.length)||state.files.length)return;
+  // Folders/assets without a document are library metadata, not a recoverable
+  // document session. Never offer a misleading "0 documents" recovery.
+  if(!snapshot?.files?.length||state.files.length)return;
   retainedRecoverySnapshot=snapshot;
   const savedDate=new Date(snapshot.savedAt),locale=uiLanguage==='en'?'en-US':'ko-KR';
   const date=savedDate.toLocaleDateString(locale),time=savedDate.toLocaleTimeString(locale);
@@ -21214,7 +21595,7 @@ async function insertImageAsset(file){
 }
 async function insertHtmlAsset(file){
   const html=await readText(file);
-  const dialog=await showInsertDialog('HTML 삽입',`<div class="html-insert-choice"><label><input type="radio" name="zz-html-mode" value="preview" checked><span><b>화면으로 표시</b><small>HTML을 격리된 미리보기로 실행합니다.</small></span></label><label><input type="radio" name="zz-html-mode" value="code"><span><b>코드로 표시</b><small>HTML 소스를 편집 가능한 코드 블록으로 넣습니다.</small></span></label></div>`,'삽입');
+  const dialog=await showInsertDialog('HTML 삽입',`<div class="html-insert-choice"><label><input type="radio" name="zz-html-mode" value="preview" checked><span><b>화면으로 삽입</b><small>웹 화면을 안전하게 실행해 문서 안에 표시합니다.</small></span></label><label><input type="radio" name="zz-html-mode" value="code"><span><b>HTML 코드로 삽입</b><small>소스 전체를 줄바꿈되는 코드 블록으로 넣습니다.</small></span></label></div>`,'삽입');
   if(!dialog)return;
   const mode=dialog.querySelector('input[name="zz-html-mode"]:checked')?.value||'preview';
   if(mode==='code'){
@@ -21223,7 +21604,26 @@ async function insertHtmlAsset(file){
     return;
   }
   const payload=zzEncodePayload(html);
-  replaceSelection(`<!-- zz:html name="${file.name.replace(/"/g,'&quot;')}" width="720" height="420" -->\n${payload}\n<!-- /zz:html -->`);
+  replaceSelection(`<!-- zz:html name="${file.name.replace(/"/g,'&quot;')}" height="560" -->\n${payload}\n<!-- /zz:html -->`);
+}
+async function insertTextAsset(file){
+  const text=await readText(file);
+  const dialog=await showInsertDialog('텍스트 파일 삽입',`<div class="html-insert-choice"><label><input type="radio" name="zz-text-mode" value="content" checked><span><b>내용으로 삽입</b><small>파일의 글을 현재 위치에 그대로 넣습니다.</small></span></label><label><input type="radio" name="zz-text-mode" value="code"><span><b>코드 블록으로 삽입</b><small>줄바꿈과 공백을 보존하는 텍스트 코드 블록으로 넣습니다.</small></span></label></div>`,'삽입');
+  if(!dialog)return;
+  const mode=dialog.querySelector('input[name="zz-text-mode"]:checked')?.value||'content';
+  replaceSelection(mode==='code'?fencedCodeMarkdown(text,'plaintext').trimEnd():text);
+}
+async function insertMarkdownAsset(file){
+  const text=await readText(file);
+  const dialog=await showInsertDialog('Markdown 삽입',`<div class="html-insert-choice"><label><input type="radio" name="zz-md-mode" value="content" checked><span><b>내용으로 삽입</b><small>Markdown 내용을 현재 문서에 이어서 넣습니다.</small></span></label><label><input type="radio" name="zz-md-mode" value="embed"><span><b>미니 문서로 삽입</b><small>원본 문서를 별도로 보관하고 현재 위치에는 미니 문서로 표시합니다.</small></span></label></div>`,'삽입');
+  if(!dialog)return;
+  const mode=dialog.querySelector('input[name="zz-md-mode"]:checked')?.value||'content';
+  if(mode==='content'){replaceSelection(text);return}
+  let documentFile=openDocumentWithName(file.name);
+  if(!documentFile)documentFile=await addMd(file);
+  if(!documentFile){showInfoNotice('미니 문서 삽입','원본 문서를 추가하지 못했습니다.');return}
+  replaceSelection(`[[${documentFile.name}!ALL]]`);
+  renderList();
 }
 let spreadsheetRuntimePromise=null;
 function loadSpreadsheetRuntime(){
@@ -21320,6 +21720,8 @@ async function insertFilesIntoDocument(fileList){
     if(imageExt.test(file.name))await insertImageAsset(file);
     else if(/\.(xlsx?|csv|tsv)$/i.test(file.name))await showSheetInsertDialog(file);
     else if(/\.html?$/i.test(file.name))await insertHtmlAsset(file);
+    else if(mdExt.test(file.name))await insertMarkdownAsset(file);
+    else if(/\.(?:txt|log)$/i.test(file.name))await insertTextAsset(file);
     else{
       const payload=await codeFilePayload(file);
       if(payload)replaceSelection(payload.text);
@@ -21405,7 +21807,7 @@ $('edit-close-doc').onclick=closeDocument;
     {label:'<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M12 18v-6m-3 3 3-3 3 3"/></svg> 문서 열기',action:()=>els.fileInput.click()},
     {label:'<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h6l2 2h10v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M12 18v-6m-3 3 3-3 3 3"/></svg> 폴더 열기',action:()=>els.folderInput.click()},
     '-',
-    {label:'<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M2 12h8M7 8l4 4-4 4"/></svg> 현재 문서에 파일 삽입',action:()=>$('insert-file-input').click()},
+    {label:'<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M2 12h8M7 8l4 4-4 4"/></svg> 현재 위치에 파일 삽입',action:()=>$('insert-file-input').click()},
   ]);
   const saveMenu=makeMenu([
     {label:'<svg width="13" height="13" viewBox="0 0 13 13" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><path d="M2 10l4-7 4 7"/><line x1="3.5" y1="7.5" x2="8.5" y2="7.5"/></svg> MD 저장',action:()=>openDocumentFiles().length>1?saveOpenDocuments('md'):saveCurrent()},
@@ -21450,7 +21852,14 @@ document.addEventListener('keydown',e=>{
   closeCodeLanguageMenu();
 });
 $('sidebar-files-tab').onclick=()=>setSidebarView('files');
-els.fileSearch.addEventListener('input',event=>{sidebarFileSearchQuery=event.currentTarget.value;renderList()});
+let sidebarSearchTimer=0;
+els.fileSearch.addEventListener('input',event=>{
+  sidebarFileSearchQuery=event.currentTarget.value;
+  clearTimeout(sidebarSearchTimer);
+  // A sidebar render rebuilds folder trees, bookmark state and the image
+  // library. Delay that derived work slightly while the user is still typing.
+  sidebarSearchTimer=setTimeout(()=>{sidebarSearchTimer=0;renderList()},90);
+});
 // Central shortcut dispatch: consume handled keys before browser/editor defaults.
 async function shortcutSaveAs(){
   const active=activeEditDocument();
