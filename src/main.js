@@ -6801,7 +6801,7 @@ function confirmFileRemoval(files,label){
     const unsaved=changed.length>0;
     wrap.innerHTML=`<div class="modal-card ${unsaved?'is-unsaved':''}" role="alertdialog" aria-modal="true" aria-labelledby="file-remove-title">
       <div class="file-remove-copy"><h3 id="file-remove-title">${unsaved?'저장되지 않은 변경사항':'파일 닫기'}</h3>
-      <p>${unsaved?`${htmlEsc(changed.length===1?(changed[0].displayName||changed[0].name):`${changed.length}개 문서`)}의 변경사항이 저장되지 않았습니다.<br>닫으면 변경사항을 복구할 수 없습니다.`:`${htmlEsc(label)}을(를) 닫을까요?`}</p></div>
+      <p>${unsaved?`${htmlEsc(changed.length===1?(changed[0].displayName||changed[0].name):`${changed.length}개 문서`)}의 변경사항이 저장되지 않았습니다.<br>저장하지 않고 닫으면 변경 내용을 되돌릴 수 없습니다.`:`${htmlEsc(label)}을(를) 닫을까요?`}</p></div>
       <div class="modal-actions"><button class="tool" type="button" data-remove-choice="cancel">취소</button><button class="tool danger" type="button" data-remove-choice="remove">${unsaved?'저장하지 않고 닫기':'닫기'}</button></div>
     </div>`;
     const done=value=>{document.removeEventListener('keydown',onKey);wrap.remove();resolve(value)};
@@ -8660,7 +8660,13 @@ $('enable-convert-hover-preview').checked=savedOption('md-option-convert-hover-p
 $('enable-hover-preview').checked=savedOption('md-option-merge-hover-preview',true);
 $('enable-convert-hover-preview').addEventListener('change',e=>{localStorage.setItem('md-option-convert-hover-preview',e.target.checked?'1':'0');if(!e.target.checked&&els.hoverPreview.dataset.context==='convert')hideMergePreview(true)});
 $('enable-hover-preview').addEventListener('change',e=>{localStorage.setItem('md-option-merge-hover-preview',e.target.checked?'1':'0');if(!e.target.checked&&els.hoverPreview.dataset.context==='merge')hideMergePreview(true)});
+function requireSavableDocument(){
+  if(state.files.length)return true;
+  showInfoNotice('저장할 문서 없음','먼저 문서를 만들거나 업로드해 주세요.');
+  return false;
+}
 async function saveCurrent(){
+  if(!requireSavableDocument())return false;
   const secondary=documentSplitState.activePane==='secondary'&&documentSplitState.secondaryFile;
   if(!secondary)refreshEditorTocBlocks();
   else if(documentSplitState.secondaryView!=='md'&&documentSplitState.secondaryTimer){
@@ -8714,6 +8720,7 @@ function chooseOpenDocuments(action,{format=''}={}){
   });
 }
 async function saveOpenDocuments(format='md'){
+  if(!requireSavableDocument())return false;
   if(format==='docx'||format==='hwpx')flushOfficeExportEdits();
   syncOpenDocumentSources();
   const files=await chooseOpenDocuments('save',{format});
@@ -8790,6 +8797,7 @@ function flushOfficeExportEdits(){
   }
 }
 async function saveOfficeCurrent(format){
+  if(!requireSavableDocument())return false;
   const active=activeEditDocument();
   if(!active.file)return false;
   flushOfficeExportEdits();
@@ -8797,6 +8805,7 @@ async function saveOfficeCurrent(format){
   return saveOfficeDocuments([active.file],format);
 }
 async function saveMarkdownFiles(files){
+  if(!requireSavableDocument())return false;
   let savedCount=0;
   for(const file of files){
     if(!await confirmExportCompatibility(file.text||'','md'))continue;
@@ -9091,7 +9100,6 @@ function showFindReplaceDialog(){
     const hasWhitespace=!!value&&/\s/.test(value);
     output.replaceChildren();
     if(hasWhitespace){
-      const label=document.createElement('span');label.textContent=uiLanguage==='en'?'Space preview':'공백 미리보기';
       const sample=document.createElement('code');
       for(const character of value){
         if(/\s/.test(character)){
@@ -9102,7 +9110,7 @@ function showFindReplaceDialog(){
           sample.appendChild(space);
         }else sample.appendChild(document.createTextNode(character));
       }
-      output.append(label,sample);
+      output.append(sample);
     }
     output.classList.toggle('active',!!hasWhitespace);
   };
@@ -9539,7 +9547,7 @@ function confirmDirtyAction(actionLabel){
     wrap.className='modal-backdrop';
     wrap.innerHTML=`<div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="dirty-title">
       <h3 id="dirty-title">저장되지 않은 변경사항</h3>
-      <p>현재 문서에 저장되지 않은 수정사항이 있습니다.<br>닫으면 변경사항을 복구할 수 없습니다.</p>
+      <p>현재 문서에 저장되지 않은 수정사항이 있습니다.<br>저장하지 않고 닫으면 변경 내용을 되돌릴 수 없습니다.</p>
       <div class="modal-actions">
         <button class="tool primary" data-choice="save">저장 후 ${actionLabel}</button>
         <button class="tool" data-choice="discard">저장하지 않고 ${actionLabel}</button>
@@ -9578,6 +9586,7 @@ function chooseDirtySaveFormat(actionLabel){
   });
 }
 async function saveCurrentAsPdf(){
+  if(!requireSavableDocument())return false;
   const file=state.files[state.active];
   if(file)file.text=els.editor.value;
   clearTimeout(editorRenderTimer);
@@ -10126,7 +10135,21 @@ async function yieldPrintRender(){
   if(globalThis.scheduler?.yield)await globalThis.scheduler.yield();
   else await new Promise(resolve=>setTimeout(resolve,0));
 }
-async function arrangePagedPrintPages(pages,pagesPerSheet,target,totalPages=pages.length){
+function printPageNumberText(index,total,format='dash'){
+  const current=index+1;
+  if(format==='fraction-page')return uiLanguage==='en'?`${current}/${total} page`:`${current}/${total} 페이지`;
+  return `- ${current} -`;
+}
+function decoratePrintPageNumber(page,index,total,settings={}){
+  page.querySelector(':scope > .print-page-number')?.remove();
+  if(!settings.enabled)return;
+  const label=document.createElement('span');
+  label.className=`print-page-number is-${settings.vertical==='top'?'top':'bottom'} is-${['left','right'].includes(settings.horizontal)?settings.horizontal:'center'}`;
+  label.textContent=printPageNumberText(index,total,settings.format);
+  label.setAttribute('aria-hidden','true');
+  page.appendChild(label);
+}
+async function arrangePagedPrintPages(pages,pagesPerSheet,target,totalPages=pages.length,pageNumberSettings={}){
   const layout=printSheetLayout(pagesPerSheet);
   const sheets=document.createElement('div');
   sheets.className='print-preview-sheets';
@@ -10138,7 +10161,8 @@ async function arrangePagedPrintPages(pages,pagesPerSheet,target,totalPages=page
     sheet.style.setProperty('--nup-cols',String(layout.cols));
     sheet.style.setProperty('--nup-rows',String(layout.rows));
     sheet.style.setProperty('--nup-scale',String(layout.scale));
-    pages.slice(index,index+pagesPerSheet).forEach(page=>{
+    pages.slice(index,index+pagesPerSheet).forEach((page,offset)=>{
+      decoratePrintPageNumber(page,index+offset,totalPages,pageNumberSettings);
       const cell=document.createElement('div');
       cell.className='print-nup-cell';
       cell.appendChild(page);
@@ -10340,7 +10364,7 @@ async function buildBlockPrintPages(source,scale,shouldCancel=null){
     return pages;
   }finally{staging.remove()}
 }
-async function renderNupPrintSheets(source,scale,pagesPerSheet,target,pageCache=null,maxPreviewPages=Infinity,shouldCancel=null){
+async function renderNupPrintSheets(source,scale,pagesPerSheet,target,pageCache=null,maxPreviewPages=Infinity,shouldCancel=null,pageNumberSettings={}){
   await yieldPrintRender();
   if(shouldCancel?.())return 0;
   const pageCacheKey=String(printScaleValue(scale));
@@ -10354,7 +10378,7 @@ async function renderNupPrintSheets(source,scale,pagesPerSheet,target,pageCache=
         pages.push(makePrintFlowPage(cachedEntry.recipe,index));
         if(index&&index%2===0)await yieldPrintRender();
       }
-      return arrangePagedPrintPages(pages,pagesPerSheet,target,cachedEntry.totalPages);
+      return arrangePagedPrintPages(pages,pagesPerSheet,target,cachedEntry.totalPages,pageNumberSettings);
     }
     const cachedPages=Array.isArray(cachedEntry)?cachedEntry:cachedEntry.pages;
     const cachedTotal=Array.isArray(cachedEntry)?cachedEntry.length:cachedEntry.totalPages;
@@ -10365,7 +10389,7 @@ async function renderNupPrintSheets(source,scale,pagesPerSheet,target,pageCache=
       pages.push(visible[index].cloneNode(true));
       if(index&&index%2===0)await yieldPrintRender();
     }
-    return arrangePagedPrintPages(pages,pagesPerSheet,target,cachedTotal);
+    return arrangePagedPrintPages(pages,pagesPerSheet,target,cachedTotal,pageNumberSettings);
   }
   const blockPages=await buildBlockPrintPages(source,scale,shouldCancel);
   if(shouldCancel?.())return 0;
@@ -10373,7 +10397,7 @@ async function renderNupPrintSheets(source,scale,pagesPerSheet,target,pageCache=
     if(pageCache.size>=5)pageCache.delete(pageCache.keys().next().value);
     pageCache.set(pageCacheKey,{pages:blockPages.map(page=>page.cloneNode(true)),totalPages:blockPages.length});
   }
-  return arrangePagedPrintPages(blockPages.slice(0,maxPreviewPages),pagesPerSheet,target,blockPages.length);
+  return arrangePagedPrintPages(blockPages.slice(0,maxPreviewPages),pagesPerSheet,target,blockPages.length,pageNumberSettings);
   /* Legacy continuous-slice fallback retained below for reference. */
   const staging=document.createElement('div');
   staging.className='paged-render-staging';
@@ -10513,15 +10537,38 @@ function showPrintScaleDialog(source){
   clearPreviewTransientState();
   return new Promise(resolve=>{
     const wrap=document.createElement('div');
-    wrap.className='modal-backdrop';
+    wrap.className='modal-backdrop export-preview-backdrop';
+    const savedPageNumber={
+      enabled:savedOption('md-print-page-number-enabled',false),
+      vertical:localStorage.getItem('md-print-page-number-vertical')==='top'?'top':'bottom',
+      horizontal:['left','right'].includes(localStorage.getItem('md-print-page-number-horizontal'))?localStorage.getItem('md-print-page-number-horizontal'):'center',
+      format:localStorage.getItem('md-print-page-number-format')==='fraction-page'?'fraction-page':'dash'
+    };
     wrap.innerHTML=`<div class="print-dialog-shell" role="dialog" aria-modal="true" aria-labelledby="print-dialog-title">
       <div class="print-dialog-head">
         <h3 id="print-dialog-title">PDF 저장 미리보기</h3>
-        <label class="print-scale-field">배율 <span class="print-scale-control"><span class="print-scale-input-wrap"><input id="print-scale-input" type="number" min="25" max="200" step="5" value="100" inputmode="numeric"><span class="print-scale-unit">%</span></span><span class="size-stepper print-scale-stepper" aria-label="PDF 배율 조절"><button class="size-up" type="button" data-print-scale-step="5" title="배율 높이기" aria-label="배율 5% 높이기"></button><button class="size-down" type="button" data-print-scale-step="-5" title="배율 낮추기" aria-label="배율 5% 낮추기"></button></span></span></label>
-        <label class="print-pages-field">시트당 페이지 <select id="print-pages-select"><option value="1">1쪽</option><option value="2">2쪽</option></select></label>
         <div class="print-dialog-actions"><button class="tool" type="button" data-print-action="cancel">취소</button><button class="tool primary" type="button" data-print-action="print">PDF 저장</button></div>
       </div>
-      <div class="print-preview-stage"><div class="print-preview-surface"></div></div>
+      <div class="print-dialog-body">
+        <div class="print-preview-stage"><div class="print-preview-surface"></div></div>
+        <aside class="print-settings-panel" aria-label="PDF 세부설정">
+          <h4>PDF 세부설정</h4>
+          <label class="print-setting-row"><span>배율</span><span class="print-scale-control"><span class="print-scale-input-wrap"><input id="print-scale-input" type="number" min="25" max="200" step="5" value="100" inputmode="numeric"><span class="print-scale-unit">%</span></span><span class="size-stepper print-scale-stepper" aria-label="PDF 배율 조절"><button class="size-up" type="button" data-print-scale-step="5" title="배율 높이기" aria-label="배율 5% 높이기"></button><button class="size-down" type="button" data-print-scale-step="-5" title="배율 낮추기" aria-label="배율 5% 낮추기"></button></span></span></label>
+          <label class="print-setting-row"><span>시트당 페이지</span><select id="print-pages-select"><option value="1">1쪽</option><option value="2">2쪽</option></select></label>
+          <div class="print-page-number-setting">
+            <label class="print-setting-row"><span>쪽 표시</span><input type="checkbox" data-print-page-number ${savedPageNumber.enabled?'checked':''}></label>
+            <button class="print-page-number-detail-toggle" type="button" data-print-page-detail aria-expanded="${savedPageNumber.enabled?'true':'false'}">세부설정</button>
+            <div class="print-page-number-details" data-print-page-details ${savedPageNumber.enabled?'':'hidden'}>
+              <span class="print-setting-label">위치</span>
+              <div class="print-segmented"><label><input type="radio" name="print-page-vertical" value="top" ${savedPageNumber.vertical==='top'?'checked':''}><span>상단</span></label><label><input type="radio" name="print-page-vertical" value="bottom" ${savedPageNumber.vertical==='bottom'?'checked':''}><span>하단</span></label></div>
+              <div class="print-segmented three"><label><input type="radio" name="print-page-horizontal" value="left" ${savedPageNumber.horizontal==='left'?'checked':''}><span>왼쪽</span></label><label><input type="radio" name="print-page-horizontal" value="center" ${savedPageNumber.horizontal==='center'?'checked':''}><span>가운데</span></label><label><input type="radio" name="print-page-horizontal" value="right" ${savedPageNumber.horizontal==='right'?'checked':''}><span>오른쪽</span></label></div>
+              <span class="print-setting-label">표시 형식</span>
+              <select data-print-page-format><option value="dash" ${savedPageNumber.format==='dash'?'selected':''}>- 1 -</option><option value="fraction-page" ${savedPageNumber.format==='fraction-page'?'selected':''}>1/8 페이지</option></select>
+              <output class="print-page-format-preview" data-print-page-format-preview aria-live="polite"></output>
+            </div>
+          </div>
+        </aside>
+      </div>
       <div class="print-viewer-footer">
         <div class="print-viewer-field" aria-label="미리보기 배율 (PDF 파일에는 적용되지 않음)">
           <button type="button" data-view-zoom="-10" title="미리보기 축소">−</button>
@@ -10542,6 +10589,16 @@ function showPrintScaleDialog(source){
     normalizePrintClone(article);
     const input=wrap.querySelector('#print-scale-input');
     const pagesSelect=wrap.querySelector('#print-pages-select');
+    const pageNumberToggle=wrap.querySelector('[data-print-page-number]');
+    const pageNumberDetails=wrap.querySelector('[data-print-page-details]');
+    const pageNumberDetailToggle=wrap.querySelector('[data-print-page-detail]');
+    const pageNumberSettings=()=>({
+      enabled:pageNumberToggle.checked,
+      vertical:wrap.querySelector('[name="print-page-vertical"]:checked')?.value||'bottom',
+      horizontal:wrap.querySelector('[name="print-page-horizontal"]:checked')?.value||'center',
+      format:wrap.querySelector('[data-print-page-format]').value
+    });
+    const formatPreview=wrap.querySelector('[data-print-page-format-preview]');
     const printButton=wrap.querySelector('[data-print-action="print"]');
     const viewerValue=wrap.querySelector('.print-viewer-value');
     let viewerZoom=100;
@@ -10557,32 +10614,15 @@ function showPrintScaleDialog(source){
     let renderTimer=0,renderJob=0,renderPromise=Promise.resolve();
     const nupPreviewCache=new Map(),nupPageCache=new Map();
     let renderError=null;
-    const renderSinglePage=scale=>{
-      const sheet=document.createElement('div');
-      sheet.className='print-preview-sheet';
-      const content=document.createElement('div');
-      content.className='print-preview-content';
-      const clone=article.cloneNode(true);
-      content.appendChild(clone);
-      sheet.appendChild(content);
-      surface.replaceChildren(sheet);
-      content.style.zoom=String(scale/100);
-      content.style.width=printScaledContentWidth(scale)+'%';
-    };
     const update=()=>{
       const scale=printScaleValue(input.value);
       const pagesPerSheet=printPagesPerSheetValue(pagesSelect.value);
+      const numbering=pageNumberSettings();
+      formatPreview.textContent=printPageNumberText(0,8,numbering.format);
       clearTimeout(renderTimer);
       const job=++renderJob;
       renderError=null;
-      if(pagesPerSheet===1){
-        surface.classList.remove('is-rendering');
-        renderSinglePage(scale);
-        printButton.disabled=false;
-        renderPromise=Promise.resolve();
-        return;
-      }
-      const cacheKey=`${scale}:${pagesPerSheet}`;
+      const cacheKey=`${scale}:${pagesPerSheet}:${numbering.enabled}:${numbering.vertical}:${numbering.horizontal}:${numbering.format}`;
       const cached=nupPreviewCache.get(cacheKey);
       if(cached){
         surface.classList.remove('is-rendering');
@@ -10597,7 +10637,7 @@ function showPrintScaleDialog(source){
         renderTimer=setTimeout(async()=>{
           try{
             const target=document.createElement('div');
-            await renderNupPrintSheets(article,scale,pagesPerSheet,target,nupPageCache,4,()=>job!==renderJob);
+            await renderNupPrintSheets(article,scale,pagesPerSheet,target,nupPageCache,6,()=>job!==renderJob,numbering);
             if(job===renderJob){
               surface.replaceChildren(...target.childNodes);
               const rendered=surface.querySelector('.print-preview-sheets');
@@ -10633,15 +10673,33 @@ function showPrintScaleDialog(source){
     });
     input.addEventListener('change',()=>{input.value=String(printScaleValue(input.value));update()});
     pagesSelect.addEventListener('change',update);
+    pageNumberDetailToggle.onclick=()=>{
+      const expanded=pageNumberDetailToggle.getAttribute('aria-expanded')!=='true';
+      if(expanded&&!pageNumberToggle.checked)pageNumberToggle.checked=true;
+      pageNumberDetailToggle.setAttribute('aria-expanded',String(expanded));
+      pageNumberDetails.hidden=!expanded;
+      if(expanded)update();
+    };
+    pageNumberToggle.addEventListener('change',()=>{
+      pageNumberDetails.hidden=!pageNumberToggle.checked;
+      pageNumberDetailToggle.setAttribute('aria-expanded',String(pageNumberToggle.checked));
+      update();
+    });
+    wrap.querySelectorAll('[name="print-page-vertical"],[name="print-page-horizontal"],[data-print-page-format]').forEach(control=>control.addEventListener('change',update));
     wrap.querySelector('[data-print-action="cancel"]').onclick=()=>finish(null);
     printButton.onclick=async()=>{
       await renderPromise;
       if(renderError)return;
       const pagesPerSheet=printPagesPerSheetValue(pagesSelect.value);
-      const previewSheets=pagesPerSheet>1?surface.querySelector('.print-preview-sheets'):null;
+      const numbering=pageNumberSettings();
+      localStorage.setItem('md-print-page-number-enabled',JSON.stringify(numbering.enabled));
+      localStorage.setItem('md-print-page-number-vertical',numbering.vertical);
+      localStorage.setItem('md-print-page-number-horizontal',numbering.horizontal);
+      localStorage.setItem('md-print-page-number-format',numbering.format);
+      const previewSheets=surface.querySelector('.print-preview-sheets');
       const preparedSheets=previewSheets?.dataset.truncated==='false'?previewSheets.cloneNode(true):null;
-      const preparedRecipe=pagesPerSheet>1?nupPageCache.get(String(printScaleValue(input.value)))||null:null;
-      finish({scale:printScaleValue(input.value),pagesPerSheet,preparedSheets,preparedRecipe});
+      const preparedRecipe=nupPageCache.get(String(printScaleValue(input.value)))||null;
+      finish({scale:printScaleValue(input.value),pagesPerSheet,pageNumberSettings:numbering,preparedSheets,preparedRecipe});
     };
     document.addEventListener('keydown',onKey);
     document.body.appendChild(wrap);
@@ -10658,27 +10716,22 @@ async function preparePrint(source=state.printSourceOverride||activePrintSource(
   if(!root)return;
   const scale=printScaleValue(state.printScale);
   const pagesPerSheet=printPagesPerSheetValue(state.printPagesPerSheet);
-  root.classList.toggle('print-nup-root',pagesPerSheet>1);
-  if(pagesPerSheet>1){
-    if(preparedSheets)root.replaceChildren(preparedSheets);
-    else{
-      const cached=preparedRecipe?new Map([[String(scale),preparedRecipe]]):null;
-      await renderNupPrintSheets(source,scale,pagesPerSheet,root,cached);
-    }
-    const layout=printSheetLayout(pagesPerSheet);
-    let pageStyle=$('dynamic-print-page-style');
-    if(!pageStyle){
-      pageStyle=document.createElement('style');
-      pageStyle.id='dynamic-print-page-style';
-      document.head.appendChild(pageStyle);
-    }
-    pageStyle.textContent=layout.landscape
-      ?'@page { size: 297mm 210mm; margin: 0; }'
-      :'@page { size: 210mm 297mm; margin: 0; }';
-  }else{
-    const article=makePrintArticle(source,scale);
-    root.replaceChildren(article);
+  root.classList.add('print-nup-root');
+  if(preparedSheets)root.replaceChildren(preparedSheets);
+  else{
+    const cached=preparedRecipe?new Map([[String(scale),preparedRecipe]]):null;
+    await renderNupPrintSheets(source,scale,pagesPerSheet,root,cached,Infinity,null,state.printPageNumberSettings||{});
   }
+  const layout=printSheetLayout(pagesPerSheet);
+  let pageStyle=$('dynamic-print-page-style');
+  if(!pageStyle){
+    pageStyle=document.createElement('style');
+    pageStyle.id='dynamic-print-page-style';
+    document.head.appendChild(pageStyle);
+  }
+  pageStyle.textContent=layout.landscape
+    ?'@page { size: 297mm 210mm; margin: 0; }'
+    :'@page { size: 210mm 297mm; margin: 0; }';
   document.body.classList.add('printing');
   state.printPrepared=true;
 }
@@ -10689,6 +10742,7 @@ function cleanupPrint(){
   state.printPrepared=false;
 }
 async function printDocument(title,source){
+  if(!requireSavableDocument())return false;
   const printSource=source||activePrintSource();
   const settings=await showPrintScaleDialog(printSource);
   if(settings===null)return false;
@@ -10696,6 +10750,7 @@ async function printDocument(title,source){
   if(title)document.title=title;
   state.printScale=settings.scale;
   state.printPagesPerSheet=settings.pagesPerSheet;
+  state.printPageNumberSettings=settings.pageNumberSettings;
   state.printSourceOverride=printSource;
   try{
     await preparePrint(printSource,settings.preparedSheets,settings.preparedRecipe);
@@ -13273,6 +13328,7 @@ function applyStylesToPreviewTextParts(range,styles){
 }
 function inlineStyleHost(node,styleName,boundary){
   for(let element=node?.nodeType===1?node:node?.parentElement;element&&element!==boundary;element=element.parentElement){
+    if(!element.matches?.('span,font,mark'))continue;
     const legacyColor=styleName==='color'&&element.matches?.('font[color]');
     const explicitStyle=element.style?.getPropertyValue(styleName)||(styleName==='background-color'&&element.style?.background);
     const highlight=styleName==='background-color'&&element.matches?.('mark');
@@ -13361,9 +13417,13 @@ function styleTableTextSelection(styleName,value,selection=tableFormatTextParts(
     if(span)spans.push(span);
   }
   if(!cells.length&&spans.length){
-    const ordered=[...spans].reverse();
-    const next=document.createRange();next.setStart(ordered[0].firstChild,0);next.setEnd(ordered.at(-1).lastChild,ordered.at(-1).lastChild.length);
-    const selection=window.getSelection();selection.removeAllRanges();selection.addRange(next);state.savedPreviewRange=next.cloneRange();
+    const spanCells=new Set(spans.map(span=>span.closest('td,th')).filter(Boolean));
+    const selection=window.getSelection();selection.removeAllRanges();
+    if(spanCells.size<=1){
+      const ordered=[...spans].reverse();
+      const next=document.createRange();next.setStart(ordered[0].firstChild,0);next.setEnd(ordered.at(-1).lastChild,ordered.at(-1).lastChild.length);
+      selection.addRange(next);state.savedPreviewRange=next.cloneRange();
+    }else state.savedPreviewRange=null;
   }else if(!cells.length){
     window.getSelection()?.removeAllRanges();
     state.savedPreviewRange=null;
@@ -13664,6 +13724,7 @@ function clearPreviewInlineStyle(range,styleName){
   const matchingHosts=[];
   const containingColorHosts=[];
   for(let element=range.startContainer.nodeType===1?range.startContainer:range.startContainer.parentElement;element&&element!==boundary;element=element.parentElement){
+    if(!element.matches?.('span,font,mark'))continue;
     const styled=styleName==='color'&&element.matches?.('font[color]')||element.style?.getPropertyValue(styleName)||(styleName==='background-color'&&(element.style?.background||element.matches?.('mark')));
     if(styleName==='color'&&styled&&element.contains(range.endContainer))containingColorHosts.push(element);
     // A background highlight is one visual run. Clearing only the selected
@@ -15106,13 +15167,19 @@ function applyCustomFormatPreset(preset,{deferSync=false}={}){
     for(const {node,start,end} of cells.length?[]:[...parts].reverse()){
       const part=document.createRange();part.setStart(node,start);part.setEnd(node,end);
       const span=document.createElement('span');Object.assign(span.style,styles);
+      if(fields.has('color'))span.setAttribute('data-zz-exact-color','1');
       span.appendChild(part.extractContents());part.insertNode(span);spans.push(span);
     }
     if(fields.has('textAlign')){
       const targets=cells.length?cells:[...new Set(parts.map(part=>part.node.parentElement?.closest('td,th')).filter(Boolean))];
       targets.forEach(cell=>cell.style.textAlign=preset.textAlign||'left');
     }
-    if(!cells.length&&spans.length){const ordered=[...spans].reverse(),next=document.createRange();next.setStart(ordered[0].firstChild,0);next.setEnd(ordered.at(-1).lastChild,ordered.at(-1).lastChild.length);const selection=window.getSelection();selection.removeAllRanges();selection.addRange(next);state.savedPreviewRange=next.cloneRange()}
+    if(!cells.length&&spans.length){
+      const spanCells=new Set(spans.map(span=>span.closest('td,th')).filter(Boolean));
+      const selection=window.getSelection();selection.removeAllRanges();
+      if(spanCells.size<=1){const ordered=[...spans].reverse(),next=document.createRange();next.setStart(ordered[0].firstChild,0);next.setEnd(ordered.at(-1).lastChild,ordered.at(-1).lastChild.length);selection.addRange(next);state.savedPreviewRange=next.cloneRange()}
+      else state.savedPreviewRange=null;
+    }
     if(deferSync)scheduleSyncFromPreview();
     else{syncFromPreview();pushHistory(true)}
     return true;
@@ -16765,6 +16832,21 @@ function insertPlainPreviewParagraph(e){
   const quote=origin?.closest?.('blockquote');
   const quoteBlock=closestPreviewBlock(range.startContainer);
   if(!e.shiftKey&&quote){
+    const startNode=range.startContainer;
+    const blankQuoteLine=range.collapsed&&(
+      startNode.nodeType===Node.TEXT_NODE
+        ?!startNode.data.replace(/[\u200b\u00a0\s]/g,'')&&startNode.previousSibling?.nodeName==='BR'
+        :startNode.nodeType===Node.ELEMENT_NODE&&range.startOffset>0&&startNode.childNodes[range.startOffset-1]?.nodeName==='BR'
+    );
+    if(blankQuoteLine){
+      e.preventDefault();
+      pushHistory(true);
+      let outer=quote;
+      while(outer.parentElement?.closest?.('blockquote'))outer=outer.parentElement.closest('blockquote');
+      const paragraph=document.createElement('p');paragraph.appendChild(document.createElement('br'));outer.after(paragraph);
+      placeCaretAtPreviewEnd(paragraph);rememberPreviewRange();syncFromPreview();pushHistory(true);
+      return true;
+    }
     e.preventDefault();
     pushHistory(true);
     range.deleteContents();
@@ -19188,7 +19270,7 @@ const EN_TEXT={
   '전용 서식 출력은 PDF 저장만 지원합니다. MD 저장에는 Obsidian 문법 원문이 보존됩니다.':'Rich formatting is supported only when saving as PDF. The original Obsidian syntax is preserved when saving as MD.',
   '문서 추가':'Add document','새 문서를 만들거나 기존 파일을 불러올 수 있습니다.':'Create a new document or open an existing file.','빈 Markdown 문서를 새로 만듭니다.':'Create a blank Markdown document.','MD, 코드, 이미지 등의 파일을 불러옵니다.':'Open Markdown, code, image, and other files.',
   '라이트·다크·사용자 지정 테마는 PDF로 저장할 때 적용됩니다. MD 파일로 저장할 때는 배경색과 글자색이 문서 내용에 포함되지 않습니다.':'Light, dark, and custom themes are applied when saving as PDF. Background and text colors are not included in document content when saving as MD.',
-  '저장되지 않은 변경사항':'Unsaved changes','현재 문서에 저장되지 않은 수정사항이 있습니다.':'The current document has unsaved changes.','의 변경사항이 저장되지 않았습니다.':' has unsaved changes.','닫으면 변경사항을 복구할 수 없습니다.':'Closing will permanently discard those changes.','현재 문서에 저장되지 않은 수정사항이 있습니다. 계속하기 전에 어떻게 처리할까요?':'The current document has unsaved changes. What would you like to do before continuing?','저장 후 닫기':'Save and close','저장하지 않고 닫기':'Close without saving',
+  '저장되지 않은 변경사항':'Unsaved changes','현재 문서에 저장되지 않은 수정사항이 있습니다.':'The current document has unsaved changes.','의 변경사항이 저장되지 않았습니다.':' has unsaved changes.','저장하지 않고 닫으면 변경 내용을 되돌릴 수 없습니다.':'Closing without saving will permanently discard those changes.','현재 문서에 저장되지 않은 수정사항이 있습니다. 계속하기 전에 어떻게 처리할까요?':'The current document has unsaved changes. What would you like to do before continuing?','저장 후 닫기':'Save and close','저장하지 않고 닫기':'Close without saving',
   '파일 닫기':'Close file','파일을 닫았습니다.':'File closed.'
   ,'스포이드 사용 불가':'Eyedropper unavailable','현재 브라우저에서는 화면 색 선택을 지원하지 않습니다. 최신 Chrome 또는 Edge에서 사용해 주세요.':'Screen color picking is not supported in this browser. Use the latest Chrome or Edge.','스포이드 오류':'Eyedropper error','색을 선택하지 못했습니다. 브라우저에서 화면 색 선택이 허용되는지 확인해 주세요.':'Could not pick a color. Check that the browser allows screen color selection.',
   'Enter를 누르면 마크다운 강제 줄바꿈 문법인 공백 두 칸 + 줄바꿈을 넣습니다.':'Pressing Enter inserts two spaces and a line break, the Markdown hard-break syntax.','프리뷰에서 완성한 마크다운 문법을 굵게, 코드, 제목, 목록 등의 실제 서식으로 바로 변환합니다.':'Immediately converts completed Markdown syntax in Preview into formatting such as bold, code, headings, and lists.','색상이나 강조가 있는 줄을 목록으로 바꿀 때 서식 유지 여부를 확인합니다.':'Asks whether to preserve formatting when converting a line with color or emphasis into a list.','URL을 붙여넣으면 클릭할 수 있는 링크 서식으로 자동 변환합니다.':'Automatically converts pasted URLs into clickable links.','미리보기의 글씨에 설정한 시간 동안 마우스를 올리면 원문을 수정할 수 있는 작은 창을 표시합니다.':'Shows a small source editor after you hover over Preview text for the selected delay.','편집창과 미리보기의 세로 스크롤 위치를 서로 맞춥니다.':'Keeps the vertical scroll positions of Markdown and Preview in sync.','마크다운 편집창 왼쪽에 행 번호를 표시합니다.':'Shows line numbers beside the Markdown editor.','분할 보기에서 Preview와 Markdown의 위아래 순서를 바꿉니다.':'Swaps the vertical order of Preview and Markdown in split view.','문서 탐색 하단에 현재 문서에서 사용한 해시태그를 모아서 표시합니다.':'Lists hashtags used in the current document at the bottom of Document navigation.',
@@ -19220,10 +19302,10 @@ const EN_TEXT={
   '문서의 제목을 찾아 클릭 가능한 이동 목록을 만듭니다. 제목을 바꾸면 목차도 함께 바뀝니다.':'Creates a clickable navigation list from document headings. The table of contents updates when headings change.','포함할 제목':'Headings to include','큰 제목만 (제목 1-2)':'Major headings only (Heading 1–2)','일반 목차 (제목 2-4)':'Standard contents (Heading 2–4)','모든 제목 (제목 1-6)':'All headings (Heading 1–6)','숫자가 클수록 더 작은 하위 제목까지 포함합니다.':'Higher numbers include smaller nested headings.','항목 방향':'Item direction','세로':'Vertical','가로':'Horizontal','목차 항목이 이어지는 방향을 정합니다.':'Choose the direction in which contents items flow.','목차 모양':'Contents style','세로 목록':'Vertical list','간단한 2열':'Compact two-column','번호와 연결선':'Numbers and connector lines','문서 내용은 바뀌지 않고 목차의 모양만 달라집니다.':'Only the appearance of the contents changes; document content is unchanged.','1, 1.1처럼 번호 붙이기':'Number as 1, 1.1','현재 문서에서 보이는 항목':'Items visible in the current document','이 범위에 해당하는 제목이 없습니다.':'No headings match this range.','적용':'Apply',
   '같은 ID를 사용한 블록은 어느 한 곳을 편집해도 함께 바뀝니다.':'Blocks using the same ID update together when any one is edited.','블록 ID':'Block ID','예: project-summary':'e.g. project-summary','블록 ID를 입력해 주세요.':'Enter a block ID.',
   '범위':'Range','전체 문서':'Entire document','일부 선택':'Select a range','제목':'Title','원문 미리보기':'Source preview','삽입된 내용은 편집할 수 없습니다. 블록을 선택하면 복사·붙여넣기·삭제·이동할 수 있습니다.':'Inserted content is read-only. Select the block to copy, paste, delete, or move it.',
-  'Ctrl로 고정':'Hold Ctrl to pin','MD 파일을 업로드하거나 왼쪽 목록에서 선택하세요.':'Upload an MD file or select one from the list.','PDF 저장 미리보기':'PDF export preview','Q: 질문 / A: 답 형식으로 내용을 작성해 주세요.':'Write content using Q: question / A: answer format.','계속 저장':'Continue saving','관련 항목':'Related items','긴 내용에서 핵심 문장을 모아 봅니다.':'Collect key sentences from long content.','긴 문장을 미리보기 너비에 맞춰 자연스럽게 표시합니다.':'Wrap long lines naturally to the Preview width.','긴 문장을 한 줄로 유지하여 가로 스크롤로 확인합니다.':'Keep long lines on one line and use horizontal scrolling.','내보내기 미리보기':'Export preview',
+  'Ctrl로 고정':'Hold Ctrl to pin','MD 파일을 업로드하거나 왼쪽 목록에서 선택하세요.':'Upload an MD file or select one from the list.','먼저 문서를 만들거나 업로드해 주세요.':'Create or upload a document first.','PDF 저장 미리보기':'PDF export preview','Q: 질문 / A: 답 형식으로 내용을 작성해 주세요.':'Write content using Q: question / A: answer format.','계속 저장':'Continue saving','관련 항목':'Related items','긴 내용에서 핵심 문장을 모아 봅니다.':'Collect key sentences from long content.','긴 문장을 미리보기 너비에 맞춰 자연스럽게 표시합니다.':'Wrap long lines naturally to the Preview width.','긴 문장을 한 줄로 유지하여 가로 스크롤로 확인합니다.':'Keep long lines on one line and use horizontal scrolling.','내보내기 미리보기':'Export preview',
   '네트워크 연결을 확인해 주세요.':'Check your network connection.','다중 보기 블록':'Multi-view block','동기화':'Sync','링크로 이동하시겠습니까?':'Open this link?','만들어지는 모습':'Result preview','문서 안에서 이 블록을 구별할 이름입니다.':'A name that identifies this block in the document.','문서를 찾을 수 없음':'Document not found','미리보기는 성능을 위해 최대 40행 × 20열만 표시합니다. 삽입되는 데이터는 선택한 범위를 그대로 유지합니다.':'For performance, Preview shows at most 40 rows × 20 columns. Inserted data preserves the full selected range.','배율':'Zoom','배율 (%)':'Zoom (%)','복사할 서식 선택':'Choose formatting to copy','본문과 참고문헌':'Body and bibliography',
   '브라우저 기본 글꼴이 운영체제의 기본 설정과 다릅니다.':'The browser default font differs from the operating system default.','브라우저 사용자 글꼴 감지':'Detect browser user font','새 창에서 다음 주소를 엽니다.':'Opens the following address in a new window.','선택 1':'Option 1','선택 문법 편집':'Edit selected syntax','선택 영역 전체에 동일하게 적용된 항목만 복사할 수 있습니다.':'Only formatting applied consistently across the selection can be copied.','선택한 글이 있으면 자동으로 들어옵니다. 만든 뒤에도 본문에서 수정할 수 있습니다.':'Selected text is inserted automatically and can still be edited in the document.','선택한 셀에 표를 어떤 방식으로 넣을까요?':'How should the table be inserted into the selected cell?',
-  '셀 덮어쓰기':'Overwrite cells','셀 안에 표':'Nested table','셀을 드래그해 표시 범위를 선택하세요':'Drag across cells to choose the display range.','스크롤 허용':'Allow scrolling','시간 순서':'Timeline','시간 순서의 항목을 작성해 주세요.':'Enter timeline items.','시트':'Sheet','시트당 페이지':'Pages per sheet','아래에 새 표':'New table below','연결된 위키 링크나 해시태그가 없습니다.':'No linked wiki links or hashtags.','요약할 문장이 없습니다.':'There are no sentences to summarize.','용도':'Purpose','원문':'Source','이동':'Move','이동…':'Move…','이미지 확인':'Check image',
+  '셀 덮어쓰기':'Overwrite cells','셀 안에 표':'Nested table','셀을 드래그해 표시 범위를 선택하세요':'Drag across cells to choose the display range.','스크롤 허용':'Allow scrolling','시간 순서':'Timeline','시간 순서의 항목을 작성해 주세요.':'Enter timeline items.','시트':'Sheet','시트당 페이지':'Pages per sheet','PDF 세부설정':'PDF settings','쪽 표시':'Page numbers','세부설정':'Details','위치':'Position','상단':'Top','하단':'Bottom','1/8 페이지':'1/8 page','아래에 새 표':'New table below','연결된 위키 링크나 해시태그가 없습니다.':'No linked wiki links or hashtags.','요약할 문장이 없습니다.':'There are no sentences to summarize.','용도':'Purpose','원문':'Source','이동':'Move','이동…':'Move…','이미지 확인':'Check image',
   '일반 참고문헌':'Standard bibliography','읽기 전용':'Read only','저장될 MD 원문을 일반 Markdown 기준으로 표시합니다. 실제 모양은 파일을 여는 앱의 Markdown·HTML 지원 범위에 따라 달라질 수 있습니다.':'Shows the MD source that will be saved using standard Markdown. Its appearance may vary depending on the app’s Markdown and HTML support.','저장하고 닫기':'Save and close','질문과 답':'Questions and answers','참고문헌만':'Bibliography only','초기 크기':'Initial size','출처 정보':'Source details','출처 키':'Citation key','표 붙여넣기':'Paste table','표시 범위':'Display range','표시 위치':'Display position','한 번 작성한 내용을 원문, 요약, 관련 항목으로 전환해 볼 수 있습니다.':'Switch the same content between source, summary, and related-item views.','항목 비교':'Compare items','핵심 요약':'Key summary','행·열 머리글':'Row and column headers','형식':'Format','호환성 확인':'Compatibility check'
 };
 const i18nOriginalText=new WeakMap(),i18nOriginalAttrs=new WeakMap();
@@ -19280,7 +19362,7 @@ function translatedUiText(value){
     const foundCount=core.match(/^(\d+)개 찾음$/);if(foundCount)translated=`${foundCount[1]} found`;
     const changedCount=core.match(/^(\d+)개 변경$/);if(changedCount)translated=`${changedCount[1]} replaced`;
     const extraHeadings=core.match(/^외 (\d+)개 제목$/);if(extraHeadings)translated=`${extraHeadings[1]} more heading${extraHeadings[1]==='1'?'':'s'}`;
-    const unsavedRemoval=core.match(/^(.+)의 변경사항이 저장되지 않았습니다\. 닫으면 변경사항을 복구할 수 없습니다\.$/);if(unsavedRemoval)translated=`Changes to ${unsavedRemoval[1]} have not been saved. Closing it will permanently discard those changes.`;
+    const unsavedRemoval=core.match(/^(.+)의 변경사항이 저장되지 않았습니다\. 저장하지 않고 닫으면 변경 내용을 되돌릴 수 없습니다\.$/);if(unsavedRemoval)translated=`Changes to ${unsavedRemoval[1]} have not been saved. Closing it without saving will permanently discard those changes.`;
     const closeFilePrompt=core.match(/^(.+)을\(를\) 닫을까요\?$/);if(closeFilePrompt)translated=`Close ${closeFilePrompt[1]}?`;
     const recoveryVersion=core.match(/^자동 복구본 · 문서 (\d+)개$/);if(recoveryVersion)translated=`Auto-recovery · ${recoveryVersion[1]} document${recoveryVersion[1]==='1'?'':'s'}`;
     const characterCount=core.match(/^([\d,]+)자$/);if(characterCount)translated=`${characterCount[1]} characters`;
@@ -20833,7 +20915,6 @@ function applyPickedColor(type,value){
       state.savedPreviewRange=currentRange.cloneRange();
       if(clearPreviewInlineStyle(currentRange,'color')){
         refreshColorTargetSnapshot();
-        revealAppliedColor();
         return;
       }
     }
@@ -20848,10 +20929,10 @@ function applyPickedColor(type,value){
     return;
   }
   const snapTable=snapshotTableSelection();
-  if(snapTable&&styleTableTextSelection(prop,value,snapTable)){refreshColorTargetSnapshot();revealAppliedColor();if(pickedValue)trackColor(type,pickedValue);return}
+  if(snapTable&&styleTableTextSelection(prop,value,snapTable)){refreshColorTargetSnapshot();if(pickedValue)revealAppliedColor();if(pickedValue)trackColor(type,pickedValue);return}
   // Prefer a live table selection whenever it still exists. A snapshot from a
   // previous toolbar interaction must not redirect the command to old text.
-  if(styleTableTextSelection(prop,value)){refreshColorTargetSnapshot();revealAppliedColor();if(pickedValue)trackColor(type,pickedValue);return}
+  if(styleTableTextSelection(prop,value)){refreshColorTargetSnapshot();if(pickedValue)revealAppliedColor();if(pickedValue)trackColor(type,pickedValue);return}
   const liveSelection=window.getSelection();
   if(liveSelection?.rangeCount){
     const liveRange=liveSelection.getRangeAt(0);
@@ -20859,7 +20940,7 @@ function applyPickedColor(type,value){
       state.lastInsertionSurface='preview';
       state.savedPreviewRange=liveRange.cloneRange();
       const applied=stylePreviewSelection(prop,value);
-      if(applied){refreshColorTargetSnapshot();revealAppliedColor()}
+      if(applied){refreshColorTargetSnapshot();if(pickedValue)revealAppliedColor()}
       if(applied&&pickedValue)trackColor(type,pickedValue);
       if(applied)return;
     }
@@ -20868,7 +20949,7 @@ function applyPickedColor(type,value){
   if(colorTargetSnapshot?.surface==='preview')restoreColorPreviewRange();
   if(colorTargetSnapshot?.surface==='preview'||state.lastInsertionSurface==='preview'){
     const applied=stylePreviewSelection(prop,value);
-    if(applied){refreshColorTargetSnapshot();revealAppliedColor()}
+    if(applied){refreshColorTargetSnapshot();if(pickedValue)revealAppliedColor()}
     if(applied&&pickedValue)trackColor(type,pickedValue);
     return;
   }
@@ -21690,7 +21771,7 @@ async function confirmExportCompatibility(text,target='md'){
   return new Promise(resolve=>{
     clearPreviewTransientState();
     const wrap=document.createElement('div');
-    wrap.className='modal-backdrop';
+    wrap.className='modal-backdrop export-preview-backdrop';
     wrap.innerHTML=`<div class="compat-preview-dialog" role="dialog" aria-modal="true" aria-labelledby="compat-preview-title">
       <div class="print-dialog-head">
         <h3 id="compat-preview-title">내보내기 미리보기</h3>
@@ -22028,6 +22109,7 @@ els.fileSearch.addEventListener('input',event=>{
 });
 // Central shortcut dispatch: consume handled keys before browser/editor defaults.
 async function shortcutSaveAs(){
+  if(!requireSavableDocument())return;
   const active=activeEditDocument();
   const dialog=await showInsertDialog('다른 이름으로 저장','<label class="shortcut-save-name"><span>파일명</span><input id="shortcut-save-name" value="'+htmlEsc(active.file?.name||'document.md')+'"></label>','저장');
   if(!dialog)return;
@@ -22056,6 +22138,7 @@ async function saveShortcutAsFormat(format){
 }
 async function shortcutSaveResult(){
   if(state.mode==='edit'){
+    if(!requireSavableDocument())return;
     const active=activeEditDocument();
     if(active.pane==='primary'&&(previewSyncTimer||previewSyncIdle))syncFromPreview();
     else if(active.pane==='secondary'&&documentSplitState.secondaryView!=='md'&&documentSplitState.secondaryTimer){
