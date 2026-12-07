@@ -118,18 +118,22 @@
 
       <div class="format-tools" id="format-tools" hidden>
         <div class="format-row format-row-primary">
+        <div class="format-group format-group-custom">
         <div class="custom-format-wrap">
           <button class="custom-format-trigger" id="custom-format-toggle" type="button" aria-label="사용자 지정 서식 (Ctrl+Alt+S)" aria-expanded="false">
             <svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 14.5 7.4 3.5h1.8l4.4 11"/><path d="M4.6 10.5h7.2"/><path d="M14.5 3v4M12.5 5h4"/></svg>
           </button>
         </div>
-        <div class="format-sep" aria-hidden="true"></div>
+        </div>
+        <div class="format-group format-group-heading">
         <div class="format-select" id="fmt-heading-combo">
           <button id="fmt-heading-toggle" type="button" aria-label="서식 목록" aria-expanded="false">서식</button>
           <div class="heading-menu hidden" id="fmt-heading-menu">
             <button type="button" data-heading="p">본문</button><button type="button" data-heading="h1">제목 1</button><button type="button" data-heading="h2">제목 2</button><button type="button" data-heading="h3">제목 3</button><button type="button" data-heading="h4">제목 4</button><button type="button" data-heading="h5">제목 5</button>
           </div>
         </div>
+        </div>
+        <div class="format-group format-group-size">
         <div class="size-combo" id="fmt-size-combo">
           <input id="fmt-size" type="text" inputmode="numeric" autocomplete="off" placeholder="크기" title="글씨 크기(px)">
           <button id="fmt-size-toggle" type="button" title="글씨 크기 목록" aria-label="글씨 크기 목록"></button>
@@ -149,6 +153,8 @@
           <button class="size-up" id="fmt-size-up" type="button" title="글씨 크기 1px 키우기" aria-label="글씨 크기 1px 키우기"></button>
           <button class="size-down" id="fmt-size-down" type="button" title="글씨 크기 1px 줄이기" aria-label="글씨 크기 1px 줄이기"></button>
         </span>
+        </div>
+        <div class="format-group format-group-line-height">
         <div class="line-height-combo" id="fmt-line-height-combo">
           <button id="fmt-line-height-toggle" type="button" title="글 세로 간격" aria-label="글 세로 간격 목록" aria-expanded="false"><b id="fmt-line-height-label">1.8(기본)</b></button>
           <div class="line-height-menu hidden" id="fmt-line-height-menu">
@@ -159,17 +165,20 @@
             <label class="line-height-custom"><span>직접 입력</span><span class="line-height-number-control"><input id="fmt-line-height-custom" type="number" min="0.8" max="4" step="0.1" value="1.8" inputmode="decimal"><span class="size-stepper line-height-stepper" aria-label="글 세로 간격 조절"><button class="size-up" type="button" data-line-height-step="0.1" aria-label="글 세로 간격 늘리기"></button><button class="size-down" type="button" data-line-height-step="-0.1" aria-label="글 세로 간격 줄이기"></button></span></span><button id="fmt-line-height-apply" type="button">적용</button></label>
           </div>
         </div>
-        <div class="format-sep"></div>
+        </div>
+        <div class="format-group format-group-history">
         <button class="tool" id="fmt-undo">↶</button>
         <button class="tool" id="fmt-redo">↷</button>
-        <div class="format-sep"></div>
+        </div>
         </div>
         <div class="format-row format-row-text">
+        <div class="format-group format-group-emphasis">
         <button class="tool" id="fmt-bold"><b>B</b></button>
         <button class="tool" id="fmt-italic"><i>I</i></button>
         <button class="tool" id="fmt-underline" title="밑줄"><u>U</u></button>
         <button class="tool" id="fmt-strike" title="취소선"><s>S</s></button>
-        <div class="format-sep"></div>
+        </div>
+        <div class="format-group format-group-text-color">
         <div class="cp-wrap">
           <button class="color-apply" id="apply-text-color" type="button" title="현재 글씨색 적용"><span class="color-chip" id="text-color-chip" style="background:#111110"></span></button>
           <button class="cp-toggle" id="text-color-toggle" title="색상 팔레트">▾</button>
@@ -179,6 +188,8 @@
             <details class="cp-section" open><summary>저장됨 <small>우클릭으로 삭제</small></summary><div class="cp-swatches" id="text-color-saved"></div><div class="cp-save-row"><button class="cp-save-btn" id="clear-text-color" type="button" title="글자색 초기화" aria-label="글자색 초기화">초기화</button></div></details>
           </div>
         </div>
+        </div>
+        <div class="format-group format-group-bg-color">
         <div class="cp-wrap">
           <button class="color-apply" id="apply-bg-color" type="button" title="현재 배경색 적용"><span class="color-chip" id="bg-color-chip" style="background:#f0efed"></span></button>
           <button class="cp-toggle" id="bg-color-toggle" title="색상 팔레트">▾</button>
@@ -189,29 +200,39 @@
             <details class="cp-section" open><summary>저장됨 <small>우클릭으로 삭제</small></summary><div class="cp-swatches" id="bg-color-saved"></div><div class="cp-save-row"><button class="cp-save-btn" id="clear-bg-color" type="button" title="배경색 초기화" aria-label="배경색 초기화">초기화</button></div></details>
           </div>
         </div>
-        <div class="format-sep"></div>
+        </div>
+        <div class="format-group format-group-alignment">
         <button class="tool" id="fmt-left" title="왼쪽 정렬"><svg width="14" height="12" viewBox="0 0 14 12" fill="currentColor"><rect x="0" y="0" width="14" height="2" rx="1"/><rect x="0" y="5" width="9" height="2" rx="1"/><rect x="0" y="10" width="11" height="2" rx="1"/></svg></button>
         <button class="tool" id="fmt-center" title="가운데 정렬"><svg width="14" height="12" viewBox="0 0 14 12" fill="currentColor"><rect x="0" y="0" width="14" height="2" rx="1"/><rect x="2.5" y="5" width="9" height="2" rx="1"/><rect x="1.5" y="10" width="11" height="2" rx="1"/></svg></button>
         <button class="tool" id="fmt-right" title="오른쪽 정렬"><svg width="14" height="12" viewBox="0 0 14 12" fill="currentColor"><rect x="0" y="0" width="14" height="2" rx="1"/><rect x="5" y="5" width="9" height="2" rx="1"/><rect x="3" y="10" width="11" height="2" rx="1"/></svg></button>
-        <div class="format-sep"></div>
+        </div>
+        <div class="format-group format-group-table">
         <span class="table-insert-control" id="table-insert-control">
           <button class="tool icon-tool" id="fmt-table" title="기본 표 삽입"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="2" y="3" width="12" height="10" rx="1.2"/><path d="M2 6.5h12M2 10h12M6 3v10M10 3v10"/></svg></button>
           <button class="cp-toggle" id="fmt-table-toggle" type="button" title="표 크기 선택" aria-label="표 크기 선택" aria-expanded="false">▾</button>
         </span>
         </div>
+        </div>
         <div class="format-row format-row-insert">
+        <div class="format-group format-group-media">
         <button class="tool icon-tool" id="fmt-image" title="이미지 삽입"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="12" height="10" rx="1.5"/><circle cx="6" cy="6.2" r="1.1"/><path d="M3.5 12l3.2-3.4 2.2 2.2 1.5-1.6 2.1 2.8"/></svg></button>
         <button class="tool icon-tool" id="fmt-link" title="링크 삽입"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M6.7 5.5l1.2-1.2a3 3 0 014.2 4.2l-1.4 1.4a3 3 0 01-4.2 0"/><path d="M9.3 10.5l-1.2 1.2a3 3 0 01-4.2-4.2l1.4-1.4a3 3 0 014.2 0"/></svg></button>
         <button class="tool icon-tool" id="fmt-math" title="수식 삽입" aria-label="수식 삽입"><span style="font-family:var(--font);font-size:17px">∑</span></button>
-        <div class="format-sep"></div>
+        </div>
+        <div class="format-group format-group-form">
         <div class="format-tool-slot">
           <button class="tool" id="fmt-form" type="button" title="양식 개체 삽입"><span class="format-tool-label">양식</span></button>
         </div>
+        </div>
+        <div class="format-group format-group-divider">
         <div class="format-tool-slot">
           <button class="tool" id="fmt-insert-toggle" type="button"><span class="format-tool-label">구분</span><span class="format-tool-chevron" aria-hidden="true">▾</span></button>
         </div>
+        </div>
+        <div class="format-group format-group-syntax">
         <div class="format-tool-slot">
           <button class="tool" id="fmt-syntax-toggle" type="button"><span class="format-tool-label">문법</span><span class="format-tool-chevron" aria-hidden="true">▾</span></button>
+        </div>
         </div>
         </div>
       </div>

@@ -62,7 +62,7 @@ const codeLanguageByExt={
   txt:'plaintext',log:'plaintext',csv:'csv',tsv:'plaintext',
   go:'go',rs:'rust',rb:'ruby',php:'php',swift:'swift',kt:'kotlin',kts:'kotlin',
   dart:'dart',lua:'lua',r:'r',scala:'scala',cs:'csharp',vb:'vbnet',fs:'fsharp',fsx:'fsharp',
-  vue:'vue',svelte:'svelte',gradle:'gradle',properties:'properties',env:'bash'
+  vue:'vue',svelte:'svelte',gradle:'gradle',properties:'properties',env:'bash',ipynb:'json'
 };
 const codeLanguageByName={dockerfile:'dockerfile',makefile:'makefile'};
 const els={app:$('app'),sidebar:$('sidebar'),list:$('file-list'),outline:$('outline-list'),fileSearch:$('sidebar-file-search'),fileSearchWrap:$('sidebar-file-search-wrap'),count:$('file-count'),status:$('status'),editor:$('editor'),markdownHighlight:$('markdown-highlight'),preview:$('preview'),convertPreview:$('convert-preview'),convertList:$('convert-list'),convertSearch:$('convert-search'),home:$('home'),homeMergeList:$('home-merge-list'),homeUploadedFiles:$('home-uploaded-files'),homeImageSummary:$('home-image-summary'),mergeList:$('merge-list'),mergeOrderList:$('merge-order-list'),mergeOrderCount:$('merge-order-count'),mergeSearch:$('merge-search'),mergeResult:$('merge-result'),editSplit:$('edit-split'),documentSplit:$('document-split'),primaryDocumentPane:$('primary-document-pane'),secondaryDocumentPane:$('secondary-document-pane'),secondaryEditor:$('secondary-editor'),secondaryPreview:$('secondary-preview'),secondaryEditSplit:$('secondary-edit-split'),hoverPreview:$('hover-preview'),lineGutter:$('line-gutter'),previewLineGutter:$('preview-line-gutter'),folderInput:$('folder-input'),openDocumentInput:$('open-document-input'),fileInput:$('file-input'),imageInput:$('image-input'),pdfInput:$('pdf-input'),homeSource:$('home-source-name'),homeOutput:$('home-output-name'),homeOutputExt:$('home-output-ext')};
@@ -158,10 +158,12 @@ function loadSidebarExtensionFilters(key){
 }
 let localExtensionFilters=loadSidebarExtensionFilters('md-local-extension-filters');
 let uploadedExtensionFilters=loadSidebarExtensionFilters('md-uploaded-extension-filters');
+let otherExtensionFilters=loadSidebarExtensionFilters('md-other-extension-filters');
 let imageExtensionFilters=loadSidebarExtensionFilters('md-image-extension-filters');
 const sidebarSortModes={
   '로컬':localStorage.getItem('md-local-sort-mode')||'manual',
-  '업로드된 파일':localStorage.getItem('md-uploaded-sort-mode')||'manual'
+  '업로드된 파일':localStorage.getItem('md-uploaded-sort-mode')||'manual',
+  '기타 파일':localStorage.getItem('md-other-sort-mode')||'manual'
 };
 function loadImageUsageFilters(){
   const stored=localStorage.getItem('md-image-usage-filter');
@@ -200,7 +202,6 @@ function fencedCodeMarkdown(source,language){
 function uploadDocumentName(file){
   if(mdExt.test(file?.name||''))return file.name;
   if(/\.pdf$/i.test(file?.name||''))return file.name.replace(/\.pdf$/i,'.md');
-  if(codeLanguageFor(file?.name||''))return `${file.name}.md`;
   return'';
 }
 function openDocumentWithName(name){
@@ -231,6 +232,17 @@ async function addCodeFile(file){
   return item;
 }
 async function codeFilePayload(file){
+  if(/\.ipynb$/i.test(file.name)){
+    const source=await readText(file);
+    try{
+      const notebook=JSON.parse(source);
+      if(!Array.isArray(notebook?.cells))throw new Error('cells');
+      const payload=zzEncodePayload(source);
+      return{text:`<!-- zz:notebook name="${file.name.replace(/"/g,'&quot;')}" -->\n${payload}\n<!-- /zz:notebook -->\n`,language:'notebook'};
+    }catch(_){
+      return{text:fencedCodeMarkdown(source,'json'),language:'json'};
+    }
+  }
   const detectedLanguage=codeLanguageFor(file.name);
   if(!detectedLanguage)return null;
   const binary=await isLikelyBinary(file);
@@ -495,10 +507,9 @@ async function addFiles(files){
     if(documentKey)reservedNames.add(documentKey);
     if(imageExt.test(f.name))storeImageAsset(f);
     else{
-      if(path)state.assets.set(path,f);
+      if(path){state.assets.set(path,f);state.assetRoots[path]=mdExt.test(f.name)?'업로드된 파일':'기타 파일'}
       if(mdExt.test(f.name))jobs.push(addMd(f));
       else if(/\.pdf$/i.test(f.name))extractPdf(f);
-      else if(codeLanguageFor(f.name))jobs.push(addCodeFile(f));
     }
   });
   if(skippedOpenFiles.length){
@@ -639,6 +650,37 @@ function renderEmbeddedSheet(attrsRaw,payload){
   const limit=truncated?`<div class="zz-sheet-limit">${uiLanguage==='en'?`This large sheet shows only ${visibleRowCount} rows × ${visibleCols} columns. Saved data is preserved.`:`큰 시트라 화면에는 ${visibleRowCount}행 × ${visibleCols}열만 표시합니다. 저장 데이터는 유지됩니다.`}</div>`:'';
   return `<div class="zz-sheet" contenteditable="false" aria-readonly="true" tabindex="0" role="group" aria-label="${previewUiText('스프레드시트','Spreadsheet')}" data-embed-source="${htmlEsc(encodeURIComponent(source))}" style="width:${width}px;height:${height}px;${scroll?'':'overflow:hidden;'}--sheet-zoom:${zoom}"><div class="zz-embed-head"><span>${htmlEsc(attrs.name||previewUiText('스프레드시트','Spreadsheet'))}</span><span>${htmlEsc(attrs.sheet||'Sheet1')} · ${htmlEsc(attrs.range||previewUiText('전체','All'))}</span></div>${table}${limit}</div>`;
 }
+function renderEmbeddedNotebook(attrsRaw,payload){
+  const attrs=parseZzAttributes(attrsRaw);
+  const source=`<!-- zz:notebook${attrsRaw} -->\n${payload}\n<!-- /zz:notebook -->`;
+  let notebook={cells:[],metadata:{}};
+  try{notebook=JSON.parse(zzDecodePayload(payload))}catch(_){}
+  const cells=Array.isArray(notebook.cells)?notebook.cells:[];
+  const sourceText=value=>Array.isArray(value)?value.join(''):String(value||'');
+  const kernel=notebook.metadata?.kernelspec?.display_name||notebook.metadata?.language_info?.name||'Jupyter';
+  const outputHtml=outputs=>{
+    if(!Array.isArray(outputs)||!outputs.length)return'';
+    const items=outputs.map(output=>{
+      const text=sourceText(output?.text??output?.data?.['text/plain']??output?.traceback);
+      const image=output?.data?.['image/png'];
+      if(image)return `<div class="zz-notebook-output"><img src="data:image/png;base64,${htmlEsc(sourceText(image).replace(/\s+/g,''))}" alt="${previewUiText('노트북 출력','Notebook output')}"></div>`;
+      return text?`<pre class="zz-notebook-output"><code>${htmlEsc(text)}</code></pre>`:'';
+    }).join('');
+    return items?`<div class="zz-notebook-outputs">${items}</div>`:'';
+  };
+  const body=cells.map((cell,index)=>{
+    const content=sourceText(cell?.source);
+    if(cell?.cell_type==='markdown'){
+      const rendered=sanitizeDocumentHtml(String(parser.parse(content)||''));
+      return `<section class="zz-notebook-cell is-markdown"><div class="zz-notebook-cell-label">Markdown</div><div class="zz-notebook-markdown">${rendered}</div></section>`;
+    }
+    if(cell?.cell_type==='raw')return `<section class="zz-notebook-cell is-raw"><div class="zz-notebook-cell-label">Raw</div><pre><code>${htmlEsc(content)}</code></pre></section>`;
+    const count=cell?.execution_count==null?' ':String(cell.execution_count);
+    return `<section class="zz-notebook-cell is-code"><div class="zz-notebook-cell-label">In [${htmlEsc(count)}]</div><pre><code class="language-python">${htmlEsc(content)}</code></pre>${outputHtml(cell?.outputs)}</section>`;
+  }).join('')||`<div class="zz-notebook-empty">${previewUiText('표시할 셀이 없습니다.','No cells to display.')}</div>`;
+  const title=attrs.name||previewUiText('Jupyter Notebook','Jupyter Notebook');
+  return `<div class="zz-notebook" contenteditable="false" aria-readonly="true" tabindex="0" role="group" aria-label="${htmlEsc(title)}" data-embed-source="${htmlEsc(encodeURIComponent(source))}"><div class="zz-embed-head"><span>${htmlEsc(title)}</span><span>${htmlEsc(kernel)} · ${cells.length}${previewUiText('개 셀',' cells')}</span></div><div class="zz-notebook-body">${body}</div></div><p class="zz-embed-exit"><br></p>`;
+}
 function prepareEmbeddedHtml(html,frameId){
   const documentNode=new DOMParser().parseFromString(String(html||''),'text/html');
   // Preserve the uploaded page's native script order and shared global scope.
@@ -674,7 +716,7 @@ function renderEmbeddedHtml(attrsRaw,payload){
   const bridged=prepareEmbeddedHtml(html,frameId);
   const documentUrl=`data:text/html;base64,${zzEncodePayload(bridged)}`;
   const widthStyle=width&&width!==720?`min(100%,${width}px)`:'100%';
-  return `<div class="zz-html-embed" contenteditable="false" aria-readonly="true" tabindex="0" role="group" aria-label="${htmlEsc(title)}" data-embed-source="${htmlEsc(encodeURIComponent(source))}" data-html-auto-height="0" style="width:${widthStyle};height:${height}px"><div class="zz-embed-head"><span>${htmlEsc(title)}</span></div><iframe class="zz-html-frame" data-html-frame-id="${frameId}" scrolling="yes" sandbox="allow-forms allow-scripts" src="${documentUrl}" title="${htmlEsc(title)}"></iframe></div><p class="zz-embed-exit"><br></p>`;
+  return `<div class="zz-html-embed" contenteditable="false" aria-readonly="true" tabindex="0" role="group" aria-label="${htmlEsc(title)}" data-embed-source="${htmlEsc(encodeURIComponent(source))}" data-html-auto-height="0" style="width:${widthStyle};height:${height}px"><div class="zz-embed-head"><span>${htmlEsc(title)}</span></div><iframe class="zz-html-frame" data-html-frame-id="${frameId}" scrolling="yes" sandbox="allow-downloads allow-forms allow-modals allow-scripts" src="${documentUrl}" title="${htmlEsc(title)}"></iframe></div><p class="zz-embed-exit"><br></p>`;
 }
 let embeddedHtmlFrameSequence=0;
 window.addEventListener('message',event=>{
@@ -1151,6 +1193,11 @@ function preprocessEnhancedMarkdown(source){
     replacements.set(token,renderEmbeddedSheet(attrs,payload));
     return token;
   });
+  text=text.replace(/<!--\s*zz:notebook\b([^>]*)-->\s*([A-Za-z0-9+/=]+)\s*<!--\s*\/zz:notebook\s*-->/gi,(_,attrs,payload)=>{
+    const token=markdownToken('NOTEBOOK',true);
+    replacements.set(token,renderEmbeddedNotebook(attrs,payload));
+    return token;
+  });
   text=text.replace(/<!--\s*zz:html\b([^>]*)-->\s*([A-Za-z0-9+/=]+)\s*<!--\s*\/zz:html\s*-->/gi,(_,attrs,payload)=>{
     const token=markdownToken('HTML',true);
     replacements.set(token,renderEmbeddedHtml(attrs,payload));
@@ -1220,7 +1267,7 @@ function sanitizeDocumentHtml(value){
   template.innerHTML=String(value||'');
   template.content.querySelectorAll(UNSAFE_HTML_ELEMENTS).forEach(node=>node.remove());
   template.content.querySelectorAll('iframe').forEach(frame=>{
-    const trusted=frame.classList.contains('zz-html-frame')&&frame.getAttribute('sandbox')==='allow-forms allow-scripts';
+    const trusted=frame.classList.contains('zz-html-frame')&&frame.getAttribute('sandbox')==='allow-downloads allow-forms allow-modals allow-scripts';
     if(!trusted){frame.remove();return}
     [...frame.attributes].forEach(attribute=>{
       if(!['class','sandbox','srcdoc','src','title','scrolling','data-html-frame-id'].includes(attribute.name.toLowerCase()))frame.removeAttribute(attribute.name);
@@ -1233,7 +1280,7 @@ function sanitizeDocumentHtml(value){
         node.removeAttribute(attribute.name);return;
       }
       if(['href','xlink:href','src','poster'].includes(name)){
-        if(node.matches('iframe.zz-html-frame[sandbox="allow-forms allow-scripts"]')&&name==='src'&&/^data:text\/html;base64,/i.test(attribute.value))return;
+        if(node.matches('iframe.zz-html-frame[sandbox="allow-downloads allow-forms allow-modals allow-scripts"]')&&name==='src'&&/^data:text\/html;base64,/i.test(attribute.value))return;
         const image=node.tagName==='IMG'&&name==='src';
         if(!safeDocumentUrl(attribute.value,{image}))node.removeAttribute(attribute.name);
         return;
@@ -1871,8 +1918,8 @@ function updateEmbedSourceSize(block,width,height){
   if(!block?.dataset.embedSource)return;
   let source='';
   try{source=decodeURIComponent(block.dataset.embedSource)}catch{return}
-  if(!/^<!--\s*zz:(?:html|sheet)\b/i.test(source))return;
-  source=source.replace(/^<!--\s*(zz:(?:html|sheet))\b([^>]*)-->/i,(_,kind,raw)=>{
+  if(!/^<!--\s*zz:(?:html|sheet|notebook)\b/i.test(source))return;
+  source=source.replace(/^<!--\s*(zz:(?:html|sheet|notebook))\b([^>]*)-->/i,(_,kind,raw)=>{
     const withoutSize=raw.replace(/\s+(?:width|height)\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi,'');
     return `<!-- ${kind}${withoutSize} width="${Math.round(width)}" height="${Math.round(height)}" -->`;
   });
@@ -1960,14 +2007,14 @@ function addMovableElements(root){
   scopedElements(root,'blockquote').forEach(blockquote=>{
     if(!blockquote.querySelector(':scope > .block-move-handle'))blockquote.appendChild(makeMoveHandle('인용 위치 이동'));
   });
-  scopedElements(root,'.zz-lens,.obsidian-callout,.zz-sync-block,.zz-toc,.zz-sheet,.zz-html-embed,.zz-doc-embed,.reference-list').forEach(block=>{
+  scopedElements(root,'.zz-lens,.obsidian-callout,.zz-sync-block,.zz-toc,.zz-sheet,.zz-html-embed,.zz-notebook,.zz-doc-embed,.reference-list').forEach(block=>{
     if(block.querySelector(':scope > .unique-block-move-handle'))return;
     const label=block.matches('.zz-lens')?'다중 보기':block.matches('.zz-sync-block')?'동기화 블록':block.matches('.zz-toc')?'문서 목차':block.matches('.obsidian-callout')?'콜아웃':block.matches('.reference-list')?'각주·참고문헌':'임베드';
     const englishMoveTitle=block.matches('.zz-lens')?'Move multiple views':block.matches('.zz-sync-block')?'Move sync block':block.matches('.zz-toc')?'Move table of contents':block.matches('.obsidian-callout')?'Move callout':block.matches('.reference-list')?'Move footnotes and bibliography':'Move embed';
     const handle=makeMoveHandle(uiLanguage==='en'?englishMoveTitle:`${label} 위치 이동`);
     handle.classList.add('unique-block-move-handle');
     block.appendChild(handle);
-    if(block.matches('.zz-sheet,.zz-html-embed,.zz-doc-embed'))addObjectResizeHandle(block);
+    if(block.matches('.zz-sheet,.zz-html-embed,.zz-notebook,.zz-doc-embed'))addObjectResizeHandle(block);
   });
   scopedElements(root,'img,a,code:not(pre code),hr,.zz-math,.zz-form-control,mark.obsidian-highlight').forEach(el=>{
     if(el.matches('a.zz-toc-link')||el.closest('.zz-toc')){
@@ -2204,8 +2251,8 @@ function showMathContextMenu(e,math){
   menu.style.left=Math.max(6,Math.min(e.clientX,window.innerWidth-rect.width-6))+'px';
   menu.style.top=Math.max(6,Math.min(e.clientY,window.innerHeight-rect.height-6))+'px';
 }
-const uniquePreviewBlockSelector='.code-block,.zz-lens[data-lens-source],.obsidian-callout[data-callout-source],.zz-sync-block[data-sync-source],.zz-toc[data-toc-source],.zz-sheet[data-embed-source],.zz-html-embed[data-embed-source],.zz-doc-embed[data-embed-source],.reference-list[data-reference-source]';
-const atomicPreviewObjectSelector='.zz-math,.zz-sheet[data-embed-source],.zz-html-embed[data-embed-source],.zz-doc-embed[data-embed-source]';
+const uniquePreviewBlockSelector='.code-block,.zz-lens[data-lens-source],.obsidian-callout[data-callout-source],.zz-sync-block[data-sync-source],.zz-toc[data-toc-source],.zz-sheet[data-embed-source],.zz-html-embed[data-embed-source],.zz-notebook[data-embed-source],.zz-doc-embed[data-embed-source],.reference-list[data-reference-source]';
+const atomicPreviewObjectSelector='.zz-math,.zz-sheet[data-embed-source],.zz-html-embed[data-embed-source],.zz-notebook[data-embed-source],.zz-doc-embed[data-embed-source]';
 let uniqueBlockContextMenu=null,uniqueBlockContextTarget=null,copiedUniqueBlockSource='';
 function hideUniqueBlockContextMenu(){
   if(uniqueBlockContextMenu)uniqueBlockContextMenu.hidden=true;
@@ -2557,7 +2604,7 @@ document.addEventListener('contextmenu',e=>{
     showMathContextMenu(e,math);
     return;
   }
-  const embeddedObject=e.target.closest('#preview .zz-sheet[data-embed-source],#preview .zz-html-embed[data-embed-source],#preview .zz-doc-embed[data-embed-source]');
+  const embeddedObject=e.target.closest('#preview .zz-sheet[data-embed-source],#preview .zz-html-embed[data-embed-source],#preview .zz-notebook[data-embed-source],#preview .zz-doc-embed[data-embed-source]');
   if(embeddedObject){
     showUniqueBlockContextMenu(e,embeddedObject);
     return;
@@ -2583,7 +2630,7 @@ document.addEventListener('contextmenu',e=>{
   }
 },true);
 els.preview.addEventListener('dblclick',event=>{
-  const block=event.target.closest('.zz-sheet[data-embed-source],.zz-html-embed[data-embed-source],.zz-doc-embed[data-embed-source],.code-block');
+  const block=event.target.closest('.zz-sheet[data-embed-source],.zz-html-embed[data-embed-source],.zz-notebook[data-embed-source],.zz-doc-embed[data-embed-source],.code-block');
   if(!block||!els.preview.contains(block))return;
   event.preventDefault();event.stopPropagation();clearClickMove();
   clickMoveElement=block;block.classList.add('move-selected');block.setAttribute('aria-selected','true');
@@ -5317,7 +5364,7 @@ function schedulePostRenderEnhancements(text){
   const hasCode=!!els.preview.querySelector('pre code');
   const hasTables=!!els.preview.querySelector('table');
   const hasImages=!!els.preview.querySelector('img');
-  const hasMovables=!!els.preview.querySelector('table,blockquote,.zz-lens,.obsidian-callout,.zz-sync-block,.zz-toc,.zz-sheet,.zz-html-embed,.zz-doc-embed,.reference-list,img,a,code:not(pre code),hr,.zz-math,.zz-form-control,mark.obsidian-highlight');
+  const hasMovables=!!els.preview.querySelector('table,blockquote,.zz-lens,.obsidian-callout,.zz-sync-block,.zz-toc,.zz-sheet,.zz-html-embed,.zz-notebook,.zz-doc-embed,.reference-list,img,a,code:not(pre code),hr,.zz-math,.zz-form-control,mark.obsidian-highlight');
   const stages=[
     hasMermaid?()=>runMermaid(els.preview):null,
     hasCode?()=>runHighlight(els.preview):null,
@@ -5470,10 +5517,10 @@ function uploadedSidebarExtensions(node){
   });
   return [...counts].sort(([a],[b])=>a.localeCompare(b,'en'));
 }
-function sidebarExtensionFilters(rootName){return rootName==='로컬'?localExtensionFilters:uploadedExtensionFilters}
-function saveSidebarExtensionFilters(rootName){localStorage.setItem(rootName==='로컬'?'md-local-extension-filters':'md-uploaded-extension-filters',JSON.stringify([...sidebarExtensionFilters(rootName)]))}
+function sidebarExtensionFilters(rootName){return rootName==='로컬'?localExtensionFilters:rootName==='기타 파일'?otherExtensionFilters:uploadedExtensionFilters}
+function saveSidebarExtensionFilters(rootName){localStorage.setItem(rootName==='로컬'?'md-local-extension-filters':rootName==='기타 파일'?'md-other-extension-filters':'md-uploaded-extension-filters',JSON.stringify([...sidebarExtensionFilters(rootName)]))}
 function sidebarSortMode(rootName){return sidebarSortModes[rootName]||'manual'}
-function setSidebarSortMode(rootName,mode){sidebarSortModes[rootName]=mode;localStorage.setItem(rootName==='로컬'?'md-local-sort-mode':'md-uploaded-sort-mode',mode);renderList()}
+function setSidebarSortMode(rootName,mode){sidebarSortModes[rootName]=mode;localStorage.setItem(rootName==='로컬'?'md-local-sort-mode':rootName==='기타 파일'?'md-other-sort-mode':'md-uploaded-sort-mode',mode);renderList()}
 function toggleSidebarBookmarksOnly(){
   sidebarBookmarksOnly=!sidebarBookmarksOnly;
   localStorage.setItem('md-sidebar-bookmarks-only',sidebarBookmarksOnly?'1':'0');
@@ -5513,7 +5560,7 @@ function showSidebarExtensionFilter(event,node,rootName){
   setTimeout(()=>document.addEventListener('pointerdown',close,true),0);
 }
 function buildSidebarTrees(){
-  const local={name:'로컬',children:new Map(),files:[]},uploaded={name:'업로드된 파일',children:new Map(),files:[]};
+  const local={name:'로컬',children:new Map(),files:[]},uploaded={name:'업로드된 파일',children:new Map(),files:[]},other={name:'기타 파일',children:new Map(),files:[]};
   const representedPaths=new Set();
   state.files.forEach(file=>{
     const path=String(file.path||file.name||'').replace(/\\/g,'/');
@@ -5526,14 +5573,14 @@ function buildSidebarTrees(){
     if(imageExt.test(path)||mdExt.test(path))return;
     const represented=state.files.some(doc=>doc.path===path||(doc.convertedFromCode&&String(doc.path||'').replace(/\.md$/i,'')===path));
     if(represented)return;
-    const root=state.assetRoots[path]==='로컬'?local:uploaded,parts=path.split('/');
-    addTreeFile(root,parts.slice(0,-1),{name:parts.at(-1)||file.name,path,source:state.assetRoots[path]==='로컬'?'local':'uploaded',assetOnly:true,assetFile:file});
+    const assetRoot=state.assetRoots[path],root=assetRoot==='로컬'?local:assetRoot==='기타 파일'?other:uploaded,parts=path.split('/');
+    addTreeFile(root,parts.slice(0,-1),{name:parts.at(-1)||file.name,path,source:assetRoot==='로컬'?'local':'uploaded',assetOnly:true,assetFile:file});
   });
   (state.sidebarFolders||[]).forEach(folder=>{
-    let node=folder.root==='로컬'?local:uploaded;
+    let node=folder.root==='로컬'?local:folder.root==='기타 파일'?other:uploaded;
     folder.path.split('/').filter(Boolean).forEach(name=>{if(!node.children.has(name))node.children.set(name,{name,children:new Map(),files:[]});node=node.children.get(name)});
   });
-  return[local,uploaded];
+  return[local,uploaded,other];
 }
 function sidebarFolderFiles(node){return[...node.files,...[...node.children.values()].flatMap(sidebarFolderFiles)]}
 function sidebarFolderPath(pathKey){return String(pathKey||'').split('/').slice(1).join('/')}
@@ -5647,7 +5694,7 @@ function renderSidebarNode(parent,node,pathKey,isRoot=false,depth=0){
   };
   if(isRoot)folderTitle.onkeydown=event=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();folderTitle.click()}};
   folderTitle.oncontextmenu=e=>showSidebarFolderMenu(e,node,pathKey,isRoot);
-  if(isRoot&&(pathKey==='로컬'||pathKey==='업로드된 파일')){
+  if(isRoot&&(pathKey==='로컬'||pathKey==='업로드된 파일'||pathKey==='기타 파일')){
     const addFolderButton=document.createElement('button');
     addFolderButton.type='button';addFolderButton.className='sidebar-add-folder-button';
     addFolderButton.title=uiLanguage==='en'?'Add folder':'새 폴더 추가';addFolderButton.setAttribute('aria-label',addFolderButton.title);
@@ -5801,6 +5848,7 @@ function renderList(){
     let changed=false;
     if(localExtensionFilters.size){localExtensionFilters.clear();localStorage.removeItem('md-local-extension-filters');changed=true}
     if(uploadedExtensionFilters.size){uploadedExtensionFilters.clear();localStorage.removeItem('md-uploaded-extension-filters');changed=true}
+    if(otherExtensionFilters.size){otherExtensionFilters.clear();localStorage.removeItem('md-other-extension-filters');changed=true}
     if(sidebarBookmarksOnly){sidebarBookmarksOnly=false;localStorage.removeItem('md-sidebar-bookmarks-only');changed=true}
     if(changed)document.querySelectorAll('.sidebar-extension-filter-popup').forEach(menu=>menu.remove());
   }
@@ -5922,8 +5970,10 @@ function showSidebarImageMenu(event,path,file){
 function showSidebarAssetMenu(event,path,file){
   event.preventDefault();event.stopPropagation();closeSidebarContextMenus();
   const menu=document.createElement('div');menu.className='file-context-menu sidebar-context-menu';
-  const button=document.createElement('button');button.type='button';button.textContent='다운로드';
-  button.onclick=()=>{menu.remove();downloadSidebarImage(path,file)};menu.appendChild(button);
+  const item=(label,action,danger=false)=>{const button=document.createElement('button');button.type='button';button.textContent=label;if(danger)button.className='danger';button.onclick=()=>{menu.remove();action()};menu.appendChild(button)};
+  item('다운로드',()=>downloadSidebarImage(path,file));
+  menu.appendChild(document.createElement('hr'));
+  item('닫기',()=>{state.assets.delete(path);delete state.assetRoots[path];renderList();scheduleWorkspaceSave()},true);
   document.body.appendChild(menu);positionContextMenu(menu,event.clientX,event.clientY);
   const close=e=>{if(!menu.contains(e.target)){menu.remove();document.removeEventListener('pointerdown',close)}};
   document.addEventListener('pointerdown',close);
@@ -6749,9 +6799,9 @@ function confirmFileRemoval(files,label){
   return new Promise(resolve=>{
     const wrap=document.createElement('div');wrap.className='modal-backdrop file-remove-dialog';
     const unsaved=changed.length>0;
-    wrap.innerHTML=`<div class="modal-card" role="alertdialog" aria-modal="true" aria-labelledby="file-remove-title">
-      <h3 id="file-remove-title">${unsaved?'저장되지 않은 변경사항':'파일 닫기'}</h3>
-      <p>${unsaved?`${htmlEsc(changed.length===1?(changed[0].displayName||changed[0].name):`${changed.length}개 문서`)}의 변경사항이 저장되지 않았습니다. 닫으면 변경사항을 복구할 수 없습니다.`:`${htmlEsc(label)}을(를) 닫을까요?`}</p>
+    wrap.innerHTML=`<div class="modal-card ${unsaved?'is-unsaved':''}" role="alertdialog" aria-modal="true" aria-labelledby="file-remove-title">
+      <div class="file-remove-copy"><h3 id="file-remove-title">${unsaved?'저장되지 않은 변경사항':'파일 닫기'}</h3>
+      <p>${unsaved?`${htmlEsc(changed.length===1?(changed[0].displayName||changed[0].name):`${changed.length}개 문서`)}의 변경사항이 저장되지 않았습니다.<br>닫으면 변경사항을 복구할 수 없습니다.`:`${htmlEsc(label)}을(를) 닫을까요?`}</p></div>
       <div class="modal-actions"><button class="tool" type="button" data-remove-choice="cancel">취소</button><button class="tool danger" type="button" data-remove-choice="remove">${unsaved?'저장하지 않고 닫기':'닫기'}</button></div>
     </div>`;
     const done=value=>{document.removeEventListener('keydown',onKey);wrap.remove();resolve(value)};
@@ -9489,7 +9539,7 @@ function confirmDirtyAction(actionLabel){
     wrap.className='modal-backdrop';
     wrap.innerHTML=`<div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="dirty-title">
       <h3 id="dirty-title">저장되지 않은 변경사항</h3>
-      <p>현재 문서에 저장되지 않은 수정사항이 있습니다.</p>
+      <p>현재 문서에 저장되지 않은 수정사항이 있습니다.<br>닫으면 변경사항을 복구할 수 없습니다.</p>
       <div class="modal-actions">
         <button class="tool primary" data-choice="save">저장 후 ${actionLabel}</button>
         <button class="tool" data-choice="discard">저장하지 않고 ${actionLabel}</button>
@@ -9808,7 +9858,8 @@ function styleSpan(styleName,value){
       const start=match.index+match[1].length,end=start+match[2].length;
       if(sel.start<start||sel.end>end)continue;
       const left=htmlEsc(full.slice(start,sel.start)),inner=htmlEsc(full.slice(sel.start,sel.end)),right=htmlEsc(full.slice(sel.end,end));
-      replaceRange(`<code>${left}<span style="${styleName}:${value}">${inner}</span>${right}</code>`,match.index,match.index+match[0].length,true);
+      const exact=styleName==='color'?' data-zz-exact-color="1"':'';
+      replaceRange(`<code>${left}<span style="${styleName}:${value}"${exact}>${inner}</span>${right}</code>`,match.index,match.index+match[0].length,true);
       return;
     }
   }
@@ -9817,12 +9868,13 @@ function styleSpan(styleName,value){
   const mergeStyle=(existing,prop,val)=>{let s=removeProp(existing);if(val===''||val==null)return s;if(s&&!s.endsWith(';'))s+=';';return(s?s+' ':'')+`${prop}:${val}`;};
 
   // Case 1: 선택 텍스트 자체가 완전한 <span> 태그인 경우
-  const fullSpanRe=/^<span style="([^"]*)">([^]*)<\/span>$/;
+  const fullSpanRe=/^<span style="([^"]*)"(?:\s+data-zz-exact-color="1")?>([^]*)<\/span>$/;
   const m=sel.text.match(fullSpanRe);
   if(m){
     const nextStyle=mergeStyle(m[1],styleName,value);
     const inner=stripInlineStyleFromHtml(m[2],styleName);
-    replaceRange(nextStyle?`<span style="${nextStyle}">${inner}</span>`:inner,sel.start,sel.end,true);
+    const exact=styleName==='color'&&nextStyle?' data-zz-exact-color="1"':'';
+    replaceRange(nextStyle?`<span style="${nextStyle}"${exact}>${inner}</span>`:inner,sel.start,sel.end,true);
     return;
   }
 
@@ -9831,12 +9883,12 @@ function styleSpan(styleName,value){
   const after=full.slice(sel.end);
   const openIndex=before.lastIndexOf('<span style="');
   const closeBefore=before.lastIndexOf('</span>');
-  const openSource=openIndex>closeBefore?before.slice(openIndex).match(/^<span style="([^"]*)">/):null;
+  const openSource=openIndex>closeBefore?before.slice(openIndex).match(/^<span style="([^"]*)"(?:\s+data-zz-exact-color="1")?>/):null;
   const closeOffset=after.indexOf('</span>');
   if(openSource&&closeOffset>=0){
     const contentStart=openIndex+openSource[0].length,contentEnd=sel.end+closeOffset;
     const leading=full.slice(contentStart,sel.start),selected=full.slice(sel.start,sel.end),trailing=full.slice(sel.end,contentEnd);
-    const wrap=(text,style)=>text?(style?`<span style="${style}">${text}</span>`:text):'';
+    const wrap=(text,style)=>text?(style?`<span style="${style}"${styleName==='color'?' data-zz-exact-color="1"':''}>${text}</span>`:text):'';
     const originalStyle=openSource[1];
     const clearing=value===''||value==null;
     // Rebuild the outer span as sibling runs, so the cleared middle no longer
@@ -9847,13 +9899,14 @@ function styleSpan(styleName,value){
     replaceRange(wrap(leading,originalStyle)+wrap(selectedContent,selectedStyle)+wrap(trailing,originalStyle),openIndex,contentEnd+7,true);
     return;
   }
-  const openMatch=before.match(/<span style="([^"]*)">\s*$/);
+  const openMatch=before.match(/<span style="([^"]*)"(?:\s+data-zz-exact-color="1")?>\s*$/);
   const closeMatch=after.match(/^\s*<\/span>/);
   if(openMatch&&closeMatch){
     const tagStart=before.lastIndexOf('<span');
     const tagEnd=sel.end+closeMatch[0].length;
     const nextStyle=mergeStyle(openMatch[1],styleName,value);
-    replaceRange(nextStyle?`<span style="${nextStyle}">${sel.text}</span>`:sel.text,tagStart,tagEnd,true);
+    const exact=styleName==='color'&&nextStyle?' data-zz-exact-color="1"':'';
+    replaceRange(nextStyle?`<span style="${nextStyle}"${exact}>${sel.text}</span>`:sel.text,tagStart,tagEnd,true);
     return;
   }
 
@@ -9862,10 +9915,11 @@ function styleSpan(styleName,value){
     replaceRange(sel.text,sel.start,sel.end,true);
     return;
   }
-  const valueText=`<span style="${styleName}:${value}">${stripInlineStyleFromHtml(sel.text,styleName)}</span>`;
+  const exact=styleName==='color'?' data-zz-exact-color="1"':'';
+  const valueText=`<span style="${styleName}:${value}"${exact}>${stripInlineStyleFromHtml(sel.text,styleName)}</span>`;
   replaceRange(valueText,sel.start,sel.end,true);
   if(sel.placeholder){
-    const innerStart=sel.start+`<span style="${styleName}:${value}">`.length;
+    const innerStart=sel.start+`<span style="${styleName}:${value}"${exact}>`.length;
     els.editor.setSelectionRange(innerStart,innerStart+sel.text.length);
   }
 }
@@ -18831,7 +18885,7 @@ const FEATURE_GUIDES={
     description:'자주 쓰는 글자 모양을 이름으로 저장해 다시 쓰는 기능입니다.',
     render:()=>`<div class="feature-guide-example feature-guide-custom-format-steps">
       <section><b>1. 원하는 서식을 이름으로 저장</b><p>노란 배경과 굵은 텍스트를 적용한 뒤 <strong>‘중요’</strong>라는 이름으로 서식을 저장합니다.</p><div class="feature-guide-before-after is-registering"><div><small>사용자가 설정한 서식</small><mark>중요한 문장</mark></div><i>→</i><div><small>서식 저장</small><button type="button" class="feature-guide-style-chip">중요</button></div></div></section>
-      <section><b>2. 다른 텍스트에도 한 번에 적용</b><p>텍스트를 드래그한 다음 저장된 <strong>‘중요’</strong>를 딸깍 누르면 같은 서식으로 바뀝니다.</p><div class="feature-guide-apply-scene"><small>문서</small><span class="feature-guide-drag-text">중요한 문장</span><button type="button" class="feature-guide-style-chip">중요</button><i aria-hidden="true">↖</i></div></section>
+      <section><b>2. 다른 텍스트에도 한 번에 적용</b><p>텍스트를 드래그한 다음 저장된 <strong>‘중요’</strong>를 딸깍 누르면 같은 서식으로 바뀝니다.</p><div class="feature-guide-apply-scene"><span class="feature-guide-drag-text">중요한 문장</span><button type="button" class="feature-guide-style-chip">중요</button><i aria-hidden="true">↖</i></div></section>
       <div class="feature-guide-format-choice"><div><b>새 서식</b><strong>처음부터 직접 만들기</strong></div><div><b>선택 서식 저장</b><strong>드래그 한 텍스트의 서식 가져오기</strong></div></div>
     </div>`
   }
@@ -19134,7 +19188,7 @@ const EN_TEXT={
   '전용 서식 출력은 PDF 저장만 지원합니다. MD 저장에는 Obsidian 문법 원문이 보존됩니다.':'Rich formatting is supported only when saving as PDF. The original Obsidian syntax is preserved when saving as MD.',
   '문서 추가':'Add document','새 문서를 만들거나 기존 파일을 불러올 수 있습니다.':'Create a new document or open an existing file.','빈 Markdown 문서를 새로 만듭니다.':'Create a blank Markdown document.','MD, 코드, 이미지 등의 파일을 불러옵니다.':'Open Markdown, code, image, and other files.',
   '라이트·다크·사용자 지정 테마는 PDF로 저장할 때 적용됩니다. MD 파일로 저장할 때는 배경색과 글자색이 문서 내용에 포함되지 않습니다.':'Light, dark, and custom themes are applied when saving as PDF. Background and text colors are not included in document content when saving as MD.',
-  '저장되지 않은 변경사항':'Unsaved changes','현재 문서에 저장되지 않은 수정사항이 있습니다.':'The current document has unsaved changes.','현재 문서에 저장되지 않은 수정사항이 있습니다. 계속하기 전에 어떻게 처리할까요?':'The current document has unsaved changes. What would you like to do before continuing?','저장 후 닫기':'Save and close','저장하지 않고 닫기':'Close without saving',
+  '저장되지 않은 변경사항':'Unsaved changes','현재 문서에 저장되지 않은 수정사항이 있습니다.':'The current document has unsaved changes.','의 변경사항이 저장되지 않았습니다.':' has unsaved changes.','닫으면 변경사항을 복구할 수 없습니다.':'Closing will permanently discard those changes.','현재 문서에 저장되지 않은 수정사항이 있습니다. 계속하기 전에 어떻게 처리할까요?':'The current document has unsaved changes. What would you like to do before continuing?','저장 후 닫기':'Save and close','저장하지 않고 닫기':'Close without saving',
   '파일 닫기':'Close file','파일을 닫았습니다.':'File closed.'
   ,'스포이드 사용 불가':'Eyedropper unavailable','현재 브라우저에서는 화면 색 선택을 지원하지 않습니다. 최신 Chrome 또는 Edge에서 사용해 주세요.':'Screen color picking is not supported in this browser. Use the latest Chrome or Edge.','스포이드 오류':'Eyedropper error','색을 선택하지 못했습니다. 브라우저에서 화면 색 선택이 허용되는지 확인해 주세요.':'Could not pick a color. Check that the browser allows screen color selection.',
   'Enter를 누르면 마크다운 강제 줄바꿈 문법인 공백 두 칸 + 줄바꿈을 넣습니다.':'Pressing Enter inserts two spaces and a line break, the Markdown hard-break syntax.','프리뷰에서 완성한 마크다운 문법을 굵게, 코드, 제목, 목록 등의 실제 서식으로 바로 변환합니다.':'Immediately converts completed Markdown syntax in Preview into formatting such as bold, code, headings, and lists.','색상이나 강조가 있는 줄을 목록으로 바꿀 때 서식 유지 여부를 확인합니다.':'Asks whether to preserve formatting when converting a line with color or emphasis into a list.','URL을 붙여넣으면 클릭할 수 있는 링크 서식으로 자동 변환합니다.':'Automatically converts pasted URLs into clickable links.','미리보기의 글씨에 설정한 시간 동안 마우스를 올리면 원문을 수정할 수 있는 작은 창을 표시합니다.':'Shows a small source editor after you hover over Preview text for the selected delay.','편집창과 미리보기의 세로 스크롤 위치를 서로 맞춥니다.':'Keeps the vertical scroll positions of Markdown and Preview in sync.','마크다운 편집창 왼쪽에 행 번호를 표시합니다.':'Shows line numbers beside the Markdown editor.','분할 보기에서 Preview와 Markdown의 위아래 순서를 바꿉니다.':'Swaps the vertical order of Preview and Markdown in split view.','문서 탐색 하단에 현재 문서에서 사용한 해시태그를 모아서 표시합니다.':'Lists hashtags used in the current document at the bottom of Document navigation.',
@@ -20671,7 +20725,7 @@ function snapshotTableSelection(){
 }
 function restoreColorPreviewRange(){
   const range=colorTargetSnapshot?.range;
-  if(!range||!els.preview.contains(range.commonAncestorContainer))return;
+  if(!range||!range.commonAncestorContainer?.isConnected||!els.preview.contains(range.commonAncestorContainer)){if(colorTargetSnapshot?.surface==='preview')colorTargetSnapshot=null;return}
   state.lastInsertionSurface='preview';
   state.savedPreviewRange=range.cloneRange();
   const selection=window.getSelection();selection.removeAllRanges();selection.addRange(range.cloneRange());
@@ -20735,9 +20789,10 @@ function applyColorLive(type,value){
   const prop=type==='text'?'color':'background-color';
   if(start===end)return;
   const inner=snapshot.slice(start,end);
-  const spanRe=new RegExp(`^<span style="[^"]*${prop}[^"]*">([\\s\\S]*)<\\/span>$`);
+  const spanRe=new RegExp(`^<span style="[^"]*${prop}[^"]*"(?:\\s+data-zz-exact-color="1")?>([\\s\\S]*)<\\/span>$`);
   const core=inner.match(spanRe)?inner.replace(spanRe,'$1'):inner;
-  const newVal=snapshot.slice(0,start)+`<span style="${prop}:${value}">${core}</span>`+snapshot.slice(end);
+  const exact=type==='text'?' data-zz-exact-color="1"':'';
+  const newVal=snapshot.slice(0,start)+`<span style="${prop}:${value}"${exact}>${core}</span>`+snapshot.slice(end);
   els.editor.value=newVal;
   if(state.active>=0)state.files[state.active].text=newVal;
   scheduleEditorRender(newVal);
@@ -20759,6 +20814,7 @@ function applyPickedColor(type,value){
   const prop=type==='text'?'color':'background-color';
   if(pickedValue)setHexInputValue(type==='text'?$('fmt-color'):$('fmt-bg'),pickedValue);
   syncColorButtons();
+  if(colorTargetSnapshot?.surface==='preview'&&(!colorTargetSnapshot.range?.commonAncestorContainer?.isConnected||!els.preview.contains(colorTargetSnapshot.range.commonAncestorContainer))&&!colorTargetSnapshot.cells?.some(cell=>cell?.isConnected))colorTargetSnapshot=null;
   if(type==='text'&&quoteColorTarget?.quote?.isConnected&&$('text-color-panel')?.classList.contains('quote-color-mode')){
     const opacity=Number($('text-color-panel').querySelector('[data-quote-opacity]')?.value??100);
     applyQuoteColorValue(value||'',opacity);
@@ -21829,9 +21885,13 @@ async function insertFilesIntoDocument(fileList){
     else if(mdExt.test(file.name))await insertMarkdownAsset(file);
     else if(/\.(?:txt|log)$/i.test(file.name))await insertTextAsset(file);
     else{
-      const payload=await codeFilePayload(file);
-      if(payload)replaceSelection(payload.text);
-      else replaceSelection(await readText(file));
+      let payload=await codeFilePayload(file);
+      if(!payload){
+        const binary=await isLikelyBinary(file);
+        const source=binary?`바이너리 파일은 텍스트로 표시할 수 없습니다.\n파일명: ${file.name}\n크기: ${file.size.toLocaleString()} bytes`:await readText(file);
+        payload={text:fencedCodeMarkdown(source,'plaintext'),language:'plaintext'};
+      }
+      replaceSelection(payload.text);
     }
     replaceSelection('\n\n');
   }
