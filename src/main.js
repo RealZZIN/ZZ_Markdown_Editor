@@ -8237,6 +8237,7 @@ function ensureEditableDocument(){
   return state.files[state.active]||null;
 }
 $('format-tools')?.addEventListener('click',ensureEditableDocument,true);
+$('format-tools')?.addEventListener('input',ensureEditableDocument,true);
 function currentEditView(){return els.editSplit.classList.contains('edit-md-only')?'md':els.editSplit.classList.contains('edit-preview-only')?'preview':'both'}
 // Keep only the document needed for a quick back-and-forth switch. Retaining
 // two complete preview fragments can keep tens of thousands of detached DOM
@@ -23530,11 +23531,12 @@ window.addEventListener('keydown',e=>{
     e.preventDefault();e.stopImmediatePropagation();
     if(e.repeat||document.querySelector('.modal-backdrop:not([hidden])'))return;
     if(state.mode!=='edit'){showInfoNotice('사용자 지정 서식','편집 화면에서 텍스트를 선택한 뒤 사용해 주세요.');return}
+    ensureEditableDocument();
     rememberPreviewRange();applyCustomFormatPreset(customFormatPreset,{deferSync:true});return;
   }
   if(command==='customFormat'){
     e.preventDefault();e.stopImmediatePropagation();if(e.repeat||document.querySelector('.modal-backdrop:not([hidden])'))return;
-    if(state.mode!=='edit')setMode('edit');rememberPreviewRange();toggleCustomFormatPanel(true);return;
+    if(state.mode!=='edit')setMode('edit');ensureEditableDocument();rememberPreviewRange();toggleCustomFormatPanel(true);return;
   }
   if(e.altKey&&!command)return;
   const target=e.target,dialog=target.closest?.('.modal-backdrop,[role="dialog"],.find-replace-panel');
