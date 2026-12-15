@@ -5351,6 +5351,15 @@ function showTableTemplateStudio(){
   const tableTabs=wrap.querySelector('.table-template-tabs'),tableRestoreButton=wrap.querySelector('[data-table-restore-defaults]');
   const tableTabsShell=installScrollStepButtons(tableTabs,'horizontal','table-template-folder-scroll');
   const detailHead=document.createElement('div');detailHead.className='table-template-detail-head';detailHead.innerHTML='<strong data-table-detail-title>서식 상세 미리보기</strong><button type="button" data-table-detail-close aria-label="목록으로 돌아가기" title="목록으로 돌아가기">×</button>';tableTabsShell.after(detailHead);
+  const detailTitle=detailHead.querySelector('[data-table-detail-title]');
+  detailTitle.ondblclick=event=>{
+    if(!detailMode)return;const savedItem=custom.find(item=>item.id===selectedId),isDraft=selectedId==='__draft__';if(!isDraft&&!savedItem)return;
+    event.preventDefault();event.stopPropagation();if(detailHead.querySelector('[data-table-detail-name-input]'))return;
+    const draftInput=wrap.querySelector('[data-table-custom-name]'),before=isDraft?(draftInput?.value.trim()||detailTitle.textContent.trim()):savedItem.name;
+    const input=document.createElement('input');input.type='text';input.maxLength=30;input.className='table-template-detail-name-input';input.dataset.tableDetailNameInput='';input.value=before==='저장되지 않은 서식'?'':before;input.setAttribute('aria-label','서식 이름');detailTitle.hidden=true;detailTitle.after(input);input.focus();input.select();
+    let finished=false;const finish=({cancel=false}={})=>{if(finished)return;finished=true;const value=(cancel?before:input.value.trim())||'저장되지 않은 서식';if(isDraft){if(draftInput){draftInput.value=value==='저장되지 않은 서식'?'':value;draftInput.dispatchEvent(new Event('input',{bubbles:true}))}}else if(!cancel&&value!=='저장되지 않은 서식'){savedItem.name=value;saveCustomTableTemplates(custom)}detailTitle.textContent=value;detailTitle.hidden=false;input.remove();if(!cancel&&!isDraft)renderGrid()};
+    input.onkeydown=keyEvent=>{keyEvent.stopPropagation();if(keyEvent.key==='Enter'){keyEvent.preventDefault();finish()}else if(keyEvent.key==='Escape'){keyEvent.preventDefault();finish({cancel:true})}};input.onblur=()=>finish();
+  };
   wrap.querySelector('.table-template-head > [data-table-template-close]').before(tableRestoreButton);
   const tableFolderAdd=document.createElement('button');tableFolderAdd.type='button';tableFolderAdd.className='template-folder-add';tableFolderAdd.setAttribute('aria-label','폴더 추가');tableFolderAdd.title='폴더 추가';tableFolderAdd.textContent='＋';tableTabs.appendChild(tableFolderAdd);
   const activateTableFolderButton=async button=>{if(draftVisible&&!await confirmUnsaved('switch'))return;draftVisible=false;detailMode=false;category=button.dataset.tableCategory;wrap.dataset.tableCategory=category;wrap.querySelectorAll('[data-table-category]').forEach(item=>item.classList.toggle('active',item===button));renderGrid()};
@@ -5460,7 +5469,7 @@ function showTableTemplateStudio(){
   [['left','왼쪽 정렬'],['center','가운데 정렬'],['right','오른쪽 정렬'],['mixed','혼합 정렬']].forEach(([value,label])=>{const button=document.createElement('button');button.type='button';button.dataset.tableAlign=value;button.setAttribute('aria-label',label);button.title=label;button.innerHTML=`<svg viewBox="0 0 24 24" aria-hidden="true">${alignmentIcons[value]}</svg>`;button.onclick=()=>{if(value==='mixed'){working=normalizedTableTemplate({...working,alignmentMode:'mixed',cellStyleOptions:{...working.cellStyleOptions,alignment:true}});selectDraftPreview();renderFields()}else applyDraftAlignment(value)};alignmentControl.appendChild(button)});
   alignmentSelect.after(alignmentControl);
   const clearSelectedCellStyle=document.createElement('button');clearSelectedCellStyle.type='button';clearSelectedCellStyle.className='table-template-clear-cell-style';clearSelectedCellStyle.textContent='선택 셀 서식 지우기';clearSelectedCellStyle.disabled=true;alignmentControl.after(clearSelectedCellStyle);
-  borderGroup.after(clearSelectedCellStyle);
+  const clearSelectedCellStyleRow=document.createElement('div');clearSelectedCellStyleRow.className='table-template-clear-cell-style-row';clearSelectedCellStyleRow.appendChild(clearSelectedCellStyle);tableControls.appendChild(clearSelectedCellStyleRow);
   const grid=wrap.querySelector('[data-table-template-grid]');
   const dimensionToggle=wrap.querySelector('[data-table-include-dimensions]'),rowInput=wrap.querySelector('[data-table-rows]'),colInput=wrap.querySelector('[data-table-cols]');
   const syncDimensionControls=()=>{const enabled=!existing||!!dimensionToggle?.checked;[rowInput,colInput].forEach(input=>{if(input)input.disabled=!enabled})};
@@ -10340,7 +10349,11 @@ function showNewDocumentStudio(){
   templateNav.addEventListener('contextmenu',event=>{const button=event.target.closest('[data-template-folder-id]'),folder=folders.find(item=>item.id===button?.dataset.templateFolderId);if(folder)showDocumentFolderMenu(event,folder)});
   templateNav.addEventListener('dragstart',event=>{const button=event.target.closest('[data-template-folder-id]');if(!button)return;event.dataTransfer.effectAllowed='move';event.dataTransfer.setData('text/x-zz-document-folder',button.dataset.templateFolderId);setTemplateFolderDragImage(event,button);button.classList.add('is-folder-dragging')});
   templateNav.addEventListener('dragend',event=>{event.target.closest('[data-template-folder-id]')?.classList.remove('is-folder-dragging');templateNav.querySelectorAll('.folder-reorder-target').forEach(item=>item.classList.remove('folder-reorder-target'))});
-  grid.onclick=event=>{const button=event.target.closest('[data-template-id]');if(!button)return;selected=templates.find(template=>template.id===button.dataset.templateId)||selected;render()};
+  grid.onclick=event=>{
+    const button=event.target.closest('[data-template-id]');if(!button||button.classList.contains('selected'))return;
+    const next=templates.find(template=>template.id===button.dataset.templateId);if(!next)return;
+    grid.querySelector('.new-document-template.selected')?.classList.remove('selected');button.classList.add('selected');selected=next;updatePreview();
+  };
   grid.addEventListener('dragstart',event=>{const card=event.target.closest('[data-template-id]'),template=templates.find(item=>item.id===card?.dataset.templateId);if(!template?.custom){event.preventDefault();return}event.dataTransfer.effectAllowed='move';event.dataTransfer.setData('text/x-zz-document-template',template.id);setCompactTemplateDragImage(event,card,'.new-document-template-thumb')});
   templateNav.addEventListener('dragover',event=>{const folderDrag=event.dataTransfer.types.includes('text/x-zz-document-folder'),button=event.target.closest(folderDrag?'[data-template-folder-id],.template-folder-add':'[data-template-category="custom"],[data-template-category^="folder:"]');if(!button)return;event.preventDefault();if(folderDrag){templateNav.querySelectorAll('.folder-reorder-target').forEach(item=>item.classList.remove('folder-reorder-target'));button.classList.add('folder-reorder-target')}else button.classList.add('drop-target')});
   templateNav.addEventListener('dragleave',event=>{event.target.closest('[data-template-category="custom"],[data-template-category^="folder:"]')?.classList.remove('drop-target');if(!templateNav.contains(event.relatedTarget))templateNav.querySelectorAll('.folder-reorder-target').forEach(item=>item.classList.remove('folder-reorder-target'))});
