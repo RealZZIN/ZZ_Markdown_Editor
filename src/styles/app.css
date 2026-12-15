@@ -6267,7 +6267,7 @@ body.dark .cp-swatch { border-color: rgba(255,255,255,.18); }
 .table-template-detail-head button:hover { border-color:var(--t2);background:var(--s2);color:var(--t1); }
 .table-template-detail-mode .table-template-folder-scroll { display:none; }
 .table-template-detail-mode .table-template-detail-head { display:flex; }
-.table-template-detail-mode .table-template-grid { flex:1;grid-template-columns:minmax(0,1fr);align-content:stretch; }
+.table-template-detail-mode .table-template-grid { flex:1;grid-template-columns:minmax(0,1fr);grid-auto-rows:minmax(100%,max-content);align-content:stretch; }
 .table-template-detail-mode .table-template-option { min-height:100%;padding:18px;overflow:auto;cursor:default; }
 .table-template-detail-mode .table-template-option .table-template-sample { font-size:13px; }
 .table-template-detail-mode .table-template-option .table-template-sample tr { height:52px!important; }
@@ -6303,7 +6303,7 @@ body.dark .cp-swatch { border-color: rgba(255,255,255,.18); }
 .template-move-list label { display:flex;align-items:center;gap:10px;min-height:38px;padding:0 11px;border:1px solid var(--b1);border-radius:6px;color:var(--t1);cursor:pointer; }
 .template-move-list label:has(input:checked) { border-color:var(--accent);background:color-mix(in srgb,var(--accent) 14%,var(--s1)); }
 .template-move-list input { width:16px;height:16px;accent-color:var(--accent); }
-.table-template-grid { display:grid;min-height:0;flex:1;grid-template-columns:repeat(3,minmax(145px,1fr));gap:12px;align-content:start;overflow:auto; }
+.table-template-grid { display:grid;min-height:0;flex:1;grid-template-columns:repeat(3,minmax(145px,1fr));grid-auto-rows:max-content;gap:12px;align-content:start;overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain; }
 .table-template-grid:has(> .empty) { flex:1;grid-template-columns:1fr;align-content:stretch; }
 .table-template-grid > .empty { grid-column:1/-1;min-height:100%;padding:24px;place-self:stretch; }
 .table-template-option { min-width:0;padding:10px;overflow:hidden;border:1px solid var(--b1);border-radius:7px;background:var(--s1);color:var(--t1);text-align:left; }
