@@ -3975,7 +3975,7 @@ function addTableResize(container){
       const tableRect=table.getBoundingClientRect();
       table.querySelectorAll('.tbl-row-resize-handle').forEach(handle=>{const hostRect=handle.parentElement?.getBoundingClientRect();handle.style.left=`${hostRect?tableRect.left-hostRect.left:0}px`;handle.style.width=table.offsetWidth+'px'});
       const corner=table.querySelector('.tbl-table-resize-handle'),hostRect=corner?.parentElement?.getBoundingClientRect();
-      if(corner&&hostRect){corner.style.right=`${hostRect.right-tableRect.right-7}px`;corner.style.bottom=`${hostRect.bottom-tableRect.bottom-7}px`}
+      if(corner&&hostRect){corner.style.right=`${hostRect.right-tableRect.right}px`;corner.style.bottom=`${hostRect.bottom-tableRect.bottom}px`}
     };
     const MIN_COLUMN_WIDTH=40;
     const prepareResizeHandle=handle=>{

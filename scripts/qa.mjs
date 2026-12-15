@@ -574,6 +574,8 @@ function auditWholeAppState(mainSource){
   assert(mainSource.includes("shell.classList.contains('new-document-folder-scroll'))return'horizontal'")&&mainSource.includes("installScrollStepButtons(templateNav,'auto','new-document-folder-scroll')"),'New-document folders do not keep the same stable horizontal navigation as table templates.');
   assert(mainSource.includes("!shell.classList.contains('new-document-folder-scroll')")&&styleSource.includes('.new-document-folder-scroll { position:relative;display:block!important;')&&styleSource.includes('.new-document-folder-scroll[data-scroll-axis="horizontal"] > .scroll-step-button { position:absolute;'),'New-document scroll controls still change the folder list layout and can repeatedly toggle overflow.');
   assert(mainSource.includes("{id:'table',name:'표 편집'")&&mainSource.includes("{id:'tableMoveLeft'")&&mainSource.includes("{id:'tableSelectDown'")&&mainSource.includes("shortcutMatches(e,id)"),'Table movement and range-selection shortcuts are not configurable from shortcut settings.');
+  assert(styleSource.includes('[data-table-category="custom"] + [data-template-folder-id]')&&styleSource.includes('[data-template-category="custom"] + [data-template-folder-id]'),'Built-in Custom tabs and user-created template folders are not visually separated.');
+  assert(mainSource.includes('corner.style.right=`${hostRect.right-tableRect.right}px`')&&styleSource.includes('.tbl-table-resize-handle { position: absolute; right: 0; bottom: 0;'),'The whole-table resize control can protrude beyond the table boundary.');
 }
 
 async function packageText(zip,pattern){
