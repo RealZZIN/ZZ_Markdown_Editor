@@ -6375,7 +6375,7 @@ function installScrollStepButtons(scroller,axis='vertical',className=''){
   };
   const update=()=>{
     const current=effectiveAxis(),horizontal=current==='horizontal',position=horizontal?scroller.scrollLeft:scroller.scrollTop,client=horizontal?scroller.clientWidth:scroller.clientHeight,size=horizontal?scroller.scrollWidth:scroller.scrollHeight;
-    const controlsAffectLayout=!shell.classList.contains('custom-format-folder-scroll')&&!shell.classList.contains('table-template-folder-scroll');
+    const controlsAffectLayout=!shell.classList.contains('custom-format-folder-scroll')&&!shell.classList.contains('table-template-folder-scroll')&&!shell.classList.contains('new-document-folder-scroll');
     const controlsSpace=previous.hidden||!controlsAffectLayout?0:(horizontal?previous.offsetWidth+next.offsetWidth:previous.offsetHeight+next.offsetHeight);
     const reservedOverlaySpace=shell.classList.contains('custom-format-folder-scroll')&&shell.classList.contains('has-scroll-steps')?58:0;
     const availableWithoutControls=client+controlsSpace,overflow=size-reservedOverlaySpace>availableWithoutControls+2,shouldHide=!overflow;

@@ -855,8 +855,8 @@ body.custom-theme .new-document-toolbar input::placeholder { color:color-mix(in 
 .new-document-body nav .template-folder-add:hover { border-color:color-mix(in srgb,var(--accent) 58%,var(--b2));background:var(--s2);color:var(--accent); }
 .new-document-body nav [data-template-category="custom"].drop-target,.new-document-body nav [data-template-category^="folder:"].drop-target { background:color-mix(in srgb,var(--accent) 18%,var(--s1));box-shadow:inset 0 0 0 1px var(--accent); }
 .new-document-body nav .new-document-upload { margin-top:auto;border:1px solid var(--b1);color:var(--t1);text-align:center; }
-.new-document-folder-scroll { min-height:0;border-right:1px solid var(--b1);background:var(--white); }
-.new-document-folder-scroll > nav { border-right:0; }
+.new-document-folder-scroll { position:relative;display:block!important;min-height:0;border-right:1px solid var(--b1);background:var(--white); }
+.new-document-folder-scroll > nav { width:100%;height:100%;border-right:0; }
 .new-document-body > main { min-width:0;overflow:auto;padding:17px; }
 .new-document-grid { display:grid;grid-template-columns:repeat(auto-fill,minmax(155px,1fr));gap:12px;align-content:start; }
 .new-document-empty { grid-column:1/-1;display:grid;min-height:180px;place-items:center;padding:24px;color:var(--t3);font-size:12px;text-align:center; }
@@ -6489,13 +6489,18 @@ body.custom-theme .custom-format-search input::placeholder { color:color-mix(in 
 .custom-format-folder-scroll[data-scroll-axis="vertical"] > .scroll-step-button.previous { top:2px; }
 .custom-format-folder-scroll[data-scroll-axis="vertical"] > .scroll-step-button.next { bottom:2px; }
 .custom-format-folder-scroll[data-scroll-axis="vertical"] > .scroll-step-button:disabled { opacity:.28;pointer-events:none; }
-.new-document-folder-scroll[data-scroll-axis="vertical"] > .scroll-step-button { width:32px!important;height:18px!important;min-height:18px!important;margin-inline:auto;border:0!important;border-radius:3px!important;background:transparent!important;color:var(--t2)!important;font-size:0!important;box-shadow:none; }
+.new-document-folder-scroll > .scroll-step-button { position:absolute;z-index:3;border:0!important;background:color-mix(in srgb,var(--white) 86%,transparent)!important;color:var(--t2)!important;font-size:0!important;box-shadow:0 0 8px 5px color-mix(in srgb,var(--white) 76%,transparent);backdrop-filter:blur(3px); }
+.new-document-folder-scroll[data-scroll-axis="vertical"] > .scroll-step-button { left:50%;width:32px!important;height:18px!important;min-height:18px!important;transform:translateX(-50%);border-radius:3px!important; }
 .new-document-folder-scroll[data-scroll-axis="vertical"] > .scroll-step-button::before { content:"";width:7px;height:7px;border-right:1.5px solid currentColor;border-bottom:1.5px solid currentColor; }
 .new-document-folder-scroll[data-scroll-axis="vertical"] > .scroll-step-button.previous::before { transform:translateY(2px) rotate(225deg); }
 .new-document-folder-scroll[data-scroll-axis="vertical"] > .scroll-step-button.next::before { transform:translateY(-2px) rotate(45deg); }
-.new-document-folder-scroll[data-scroll-axis="vertical"] > .scroll-step-button.previous { transform:translateY(11px); }
+.new-document-folder-scroll[data-scroll-axis="vertical"] > .scroll-step-button.previous { top:2px; }
+.new-document-folder-scroll[data-scroll-axis="vertical"] > .scroll-step-button.next { bottom:2px; }
 .new-document-folder-scroll[data-scroll-axis="vertical"] > .scroll-step-button:hover:not(:disabled) { background:color-mix(in srgb,var(--t1) 7%,transparent)!important;color:var(--t1)!important; }
 .new-document-folder-scroll[data-scroll-axis="vertical"] > .scroll-step-button:disabled { opacity:.28;pointer-events:none; }
+.new-document-folder-scroll[data-scroll-axis="horizontal"] > .scroll-step-button { top:50%;width:24px!important;height:32px!important;min-height:32px!important;transform:translateY(-50%);border-radius:5px!important; }
+.new-document-folder-scroll[data-scroll-axis="horizontal"] > .scroll-step-button.previous { left:2px; }
+.new-document-folder-scroll[data-scroll-axis="horizontal"] > .scroll-step-button.next { right:2px; }
 .custom-format-folder { border-top:1px solid var(--b1); }
 .custom-format-folder.is-folder-dragging { opacity:.42; }
 .custom-format-drop-line { position:absolute;z-index:8;left:7px;right:7px;height:2px;border:0;border-radius:0;background:var(--accent);box-shadow:none;pointer-events:none; }
