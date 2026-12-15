@@ -427,10 +427,18 @@ function applyTheme(theme){
   if(!['light','dark','custom'].includes(theme))theme='light';
   state.theme=theme;
   document.body.classList.remove('custom-theme');
+  // A custom theme must not inherit the previous built-in dark-theme class.
+  // Leaving it behind makes the result depend on which theme was selected
+  // immediately before Custom and produces inconsistent colors across panels.
+  document.body.classList.toggle('dark',theme==='dark');
   clearCustomThemeVars();
   if(theme==='custom')applyCustomThemeVars();
-  else{document.body.classList.toggle('dark',theme==='dark');applyBuiltinThemeAccent(theme)}
-  ['light','dark','custom'].forEach(name=>$(`theme-${name}`).classList.toggle('active',theme===name));
+  else applyBuiltinThemeAccent(theme);
+  ['light','dark','custom'].forEach(name=>{
+    const button=$(`theme-${name}`),active=theme===name;
+    button.classList.toggle('active',active);
+    button.setAttribute('aria-pressed',String(active));
+  });
   localStorage.setItem('md-theme',theme);
   updateThemeFavicon();
   rerenderForTheme();
@@ -6357,7 +6365,14 @@ function installScrollStepButtons(scroller,axis='vertical',className=''){
   previous.type=next.type='button';previous.className='scroll-step-button previous';next.className='scroll-step-button next';
   previous.hidden=next.hidden=true;
   scroller.before(shell);shell.append(previous,scroller,next);scroller.classList.add('scroll-step-scroller');
-  const effectiveAxis=()=>axis==='auto'&&scroller.scrollWidth>scroller.clientWidth+2&&scroller.scrollHeight<=scroller.clientHeight+2?'horizontal':axis==='auto'?'vertical':axis;
+  const effectiveAxis=()=>{
+    // The new-document category list deliberately changes orientation only
+    // at the mobile layout breakpoint. Inferring it from current overflow
+    // made the arrow controls change the measurements that selected the axis,
+    // so ResizeObserver could flip it forever.
+    if(axis==='auto'&&shell.classList.contains('new-document-folder-scroll'))return matchMedia('(max-width:560px)').matches?'horizontal':'vertical';
+    return axis==='auto'&&scroller.scrollWidth>scroller.clientWidth+2&&scroller.scrollHeight<=scroller.clientHeight+2?'horizontal':axis==='auto'?'vertical':axis;
+  };
   const update=()=>{
     const current=effectiveAxis(),horizontal=current==='horizontal',position=horizontal?scroller.scrollLeft:scroller.scrollTop,client=horizontal?scroller.clientWidth:scroller.clientHeight,size=horizontal?scroller.scrollWidth:scroller.scrollHeight;
     const controlsAffectLayout=!shell.classList.contains('custom-format-folder-scroll')&&!shell.classList.contains('table-template-folder-scroll');
@@ -7908,7 +7923,19 @@ function renderConvertList(skipPreview=false){
   if(!skipPreview)updateConvertPreview();
 }
 function renderHomeMergeList(){if(!els.homeMergeList)return;const checkedBefore=new Set([...els.homeMergeList.querySelectorAll('input:checked')].map(i=>i.value));const hadChecks=els.homeMergeList.querySelectorAll('input').length>0;els.homeMergeList.innerHTML='';if(state.homeMergeNotice){const note=document.createElement('div');note.className='muted';note.textContent=state.homeMergeNotice;els.homeMergeList.appendChild(note)}if(!state.files.length){const empty=document.createElement('div');empty.className='muted home-merge-empty';empty.textContent='왼쪽에서 MD 파일을 추가하면 여기에 표시됩니다.';els.homeMergeList.appendChild(empty);return}orderedMergeFiles().forEach(file=>{const i=state.files.indexOf(file),row=document.createElement('label');row.className='home-merge-item';row.innerHTML=`<input type="checkbox" ${!hadChecks||checkedBefore.has(String(i))?'checked':''} value="${i}"><span>${htmlEsc(file.displayName||file.name)}</span>`;els.homeMergeList.appendChild(row)})}
-function renderAll({forcePreview=false,deferPreview=false,visibleOnly=false}={}){const activeText=state.active>=0?(state.files[state.active]?.text||''):els.editor.value;if(state.active>=0&&els.editor.value!==activeText)els.editor.value=activeText;renderList();if(!visibleOnly||state.mode==='merge')renderMergeList(true);if(!visibleOnly||state.mode==='convert')renderConvertList(true);if(!visibleOnly||!els.home.classList.contains('hidden'))renderHomeMergeList();if(state.mode==='edit'&&currentEditView()!=='md'&&(forcePreview||lastRenderedMarkdownText!==activeText)){if(deferPreview)scheduleModePreview('edit');else renderMarkdown(activeText)}if(!visibleOnly||!els.home.classList.contains('hidden'))updateHomeConvert();updateLineNumbers();const activePanel=document.querySelector('.panel.active');if(activePanel?.id==='panel-convert')scheduleModePreview('convert');else if(activePanel?.id==='panel-merge')scheduleModePreview('merge')}
+function updateDocumentActionAvailability(){
+  const hasDocument=state.active>=0&&!!state.files[state.active];
+  ['edit-close-doc','edit-version-history','save-toggle'].forEach(id=>{
+    const control=$(id);if(!control)return;
+    control.disabled=!hasDocument;
+    control.setAttribute('aria-disabled',String(!hasDocument));
+  });
+  document.querySelectorAll('#primary-document-pane [data-pane-close="primary"]').forEach(control=>{
+    control.disabled=!hasDocument;
+    control.setAttribute('aria-disabled',String(!hasDocument));
+  });
+}
+function renderAll({forcePreview=false,deferPreview=false,visibleOnly=false}={}){const activeText=state.active>=0?(state.files[state.active]?.text||''):els.editor.value;if(state.active>=0&&els.editor.value!==activeText)els.editor.value=activeText;renderList();if(!visibleOnly||state.mode==='merge')renderMergeList(true);if(!visibleOnly||state.mode==='convert')renderConvertList(true);if(!visibleOnly||!els.home.classList.contains('hidden'))renderHomeMergeList();if(state.mode==='edit'&&currentEditView()!=='md'&&(forcePreview||lastRenderedMarkdownText!==activeText)){if(deferPreview)scheduleModePreview('edit');else renderMarkdown(activeText)}if(!visibleOnly||!els.home.classList.contains('hidden'))updateHomeConvert();updateLineNumbers();updateDocumentActionAvailability();const activePanel=document.querySelector('.panel.active');if(activePanel?.id==='panel-convert')scheduleModePreview('convert');else if(activePanel?.id==='panel-merge')scheduleModePreview('merge')}
 function updateHomeImageSummary(file){
   if(!els.homeImageSummary)return;
   const target=file||state.files[state.active];
@@ -8197,10 +8224,19 @@ function createDraftFromEditor(){
   state.lastInput={type:'md',name};
   state.savedText='';
   state.dirty=!!els.editor.value;
+  loadPrimaryHistoryState(item);
   renderList();
   renderMergeList();
   updateHomeConvert();
+  updateDocumentPaneTitles();
+  updateDocumentActionAvailability();
+  scheduleWorkspaceSave();
 }
+function ensureEditableDocument(){
+  if(state.active<0)createDraftFromEditor();
+  return state.files[state.active]||null;
+}
+$('format-tools')?.addEventListener('click',ensureEditableDocument,true);
 function currentEditView(){return els.editSplit.classList.contains('edit-md-only')?'md':els.editSplit.classList.contains('edit-preview-only')?'preview':'both'}
 // Keep only the document needed for a quick back-and-forth switch. Retaining
 // two complete preview fragments can keep tens of thousands of detached DOM
@@ -8317,7 +8353,11 @@ function setMode(mode,showHome=false){
     hideMergePreview(true);
   }
   els.app.classList.toggle('mode-merge',!showHome&&mode==='merge');
-  document.querySelectorAll('.tab').forEach(b=>b.classList.toggle('active',!showHome&&b.dataset.mode===mode));
+  document.querySelectorAll('.tab').forEach(b=>{
+    const active=!showHome&&b.dataset.mode===mode;
+    b.classList.toggle('active',active);
+    b.setAttribute('aria-pressed',String(active));
+  });
   $('mobile-home')?.classList.toggle('active',showHome);
   document.querySelectorAll('.panel').forEach(p=>p.classList.toggle('active',!showHome&&p.id===`panel-${mode}`));
   document.querySelectorAll('.mode-tools').forEach(g=>g.hidden=showHome||g.dataset.tools!==mode);
@@ -8331,6 +8371,7 @@ function setMode(mode,showHome=false){
     if(mode==='merge'||mode==='convert'||mode==='edit')scheduleModePreview(mode);
     if(mode==='edit'||mode==='convert'||mode==='merge')scheduleModeGuideWelcome(mode);
   }else{renderHomeMergeList();updateHomeConvert();scheduleModeGuideWelcome('home')}
+  updateDocumentActionAvailability();
 }
 const HISTORY_MAX_ENTRIES=80,HISTORY_MIN_ENTRIES=8,HISTORY_LARGE_DOCUMENT_MIN_ENTRIES=3,HISTORY_CHAR_BUDGET=12_000_000;
 let historyLocations=new Map();
@@ -10606,6 +10647,7 @@ function clearOpenDocument(){
   updateHomeConvert();
   updateUndoRedoButtons();
   updateLineNumbers();
+  updateDocumentActionAvailability();
 }
 function confirmSelectedDocumentsClose(files){
   const changed=files.filter(markdownFileChanged);

@@ -564,6 +564,15 @@ function auditTableTemplateStudio(mainSource,indexSource,styleSource){
   assert(styleSource.includes('.table-template-studio')&&styleSource.includes('.table-template-grid'),'The table-template studio has no responsive layout.');
 }
 
+function auditWholeAppState(mainSource){
+  assert(mainSource.includes("document.body.classList.toggle('dark',theme==='dark')")&&mainSource.indexOf("document.body.classList.toggle('dark',theme==='dark')")<mainSource.indexOf('if(theme===\'custom\')applyCustomThemeVars()'),'Custom themes can still inherit stale built-in dark-theme state.');
+  assert(mainSource.includes("button.setAttribute('aria-pressed',String(active))")&&mainSource.includes("b.setAttribute('aria-pressed',String(active))"),'Theme and main-mode navigation do not expose their active state to assistive technology.');
+  assert(mainSource.includes('function updateDocumentActionAvailability()')&&mainSource.includes("'edit-close-doc','edit-version-history','save-toggle'")&&mainSource.includes("#primary-document-pane [data-pane-close=\"primary\"]"),'Close and save controls remain actionable when no document is open.');
+  assert((mainSource.match(/updateDocumentActionAvailability\(\)/g)||[]).length>=4,'Document action availability is not refreshed across render, mode, and close transitions.');
+  assert(mainSource.includes("$('format-tools')?.addEventListener('click',ensureEditableDocument,true)")&&mainSource.includes('function ensureEditableDocument()')&&mainSource.includes('loadPrimaryHistoryState(item);'),'Formatting or insertion from an empty workspace does not create a fully initialized draft first.');
+  assert(mainSource.includes("shell.classList.contains('new-document-folder-scroll')")&&mainSource.includes("matchMedia('(max-width:560px)').matches?'horizontal':'vertical'")&&mainSource.includes("installScrollStepButtons(templateNav,'auto','new-document-folder-scroll')"),'New-document folder navigation can oscillate endlessly between horizontal and vertical scroll controls.');
+}
+
 async function packageText(zip,pattern){
   const entries=Object.keys(zip.files).filter(name=>pattern.test(name));
   const contents=await Promise.all(entries.map(name=>zip.file(name).async('string')));
@@ -625,5 +634,6 @@ auditSaveMenuIcons(styleSource);
 auditColorPickerSelectionMemory(mainSource);
 auditVerticalTextSelection(mainSource,styleSource);
 auditTableTemplateStudio(mainSource,indexSource,styleSource);
+auditWholeAppState(mainSource);
 const sizes=await auditOfficeExports();
 console.log(`QA passed · translations/menu/DOM/formatting/performance/lifecycle · DOCX ${sizes.docxBytes.toLocaleString()} bytes · HWPX ${sizes.hwpxBytes.toLocaleString()} bytes`);
