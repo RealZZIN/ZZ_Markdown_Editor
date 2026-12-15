@@ -6884,6 +6884,23 @@ body.custom-theme .custom-format-search input::placeholder { color:color-mix(in 
 .settings-backup-options span { display:grid;gap:2px;min-width:0; }
 .settings-backup-options b { color:var(--t1);font-size:12px; }
 .settings-backup-options small { color:var(--t2);font-size:10px;line-height:1.3; }
+.settings-backup-panel { max-width:760px; }
+.settings-backup-intro { max-width:620px;line-height:1.55; }
+.settings-backup-panel .settings-backup-options { gap:8px;margin-top:14px;border:0; }
+.settings-backup-panel .settings-backup-options label { min-height:60px;padding:12px 13px;border:1px solid var(--b1);border-radius:6px;background:var(--s1); }
+.settings-backup-panel .settings-backup-options label+label { border-left:1px solid var(--b1); }
+.settings-backup-panel .settings-backup-options label:has(input:checked) { border-color:color-mix(in srgb,var(--accent) 55%,var(--b2));background:color-mix(in srgb,var(--accent) 7%,var(--s1)); }
+.settings-backup-panel .settings-backup-options input { width:16px;height:16px;accent-color:var(--accent); }
+.settings-backup-panel .settings-backup-options b { font-size:12.5px; }
+.settings-backup-file-actions { display:flex;align-items:flex-end;justify-content:space-between;gap:16px;margin-top:14px;padding-top:14px;border-top:1px solid var(--b1); }
+.settings-backup-file-actions > p { display:grid;gap:3px;margin:0;color:var(--t2);font-size:10.5px; }
+.settings-backup-file-actions > p b { color:var(--t1);font:700 11px/1.2 var(--mono); }
+.settings-backup-panel .custom-format-transfer { flex:0 0 auto;margin:0; }
+.settings-backup-panel .custom-format-transfer button { display:flex;align-items:center;justify-content:center;gap:7px;min-width:104px;height:36px;padding:0 13px; }
+.settings-backup-panel .custom-format-transfer button > span { font-size:15px;line-height:1; }
+.settings-backup-panel .custom-format-transfer-status:not(:empty) { margin-top:12px;padding:9px 11px;border-left:2px solid var(--b2);background:var(--s1); }
+.settings-backup-panel .custom-format-transfer-status[data-state="success"] { border-color:var(--accent);color:var(--t1); }
+.settings-backup-panel .custom-format-transfer-status[data-state="error"] { border-color:var(--danger,#d95c5c);color:var(--t1); }
 .feature-guide-popover.persistent:not([hidden]) { animation:feature-guide-popover-in .16s ease-out both; }
 @keyframes feature-guide-popover-in { from{opacity:0;transform:translateY(5px)} to{opacity:1;transform:translateY(0)} }
 
@@ -7157,7 +7174,7 @@ body.custom-theme .app-settings-switch input:checked + span::after { background:
 body.custom-theme .shortcut-settings-footer .tool.primary { border-color:var(--ink);background:var(--ink);color:var(--on-ink);box-shadow:0 0 0 1px color-mix(in srgb,var(--ink) 25%,transparent); }
 .shortcut-settings-footer .tool.primary:hover { opacity:.86; }
 @media(max-width:620px){.shortcut-group-tabs{grid-template-columns:1fr 1fr}.shortcut-settings-columns,.shortcut-setting-row{grid-template-columns:minmax(0,1fr) 128px}.shortcut-settings-columns span:last-child{display:none}.shortcut-reset-one{grid-column:2;justify-self:end;margin-top:-6px}.shortcut-setting-row{padding:9px 0}.shortcut-setting-row small{white-space:normal}}
-@media(max-width:620px){.settings-backup-options{grid-template-columns:1fr}.settings-backup-options label+label{border-left:0;border-top:1px solid var(--b1)}.custom-format-transfer{align-items:stretch;flex-direction:column}.app-settings-categories button{border-top:0!important}}
+@media(max-width:620px){.settings-backup-options{grid-template-columns:1fr}.settings-backup-options label+label{border-left:0;border-top:1px solid var(--b1)}.settings-backup-panel .settings-backup-options label+label{border-left:1px solid var(--b1);border-top:1px solid var(--b1)}.settings-backup-file-actions{align-items:stretch;flex-direction:column}.custom-format-transfer{align-items:stretch;flex-direction:column}.settings-backup-panel .custom-format-transfer button{width:100%}.app-settings-categories button{border-top:0!important}}
 .edit-guide-overlay { position:fixed;inset:0;z-index:21000;color:var(--t1); }
 .edit-guide-focus-layer { position:absolute;inset:0;pointer-events:none; }
 .edit-guide-focus { position:fixed;border:2px solid var(--accent);border-radius:6px;box-shadow:0 0 0 1px color-mix(in srgb,var(--accent) 42%,transparent),0 0 0 9999px rgba(7,8,12,.72),0 0 22px color-mix(in srgb,var(--accent) 26%,transparent); }

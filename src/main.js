@@ -15639,19 +15639,30 @@ async function importPortableSettings(file,selection={settings:true,customFormat
   if(!file||file.size>APP_SETTINGS_BACKUP_MAX_BYTES)throw new Error('2MB 이하의 .zzsettings 파일만 불러올 수 있습니다.');
   if(!file.name.toLowerCase().endsWith(APP_SETTINGS_BACKUP_EXTENSION))throw new Error('.zzsettings 파일을 선택해 주세요.');
   let parsed;try{parsed=JSON.parse(await file.text())}catch{throw new Error('파일 내용을 읽을 수 없습니다. 올바른 .zzsettings 파일인지 확인해 주세요.')}
-  const available=safePortableSettings(parsed),settings=Object.fromEntries(Object.entries(available).filter(([key])=>key===CUSTOM_FORMAT_STORAGE_KEY?selection.customFormats:selection.settings));
-  if(!Object.keys(settings).length)throw new Error('선택한 항목이 이 백업 파일에 없습니다.');
-  const mode=await chooseCustomFormatImportMode('settings');if(!mode)return null;
-  if(mode==='replace'){
-    const selectedLabel=[selection.settings?'설정':'',selection.customFormats?'사용자 지정 서식':''].filter(Boolean).join('과 ');
-    const confirmed=await showInsertDialog('현재 사용자 설정 바꾸기',`<p>현재 ${selectedLabel}이 가져온 파일의 내용으로 바뀝니다. 계속할까요?</p>`,'바꾸기');
+  const available=safePortableSettings(parsed);
+  const settingEntries=selection.settings?Object.entries(available).filter(([key])=>key!==CUSTOM_FORMAT_STORAGE_KEY):[];
+  const customFormatValue=selection.customFormats?available[CUSTOM_FORMAT_STORAGE_KEY]:null;
+  if(!settingEntries.length&&!customFormatValue)throw new Error('선택한 항목이 이 백업 파일에 없습니다.');
+  if(settingEntries.length){
+    const confirmed=await showInsertDialog('현재 설정 덮어쓰기','<p>테마·편집·문서 및 화면 설정을 백업 파일의 내용으로 바꿉니다.</p><p>문서 내용과 업로드한 파일은 변경되지 않습니다.</p>','덮어쓰기');
     if(!confirmed)return null;
-    const removable=[];for(let index=0;index<localStorage.length;index++){const key=localStorage.key(index);if(key&&isPortableSettingKey(key)&&(key===CUSTOM_FORMAT_STORAGE_KEY?selection.customFormats:selection.settings))removable.push(key)}
-    removable.forEach(key=>localStorage.removeItem(key));
   }
-  let count=0;
-  Object.entries(settings).forEach(([key,value])=>{if(mode==='append'&&localStorage.getItem(key)!==null)return;localStorage.setItem(key,value);count++});
-  return{mode,count};
+  let customFormatsMode=null,importedFormats=null;
+  if(customFormatValue){
+    importedFormats=JSON.parse(customFormatValue);
+    customFormatsMode=await chooseCustomFormatImportMode();if(!customFormatsMode)return null;
+    if(customFormatsMode==='replace'){
+      const confirmed=await showInsertDialog('현재 서식 목록 바꾸기','<p>현재 저장된 사용자 지정 서식과 폴더를 백업 파일의 내용으로 바꿉니다.</p>','바꾸기');
+      if(!confirmed)return null;
+    }
+  }
+  if(settingEntries.length){
+    const removable=[];for(let index=0;index<localStorage.length;index++){const key=localStorage.key(index);if(key&&key!==CUSTOM_FORMAT_STORAGE_KEY&&isPortableSettingKey(key))removable.push(key)}
+    removable.forEach(key=>localStorage.removeItem(key));
+    settingEntries.forEach(([key,value])=>localStorage.setItem(key,value));
+  }
+  if(importedFormats)saveCustomFormats(customFormatsMode==='append'?mergeImportedCustomFormats(importedFormats,loadCustomFormats()):importedFormats);
+  return{settingsCount:settingEntries.length,customFormatsCount:importedFormats?.presets.length||0,customFormatsMode};
 }
 function customFormatColor(value,fallback){
   if(value==='transparent')return 'transparent';
@@ -20380,7 +20391,7 @@ const EN_TEXT={
   '변환할 문서':'Documents to convert','변환 결과':'Conversion result','병합할 파일':'Files to merge','병합 결과':'Merge result',
   '여러 문서 저장':'Save multiple documents','ZIP으로 저장':'Save as ZIP','변환한 문서를 한 파일로 묶습니다.':'Bundle converted documents into one file.','각각 저장':'Save separately','문서별 파일로 저장합니다.':'Save one file per document.','계속':'Continue','출력 형식':'Output format','병합 순서 변경':'Change merge order',
   '사용자 지정 서식 백업':'Custom style backup','저장한 사용자 지정 서식과 폴더를 전용 파일로 보관하거나 다른 브라우저에서 이어서 사용할 수 있습니다.':'Keep saved custom styles and folders in a dedicated file or continue using them in another browser.','서식 파일 내보내기':'Export style file','서식 파일 불러오기':'Import style file','전용 확장자: .zzstyles · 실행 코드 없이 서식 정보만 저장합니다.':'Dedicated extension: .zzstyles · Stores style data only, without executable code.','사용자 지정 서식 불러오기':'Import custom styles','가져온 서식을 현재 목록에 추가하거나, 현재 목록을 가져온 파일의 내용으로 바꿀 수 있습니다.':'Add imported styles to the current list or replace the current list with the imported file.','목록에 추가':'Add to list','현재 목록 바꾸기':'Replace current list','현재 저장된 사용자 지정 서식이 가져온 파일의 내용으로 바뀝니다. 계속할까요?':'Your currently saved custom styles will be replaced by the imported file. Continue?','바꾸기':'Replace','서식 파일을 확인하는 중...':'Checking the style file…','불러오기를 취소했습니다.':'Import canceled.',
-  '백업':'Backup','사용자 설정 백업':'User settings backup','설정과 사용자 지정 서식을 선택해 파일로 보관하거나 다른 브라우저에서 이어서 사용할 수 있습니다.':'Choose settings and custom styles to keep in a file or continue using them in another browser.','설정':'Settings','테마, 편집, 문서 및 화면 설정':'Theme, editing, document, and display settings','저장한 서식과 서식 폴더':'Saved styles and style folders','설정 파일 내보내기':'Export settings file','설정 파일 불러오기':'Import settings file','전용 확장자: .zzsettings · 문서 내용과 실행 코드는 저장하지 않습니다.':'Dedicated extension: .zzsettings · Document content and executable code are not stored.','현재 사용자 설정 바꾸기':'Replace current user settings','선택한 백업 항목을 내보냈습니다.':'Exported the selected backup items.','설정 파일을 확인하는 중...':'Checking the settings file…','내보낼 항목을 하나 이상 선택해 주세요.':'Select at least one item to export.','불러올 항목을 하나 이상 선택해 주세요.':'Select at least one item to import.','백업할 항목':'Backup items',
+  '백업':'Backup','사용자 설정 백업':'User settings backup','설정과 사용자 지정 서식을 선택해 파일로 보관하거나 다른 브라우저에서 이어서 사용할 수 있습니다.':'Choose settings and custom styles to keep in a file or continue using them in another browser.','보관할 항목을 골라 전용 설정 파일로 내보내거나 다른 브라우저에서 복원할 수 있습니다.':'Choose what to keep, export it to a dedicated settings file, or restore it in another browser.','설정':'Settings','테마, 편집, 문서 및 화면 설정':'Theme, editing, document, and display settings','저장한 서식과 서식 폴더':'Saved styles and style folders','문서 내용과 업로드 파일은 포함되지 않습니다.':'Documents and uploaded files are not included.','내보내기':'Export','불러오기':'Import','설정 파일 내보내기':'Export settings file','설정 파일 불러오기':'Import settings file','전용 확장자: .zzsettings · 문서 내용과 실행 코드는 저장하지 않습니다.':'Dedicated extension: .zzsettings · Document content and executable code are not stored.','현재 사용자 설정 바꾸기':'Replace current user settings','현재 설정 덮어쓰기':'Overwrite current settings','테마·편집·문서 및 화면 설정을 백업 파일의 내용으로 바꿉니다.':'Replace theme, editing, document, and display settings with the backup file.','문서 내용과 업로드한 파일은 변경되지 않습니다.':'Documents and uploaded files will not be changed.','현재 저장된 사용자 지정 서식과 폴더를 백업 파일의 내용으로 바꿉니다.':'Replace saved custom styles and folders with the backup file.','변경 사항을 적용하기 위해 화면을 다시 엽니다.':'The page will reload to apply the changes.','불러오기 완료':'Import complete','불러오기 실패':'Import failed','선택한 백업 항목을 내보냈습니다.':'Exported the selected backup items.','설정 파일을 확인하는 중...':'Checking the settings file…','내보낼 항목을 하나 이상 선택해 주세요.':'Select at least one item to export.','불러올 항목을 하나 이상 선택해 주세요.':'Select at least one item to import.','백업할 항목':'Backup items',
   '1. 원하는 서식을 이름으로 저장':'1. Save a style by name','노란 배경과 굵은 텍스트를 적용한 뒤':'After applying a yellow background and bold text, save the style as','라는 이름으로 서식을 저장합니다.':'.','서식을 저장합니다.':'Save the style.','서식 저장':'Save style','사용자가 설정한 서식':'Style set by the user','2. 다른 텍스트에도 한 번에 적용':'2. Apply to other text at once','텍스트를 드래그한 다음 저장된':'Drag over text, then click the saved','를 딸깍 누르면 같은 서식으로 바뀝니다.':' to apply the same style.','드래그 한 텍스트':'Dragged text','텍스트 색상·배경·크기·정렬을 직접 정합니다.':'Set text color, background, size, and alignment.','드래그 한 텍스트의 서식 가져오기':'Capture formatting from dragged text','현재 드래그한 텍스트의 서식을 저장합니다.':'Save the formatting of the currently dragged text.','현재 서식 목록 바꾸기':'Replace current style list',
   '표 서식 편집 안내':'Table style editing guide','1. 상세 미리보기 열기':'1. Open detailed preview','템플릿 미리보기를 더블클릭하면 크게 열립니다.':'Double-click a template preview to enlarge it.','미리보기 더블클릭':'Double-click preview','미리보기를 더블클릭':'Double-click the preview','2. 셀 선택':'2. Select cells','드래그로 범위를 선택합니다.':'Drag to select a range.','드래그하여 선택':'Drag to select','드래그하여 셀 선택':'Drag to select cells','로 여러 셀을 따로 선택하거나,':' selects separate cells, and','로 열 단위로 선택할 수 있습니다.':' selects by column.','3. 선택한 셀 편집':'3. Edit selected cells','정렬·글자색·배경색·테두리를 바꾸면 선택한 셀에만 적용됩니다.':'Alignment, text color, background, and borders apply only to selected cells.','선택한 셀만 변경':'Change selected cells only','선택한 셀에만 적용':'Apply to selected cells only','내용':'Content','4. 저장 및 적용':'4. Save and apply','이름을 지정해 저장합니다. 행·열 수까지 맞추기를 켜면 표 구조도 함께 적용됩니다.':'Name and save the style. Enable matching rows and columns to apply the table structure too.','보고서 표':'Report table',
   '다시 보지 않기':'Do not show again',
@@ -21059,11 +21070,11 @@ async function showAppSettings(initialCategory='general'){
     <section class="app-settings-group app-settings-group-compact" data-settings-panel="document" data-settings-section="file-list" ${settingsCategory==='document'?'':'hidden'}><h4>파일 목록</h4>
       <div class="app-settings-section"><div><strong>스크롤 시 하위 폴더 고정</strong><p>파일 목록을 스크롤할 때 현재 하위 폴더 이름을 위쪽에 표시합니다.</p></div><label class="app-settings-switch"><input type="checkbox" data-sticky-subfolders ${stickySubfolderEnabled?'checked':''}><span></span></label></div>
     </section>
-    <section class="app-settings-group" data-settings-panel="backup" data-settings-section="custom-format-transfer" ${settingsCategory==='backup'?'':'hidden'}><h4>사용자 설정 백업</h4>
-      <p>설정과 사용자 지정 서식을 선택해 파일로 보관하거나 다른 브라우저에서 이어서 사용할 수 있습니다.</p>
+    <section class="app-settings-group settings-backup-panel" data-settings-panel="backup" data-settings-section="custom-format-transfer" ${settingsCategory==='backup'?'':'hidden'}><h4>사용자 설정 백업</h4>
+      <p class="settings-backup-intro">보관할 항목을 골라 전용 설정 파일로 내보내거나 다른 브라우저에서 복원할 수 있습니다.</p>
       <div class="settings-backup-options" role="group" aria-label="백업할 항목"><label><input type="checkbox" data-backup-section="settings" checked><span><b>설정</b><small>테마, 편집, 문서 및 화면 설정</small></span></label><label><input type="checkbox" data-backup-section="customFormats" checked><span><b>사용자 지정 서식</b><small>저장한 서식과 서식 폴더</small></span></label></div>
       <input type="file" data-custom-format-import-input accept=".zzsettings,application/json" hidden>
-      <div class="custom-format-transfer"><button type="button" data-custom-format-export>설정 파일 내보내기</button><button type="button" data-custom-format-import>설정 파일 불러오기</button></div>
+      <div class="settings-backup-file-actions"><p><b>.zzsettings</b><span>문서 내용과 업로드 파일은 포함되지 않습니다.</span></p><div class="custom-format-transfer"><button type="button" data-custom-format-export><span aria-hidden="true">↓</span>내보내기</button><button type="button" data-custom-format-import><span aria-hidden="true">↑</span>불러오기</button></div></div>
       <div class="custom-format-transfer-status" data-custom-format-transfer-status></div>
     </section>
     <section class="app-settings-group" data-settings-panel="general" data-settings-section="guide" ${settingsCategory==='general'?'':'hidden'}><h4>가이드</h4>
@@ -21120,21 +21131,25 @@ async function showAppSettings(initialCategory='general'){
   };
   const formatImportInput=wrap.querySelector('[data-custom-format-import-input]');
   const formatTransferStatus=wrap.querySelector('[data-custom-format-transfer-status]');
+  const setFormatTransferStatus=(message,state='')=>{formatTransferStatus.textContent=message;formatTransferStatus.dataset.state=state};
   const selectedBackupSections=()=>Object.fromEntries([...wrap.querySelectorAll('[data-backup-section]')].map(input=>[input.dataset.backupSection,input.checked]));
   wrap.querySelector('[data-custom-format-export]').onclick=()=>{
-    const selection=selectedBackupSections();if(!selection.settings&&!selection.customFormats){formatTransferStatus.textContent='내보낼 항목을 하나 이상 선택해 주세요.';return}
-    exportPortableSettings(selection);formatTransferStatus.textContent='선택한 백업 항목을 내보냈습니다.';
+    const selection=selectedBackupSections();if(!selection.settings&&!selection.customFormats){setFormatTransferStatus('내보낼 항목을 하나 이상 선택해 주세요.','error');return}
+    exportPortableSettings(selection);setFormatTransferStatus('설정 파일 다운로드를 시작했습니다.','success');
   };
   wrap.querySelector('[data-custom-format-import]').onclick=()=>formatImportInput.click();
   formatImportInput.onchange=async()=>{
     const file=formatImportInput.files?.[0];if(!file)return;
-    formatTransferStatus.textContent='설정 파일을 확인하는 중...';
+    setFormatTransferStatus('설정 파일을 확인하는 중...','loading');
     try{
       const selection=selectedBackupSections();if(!selection.settings&&!selection.customFormats)throw new Error('불러올 항목을 하나 이상 선택해 주세요.');
       const result=await importPortableSettings(file,selection);
-      if(result){formatTransferStatus.textContent=result.mode==='append'?`${result.count}개 설정을 비어 있는 항목에 추가했습니다.`:`현재 사용자 설정을 ${result.count}개 항목으로 바꿨습니다.`;setTimeout(()=>location.reload(),250)}
-      else formatTransferStatus.textContent='불러오기를 취소했습니다.';
-    }catch(error){formatTransferStatus.textContent=error?.message||'설정 파일을 불러오지 못했습니다.'}
+      if(result){
+        const parts=[];if(result.settingsCount)parts.push(`설정 ${result.settingsCount}개를 복원했습니다.`);if(result.customFormatsCount)parts.push(`사용자 지정 서식 ${result.customFormatsCount}개를 ${result.customFormatsMode==='append'?'추가했습니다.':'불러왔습니다.'}`);
+        const message=parts.join(' ');setFormatTransferStatus(message,'success');
+        await showInsertDialog('불러오기 완료',`<p>${htmlEsc(message)}</p><p>변경 사항을 적용하기 위해 화면을 다시 엽니다.</p>`,'확인');location.reload();
+      }else setFormatTransferStatus('불러오기를 취소했습니다.','');
+    }catch(error){const message=error?.message||'설정 파일을 불러오지 못했습니다.';setFormatTransferStatus(message,'error');await showInsertDialog('불러오기 실패',`<p>${htmlEsc(message)}</p>`,'확인')}
     finally{formatImportInput.value=''}
   };
   const defaultSizeInput=wrap.querySelector('[data-document-default-size]');
