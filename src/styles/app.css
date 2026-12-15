@@ -6489,14 +6489,14 @@ body.custom-theme .custom-format-search input::placeholder { color:color-mix(in 
 .custom-format-folder-scroll[data-scroll-axis="vertical"] > .scroll-step-button.previous { top:2px; }
 .custom-format-folder-scroll[data-scroll-axis="vertical"] > .scroll-step-button.next { bottom:2px; }
 .custom-format-folder-scroll[data-scroll-axis="vertical"] > .scroll-step-button:disabled { opacity:.28;pointer-events:none; }
-.new-document-folder-scroll > .scroll-step-button { position:absolute;z-index:3;border:0!important;background:color-mix(in srgb,var(--white) 86%,transparent)!important;color:var(--t2)!important;font-size:0!important;box-shadow:0 0 8px 5px color-mix(in srgb,var(--white) 76%,transparent);backdrop-filter:blur(3px); }
+.new-document-folder-scroll > .scroll-step-button { position:absolute;z-index:3;border:0!important;background:transparent!important;color:var(--t2)!important;font-size:0!important;box-shadow:none!important;backdrop-filter:none; }
 .new-document-folder-scroll[data-scroll-axis="vertical"] > .scroll-step-button { left:50%;width:32px!important;height:18px!important;min-height:18px!important;transform:translateX(-50%);border-radius:3px!important; }
 .new-document-folder-scroll[data-scroll-axis="vertical"] > .scroll-step-button::before { content:"";width:7px;height:7px;border-right:1.5px solid currentColor;border-bottom:1.5px solid currentColor; }
 .new-document-folder-scroll[data-scroll-axis="vertical"] > .scroll-step-button.previous::before { transform:translateY(2px) rotate(225deg); }
 .new-document-folder-scroll[data-scroll-axis="vertical"] > .scroll-step-button.next::before { transform:translateY(-2px) rotate(45deg); }
 .new-document-folder-scroll[data-scroll-axis="vertical"] > .scroll-step-button.previous { top:2px; }
 .new-document-folder-scroll[data-scroll-axis="vertical"] > .scroll-step-button.next { bottom:2px; }
-.new-document-folder-scroll[data-scroll-axis="vertical"] > .scroll-step-button:hover:not(:disabled) { background:color-mix(in srgb,var(--t1) 7%,transparent)!important;color:var(--t1)!important; }
+.new-document-folder-scroll[data-scroll-axis="vertical"] > .scroll-step-button:hover:not(:disabled) { background:transparent!important;color:var(--accent)!important; }
 .new-document-folder-scroll[data-scroll-axis="vertical"] > .scroll-step-button:disabled { opacity:.28;pointer-events:none; }
 .new-document-folder-scroll[data-scroll-axis="horizontal"] > .scroll-step-button { top:50%;width:24px!important;height:32px!important;min-height:32px!important;transform:translateY(-50%);border-radius:5px!important; }
 .new-document-folder-scroll[data-scroll-axis="horizontal"] > .scroll-step-button.previous { left:2px; }
