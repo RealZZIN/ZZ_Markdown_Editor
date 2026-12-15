@@ -5350,8 +5350,10 @@ function showTableTemplateStudio(){
   const themeTab=document.createElement('button');themeTab.type='button';themeTab.dataset.tableCategory='theme';themeTab.textContent='테마 자동';wrap.querySelector('[data-table-category="custom"]').before(themeTab);
   const tableTabs=wrap.querySelector('.table-template-tabs'),tableRestoreButton=wrap.querySelector('[data-table-restore-defaults]');
   const tableTabsShell=installScrollStepButtons(tableTabs,'horizontal','table-template-folder-scroll');
-  const detailHead=document.createElement('div');detailHead.className='table-template-detail-head';detailHead.innerHTML='<strong data-table-detail-title>서식 상세 미리보기</strong><button type="button" data-table-detail-close aria-label="목록으로 돌아가기" title="목록으로 돌아가기">×</button>';tableTabsShell.after(detailHead);
+  const detailHead=document.createElement('div');detailHead.className='table-template-detail-head';detailHead.innerHTML='<strong data-table-detail-title>서식 상세 미리보기</strong><button type="button" class="table-template-guide-help" data-table-template-guide aria-label="표 서식 편집 안내" title="표 서식 편집 안내">?</button><button type="button" class="table-template-detail-close" data-table-detail-close aria-label="목록으로 돌아가기" title="목록으로 돌아가기">×</button>';tableTabsShell.after(detailHead);
   const detailTitle=detailHead.querySelector('[data-table-detail-title]');
+  const tableTemplateGuideButton=detailHead.querySelector('[data-table-template-guide]');
+  tableTemplateGuideButton.onclick=event=>{event.preventDefault();event.stopPropagation();showFeatureGuide(tableTemplateGuideButton,'tableTemplate',{force:true,persistent:true})};
   detailTitle.ondblclick=event=>{
     if(!detailMode)return;const savedItem=custom.find(item=>item.id===selectedId),isDraft=selectedId==='__draft__';if(!isDraft&&!savedItem)return;
     event.preventDefault();event.stopPropagation();if(detailHead.querySelector('[data-table-detail-name-input]'))return;
@@ -5477,7 +5479,7 @@ function showTableTemplateStudio(){
   const syncCellStyleControls=()=>{const map={alignment:['textAlign'],textColor:['textColor','headerTextColor'],backgroundColor:['background','headerBackground'],border:['borderColor','borderWidth']},editingCells=detailMode&&draftCellSelection.size>0;Object.entries(map).forEach(([option,fields])=>{const enabled=!!working.cellStyleOptions?.[option]||editingCells;fields.forEach(name=>{const field=wrap.querySelector(`[data-table-field="${name}"]`),label=field?.closest('label');if(!field||!label)return;field.disabled=!enabled;label.classList.toggle('is-disabled',!enabled);label.querySelectorAll('button').forEach(button=>button.disabled=!enabled)})})};
   const renderFields=()=>{wrap.querySelectorAll('[data-table-field]').forEach(field=>{const value=working[field.dataset.tableField];field.value=value==='transparent'?'#ffffff':value;if(field.classList.contains('table-template-native-color')){const button=field.nextElementSibling;if(button?.matches('.table-template-color-button')){button.querySelector('span').style.background=field.value;button.querySelector('code').textContent=field.value}}});wrap.querySelectorAll('[data-table-cell-style]').forEach(input=>{input.checked=!!working.cellStyleOptions?.[input.dataset.tableCellStyle]});if(dimensionToggle&&!dimensionToggle.disabled)dimensionToggle.checked=!!working.includeDimensions;if(working.includeDimensions){rowInput.value=working.rows;colInput.value=working.cols}syncDimensionControls();syncCellStyleControls();syncAlignmentButtons()};
   const availableItems=()=>{
-    const source=category==='custom'?custom.filter(item=>!(item.folderId||'')):category.startsWith('folder:')?custom.filter(item=>(item.folderId||'')===category.slice(7)):category==='theme'?TABLE_TEMPLATES.filter(item=>item.themeAware):[...TABLE_TEMPLATES,...custom];
+    const source=category==='custom'?custom:category.startsWith('folder:')?custom.filter(item=>(item.folderId||'')===category.slice(7)):category==='theme'?TABLE_TEMPLATES.filter(item=>item.themeAware):[...TABLE_TEMPLATES,...custom];
     return source.filter(item=>!hiddenIds.has(item.id)).sort((a,b)=>{const ai=pinnedIds.indexOf(a.id),bi=pinnedIds.indexOf(b.id);return ai<0&&bi<0?0:ai<0?1:bi<0?-1:ai-bi});
   };
   const draftCellPoint=cell=>{const row=cell?.parentElement,table=row?.closest('table');return table?{row:[...table.rows].indexOf(row),col:[...row.cells].indexOf(cell)}:null};
@@ -5563,7 +5565,7 @@ function showTableTemplateStudio(){
     const card=event.target.closest('[data-table-template-id]');if(!card)return;
     event.preventDefault();event.stopPropagation();openTableTemplateDetail(card);
   };
-  detailHead.querySelector('[data-table-detail-close]').onclick=()=>{detailMode=false;renderGrid();grid.querySelector(`[data-table-template-id="${CSS.escape(selectedId)}"]`)?.focus({preventScroll:true})};
+  detailHead.querySelector('[data-table-detail-close]').onclick=()=>{if(featureGuidePopover?.dataset.guideKey==='tableTemplate')hideFeatureGuide(true);detailMode=false;renderGrid();grid.querySelector(`[data-table-template-id="${CSS.escape(selectedId)}"]`)?.focus({preventScroll:true})};
   grid.addEventListener('mousedown',event=>{
     let cell=event.target.closest('.table-template-option td,.table-template-option th');if(!cell||event.button!==0||!detailMode)return;
     let point=draftCellPoint(cell);if(!point)return;
@@ -5671,9 +5673,12 @@ function showTableTemplateStudio(){
     const message=applying?(existing?'변경한 표 서식을 저장하지 않고 현재 표에 적용할까요?':'변경한 표 서식을 저장하지 않고 표를 만들까요?'):switching?'변경한 표 서식을 저장하지 않고 다른 템플릿으로 이동할까요?':'변경한 표 서식이 저장되지 않았습니다. 저장하지 않고 닫을까요?';
     return!!await showInsertDialog(title,`<p>${message}</p>`,applying?(existing?'적용':'표 만들기'):switching?'이동':'닫기');
   };
-  const close=async(force=false)=>{if(!force&&!await confirmUnsaved('close'))return;closeTemplateMenu();document.querySelectorAll('.table-template-help-popover').forEach(node=>node.remove());if(tableTemplateColorTarget?.button&&wrap.contains(tableTemplateColorTarget.button))tableTemplateColorTarget=null;closeAllPanels();wrap.remove()};wrap.querySelectorAll('[data-table-template-close]').forEach(button=>button.onclick=()=>close());wrap.onclick=event=>{if(event.target===wrap)close()};
+  const close=async(force=false)=>{if(!force&&!await confirmUnsaved('close'))return;document.removeEventListener('keydown',onKey);if(featureGuidePopover?.dataset.guideKey==='tableTemplate')hideFeatureGuide(true);closeTemplateMenu();document.querySelectorAll('.table-template-help-popover').forEach(node=>node.remove());if(tableTemplateColorTarget?.button&&wrap.contains(tableTemplateColorTarget.button))tableTemplateColorTarget=null;closeAllPanels();wrap.remove()};
+  const onKey=event=>{if(event.key!=='Escape'||event.__zzFeatureGuideClosed)return;const topModal=[...document.querySelectorAll('.modal-backdrop:not([hidden])')].at(-1);if(topModal!==wrap)return;event.preventDefault();close()};
+  wrap.querySelectorAll('[data-table-template-close]').forEach(button=>button.onclick=()=>close());wrap.onclick=event=>{if(event.target===wrap)close()};
   wrap.querySelector('[data-table-template-apply]').onclick=async()=>{if(!await confirmUnsaved('apply'))return;applyOrCreateTableTemplate(working,{rows:Number(rowInput?.value)||4,cols:Number(colInput?.value)||4,applyDimensions:!existing||!!dimensionToggle?.checked,target:existing});close(true)};
-  document.body.appendChild(wrap);renderFields();renderGrid();
+  document.addEventListener('keydown',onKey);document.body.appendChild(wrap);renderFields();renderGrid();
+  if(featureGuideEnabled&&localStorage.getItem(TABLE_TEMPLATE_GUIDE_WELCOME_KEY)!=='1')requestAnimationFrame(()=>showFeatureGuide(wrap.querySelector('.table-template-gallery'),'tableTemplate',{persistent:true}));
 }
 $('table-template-toggle').addEventListener('mousedown',event=>{event.preventDefault();rememberPreviewRange()});
 $('table-template-toggle').addEventListener('click',showTableTemplateStudio);
@@ -10311,7 +10316,7 @@ function showNewDocumentStudio(){
     return templates.indexOf(a)-templates.indexOf(b);
   });
   const render=()=>{
-    const visible=orderedTemplates(templates.filter(template=>(category==='all'||category==='custom'&&template.custom&&!(template.folderId||'')||category.startsWith('folder:')&&template.custom&&(template.folderId||'')===category.slice(7)||template.category===category)&&(!query||`${template.title} ${template.titleEn||''} ${template.description||''}`.toLowerCase().includes(query))));
+    const visible=orderedTemplates(templates.filter(template=>(category==='all'||category==='custom'&&template.custom||category.startsWith('folder:')&&template.custom&&(template.folderId||'')===category.slice(7)||template.category===category)&&(!query||`${template.title} ${template.titleEn||''} ${template.description||''}`.toLowerCase().includes(query))));
     const restoreButton=wrap.querySelector('[data-new-document-restore-defaults]');
     if(restoreButton)restoreButton.disabled=!NEW_DOCUMENT_TEMPLATES.some(template=>removedIds.has(template.id));
     if(!visible.length){grid.innerHTML=`<div class="new-document-empty">${category==='custom'?'MD 파일을 업로드해 나만의 템플릿을 추가하세요.':'조건에 맞는 템플릿이 없습니다.'}</div>`;updatePreview();return}
@@ -10329,7 +10334,7 @@ function showNewDocumentStudio(){
   };
   const closeTemplateMenu=()=>{templateMenu?.remove();templateMenu=null};
   const close=()=>{closeTemplateMenu();document.removeEventListener('keydown',onKey);wrap.remove()};
-  const onKey=event=>{if(event.key==='Escape')close();else if(event.key==='Delete'&&!event.target.closest('input,textarea,select,[contenteditable="true"]')){const button=document.activeElement?.closest?.('[data-template-folder-id]'),folder=folders.find(item=>item.id===button?.dataset.templateFolderId);if(folder){event.preventDefault();deleteDocumentFolder(folder)}}};
+  const onKey=event=>{if(event.key==='Escape'&&!event.__zzFeatureGuideClosed)close();else if(event.key==='Delete'&&!event.target.closest('input,textarea,select,[contenteditable="true"]')){const button=document.activeElement?.closest?.('[data-template-folder-id]'),folder=folders.find(item=>item.id===button?.dataset.templateFolderId);if(folder){event.preventDefault();deleteDocumentFolder(folder)}}};
   wrap.querySelector('[data-new-document-settings]').onclick=event=>{const open=wrap.classList.toggle('settings-open');event.currentTarget.setAttribute('aria-expanded',String(open))};
   wrap.querySelector('[data-new-document-close]').onclick=close;wrap.querySelector('[data-new-document-cancel]').onclick=close;
   wrap.querySelector('[data-template-search]').oninput=event=>{query=event.target.value.trim().toLowerCase();render()};
@@ -19901,6 +19906,7 @@ const FEATURE_GUIDE_WELCOME_KEY='zz-feature-guide-welcome-v1';
 const HOME_GUIDE_WELCOME_KEY='zz-home-guide-welcome-v1';
 const EDIT_GUIDE_WELCOME_KEY='zz-edit-guide-welcome-v1';
 const CUSTOM_FORMAT_GUIDE_WELCOME_KEY='zz-custom-format-guide-welcome-v3';
+const TABLE_TEMPLATE_GUIDE_WELCOME_KEY='zz-table-template-guide-welcome-v3';
 const CONVERT_GUIDE_WELCOME_KEY='zz-convert-guide-welcome-v1';
 const MERGE_GUIDE_WELCOME_KEY='zz-merge-guide-welcome-v1';
 const SHORTCUT_SETTINGS_KEY='zz-shortcut-settings-v1';
@@ -20030,6 +20036,16 @@ const FEATURE_GUIDES={
       <section><b>2. 다른 텍스트에도 한 번에 적용</b><p>텍스트를 드래그한 다음 저장된 <strong>‘중요’</strong>를 딸깍 누르면 같은 서식으로 바뀝니다.</p><div class="feature-guide-apply-scene"><span class="feature-guide-drag-text">다시 강조할 내용</span><button type="button" class="feature-guide-style-chip">중요</button><i aria-hidden="true">↖</i></div></section>
       <div class="feature-guide-format-choice"><div><b>새 서식</b><strong>처음부터 직접 만들기</strong></div><div><b>선택 서식 저장</b><strong>드래그 한 텍스트의 서식 가져오기</strong></div></div>
     </div>`
+  },
+  tableTemplate:{
+    title:'표 서식 편집',
+    description:'상세 미리보기에서 셀별 서식과 표 전체 설정을 함께 조정할 수 있습니다.',
+    render:()=>`<div class="feature-guide-example feature-guide-table-template-steps">
+      <section><b>1. 상세 미리보기 열기</b><p>템플릿 미리보기를 더블클릭하면 크게 열립니다.</p><div class="feature-guide-table-open"><span><i></i><i></i><i></i><i></i></span><strong>미리보기 더블클릭</strong></div></section>
+      <section><b>2. 셀 선택</b><p>드래그로 범위를 선택합니다. <kbd>Ctrl</kbd>로 여러 셀을 따로 선택하거나, <kbd>Alt</kbd>로 열 단위로 선택할 수 있습니다.</p><div class="feature-guide-table-mini"><i></i><i class="selected"></i><i class="selected"></i><i></i><i></i><i class="selected"></i></div></section>
+      <section><b>3. 선택한 셀 편집</b><p>정렬·글자색·배경색·테두리를 바꾸면 선택한 셀에만 적용됩니다.</p><div class="feature-guide-table-tools"><span>정렬</span><button type="button">가운데</button><span>배경색</span><i></i></div></section>
+      <section><b>4. 저장 및 적용</b><p>이름을 지정해 저장합니다. 행·열 수까지 맞추기를 켜면 표 구조도 함께 적용됩니다.</p><div class="feature-guide-table-save"><span>보고서 표</span><button type="button">서식 저장</button></div></section>
+    </div>`
   }
 };
 function setFeatureGuideEnabled(enabled){
@@ -20051,6 +20067,7 @@ function ensureFeatureGuidePopover(){
 function positionFeatureGuide(target){
   const popover=ensureFeatureGuidePopover(),rect=target.getBoundingClientRect();
   const width=popover.offsetWidth||340,height=popover.offsetHeight||260,gap=10;
+  if(popover.classList.contains('table-template-guide-sidecar')){popover.style.left='';popover.style.top='';return}
   const roomRight=window.innerWidth-rect.right;
   let left=roomRight>=width+gap?rect.right+gap:rect.left-width-gap;
   if(left<8)left=Math.max(8,Math.min(window.innerWidth-width-8,rect.left));
@@ -20064,21 +20081,29 @@ function showFeatureGuide(target,key,{force=false,persistent=false}={}){
   const guide=FEATURE_GUIDES[key];if(!guide)return;
   clearTimeout(featureGuideCloseTimer);
   const popover=ensureFeatureGuidePopover();
+  const previousStudio=popover.closest('.table-template-studio');
+  if(previousStudio){previousStudio.classList.remove('table-template-guide-open');document.body.appendChild(popover)}
+  popover.classList.remove('table-template-guide-sidecar');
+  if(key==='tableTemplate'){
+    const studio=target.closest?.('.table-template-studio');
+    if(studio){studio.classList.add('table-template-guide-open');studio.insertBefore(popover,studio.firstElementChild);popover.classList.add('table-template-guide-sidecar')}
+  }
   popover.classList.toggle('persistent',persistent);
-  popover.innerHTML=`<div class="feature-guide-popover-head"><strong>${htmlEsc(guide.title)}</strong><button class="feature-guide-popover-close" type="button" aria-label="가이드 닫기">×</button></div><p>${htmlEsc(guide.description)}</p>${guide.render()}`;
-  popover.querySelector('.feature-guide-popover-close').onclick=()=>{if(key==='customFormat')localStorage.setItem(CUSTOM_FORMAT_GUIDE_WELCOME_KEY,'1');hideFeatureGuide(true)};
-  popover.hidden=false;
   popover.dataset.guideKey=key;
+  const dismissOption=['customFormat','tableTemplate'].includes(key)?'<label class="feature-guide-dismiss"><input type="checkbox" data-feature-guide-dismiss> 다시 보지 않기</label>':'';
+  popover.innerHTML=`<div class="feature-guide-popover-head"><strong>${htmlEsc(guide.title)}</strong><button class="feature-guide-popover-close" type="button" aria-label="가이드 닫기">×</button></div><p>${htmlEsc(guide.description)}</p>${guide.render()}${dismissOption}`;
+  popover.querySelector('.feature-guide-popover-close').onclick=()=>{const dismiss=popover.querySelector('[data-feature-guide-dismiss]')?.checked;if(key==='customFormat'){if(dismiss)localStorage.setItem(CUSTOM_FORMAT_GUIDE_WELCOME_KEY,'1');else localStorage.removeItem(CUSTOM_FORMAT_GUIDE_WELCOME_KEY)}if(key==='tableTemplate'){if(dismiss)localStorage.setItem(TABLE_TEMPLATE_GUIDE_WELCOME_KEY,'1');else localStorage.removeItem(TABLE_TEMPLATE_GUIDE_WELCOME_KEY)}hideFeatureGuide(true)};
+  popover.hidden=false;
   positionFeatureGuide(target);
 }
 function hideFeatureGuide(immediate=false){
   clearTimeout(featureGuideOpenTimer);clearTimeout(featureGuideCloseTimer);
   if(!featureGuidePopover)return;
-  if(immediate){featureGuidePopover.hidden=true;featureGuidePopover.classList.remove('persistent')}
+  if(immediate){const key=featureGuidePopover.dataset.guideKey,dismiss=featureGuidePopover.querySelector('[data-feature-guide-dismiss]')?.checked;if(key==='customFormat'){if(dismiss)localStorage.setItem(CUSTOM_FORMAT_GUIDE_WELCOME_KEY,'1');else localStorage.removeItem(CUSTOM_FORMAT_GUIDE_WELCOME_KEY)}if(key==='tableTemplate'){if(dismiss)localStorage.setItem(TABLE_TEMPLATE_GUIDE_WELCOME_KEY,'1');else localStorage.removeItem(TABLE_TEMPLATE_GUIDE_WELCOME_KEY)}const studio=featureGuidePopover.closest('.table-template-studio');studio?.classList.remove('table-template-guide-open');featureGuidePopover.hidden=true;featureGuidePopover.classList.remove('persistent','table-template-guide-sidecar');if(studio)document.body.appendChild(featureGuidePopover)}
   else featureGuideCloseTimer=setTimeout(()=>{if(featureGuidePopover)featureGuidePopover.hidden=true},150);
 }
 document.addEventListener('keydown',event=>{
-  if(event.key==='Escape'&&featureGuidePopover&&!featureGuidePopover.hidden)hideFeatureGuide(true);
+  if(event.key==='Escape'&&featureGuidePopover&&!featureGuidePopover.hidden){event.preventDefault();event.__zzFeatureGuideClosed=true;hideFeatureGuide(true)}
 },true);
 function scheduleFeatureGuideClose(){hideFeatureGuide(false)}
 function bindFeatureGuide(target,key,{always=false}={}){
@@ -20130,6 +20155,8 @@ const EN_TEXT={
   '사용자 지정 서식 백업':'Custom style backup','저장한 사용자 지정 서식과 폴더를 전용 파일로 보관하거나 다른 브라우저에서 이어서 사용할 수 있습니다.':'Keep saved custom styles and folders in a dedicated file or continue using them in another browser.','서식 파일 내보내기':'Export style file','서식 파일 불러오기':'Import style file','전용 확장자: .zzstyles · 실행 코드 없이 서식 정보만 저장합니다.':'Dedicated extension: .zzstyles · Stores style data only, without executable code.','사용자 지정 서식 불러오기':'Import custom styles','가져온 서식을 현재 목록에 추가하거나, 현재 목록을 가져온 파일의 내용으로 바꿀 수 있습니다.':'Add imported styles to the current list or replace the current list with the imported file.','목록에 추가':'Add to list','현재 목록 바꾸기':'Replace current list','현재 저장된 사용자 지정 서식이 가져온 파일의 내용으로 바뀝니다. 계속할까요?':'Your currently saved custom styles will be replaced by the imported file. Continue?','바꾸기':'Replace','서식 파일을 확인하는 중...':'Checking the style file…','불러오기를 취소했습니다.':'Import canceled.',
   '백업':'Backup','사용자 설정 백업':'User settings backup','설정과 사용자 지정 서식을 선택해 파일로 보관하거나 다른 브라우저에서 이어서 사용할 수 있습니다.':'Choose settings and custom styles to keep in a file or continue using them in another browser.','설정':'Settings','테마, 편집, 문서 및 화면 설정':'Theme, editing, document, and display settings','저장한 서식과 서식 폴더':'Saved styles and style folders','설정 파일 내보내기':'Export settings file','설정 파일 불러오기':'Import settings file','전용 확장자: .zzsettings · 문서 내용과 실행 코드는 저장하지 않습니다.':'Dedicated extension: .zzsettings · Document content and executable code are not stored.','현재 사용자 설정 바꾸기':'Replace current user settings','선택한 백업 항목을 내보냈습니다.':'Exported the selected backup items.','설정 파일을 확인하는 중...':'Checking the settings file…','내보낼 항목을 하나 이상 선택해 주세요.':'Select at least one item to export.','불러올 항목을 하나 이상 선택해 주세요.':'Select at least one item to import.','백업할 항목':'Backup items',
   '1. 원하는 서식을 이름으로 저장':'1. Save a style by name','노란 배경과 굵은 텍스트를 적용한 뒤':'After applying a yellow background and bold text, save the style as','라는 이름으로 서식을 저장합니다.':'.','서식을 저장합니다.':'Save the style.','서식 저장':'Save style','사용자가 설정한 서식':'Style set by the user','2. 다른 텍스트에도 한 번에 적용':'2. Apply to other text at once','텍스트를 드래그한 다음 저장된':'Drag over text, then click the saved','를 딸깍 누르면 같은 서식으로 바뀝니다.':' to apply the same style.','드래그 한 텍스트':'Dragged text','텍스트 색상·배경·크기·정렬을 직접 정합니다.':'Set text color, background, size, and alignment.','드래그 한 텍스트의 서식 가져오기':'Capture formatting from dragged text','현재 드래그한 텍스트의 서식을 저장합니다.':'Save the formatting of the currently dragged text.','현재 서식 목록 바꾸기':'Replace current style list',
+  '표 서식 편집 안내':'Table style editing guide','1. 상세 미리보기 열기':'1. Open detailed preview','템플릿 미리보기를 더블클릭하면 크게 열립니다.':'Double-click a template preview to enlarge it.','미리보기 더블클릭':'Double-click preview','2. 셀 선택':'2. Select cells','드래그로 범위를 선택합니다.':'Drag to select a range.','로 여러 셀을 따로 선택하거나,':' selects separate cells, and','로 열 단위로 선택할 수 있습니다.':' selects by column.','3. 선택한 셀 편집':'3. Edit selected cells','정렬·글자색·배경색·테두리를 바꾸면 선택한 셀에만 적용됩니다.':'Alignment, text color, background, and borders apply only to selected cells.','4. 저장 및 적용':'4. Save and apply','이름을 지정해 저장합니다. 행·열 수까지 맞추기를 켜면 표 구조도 함께 적용됩니다.':'Name and save the style. Enable matching rows and columns to apply the table structure too.','보고서 표':'Report table',
+  '다시 보지 않기':'Do not show again',
   '변환 영역 너비 조절':'Resize conversion panels','병합 영역 너비 조절':'Resize merge panels',
   'PDF, MD 또는 코드 파일을 여러 개 업로드하세요.':'Upload one or more PDF, Markdown, or code files.',
   '코드 파일은 언어별 코드블록으로 변환합니다.':'Code files are converted into language-specific code blocks.',
@@ -20197,6 +20224,7 @@ const EN_TEXT={
   '선택한 글자의 모양을 바꾸거나 문서 요소를 추가합니다.':'Change selected text formatting or insert document elements.',
   '기능 가이드':'Feature guide','기능을 더 쉽게 확인하세요':'Learn features more easily',
   '다시 볼 가이드 선택':'Choose a guide','확인하고 싶은 화면이나 기능을 선택하세요.':'Select a screen or feature to review.',
+  '서식 등록과 선택한 글에 적용':'Save styles and apply them to selected text','셀 선택과 표 서식 저장':'Select cells and save table styles',
   '홈 화면':'Home','공통 도구와 작업 시작 방법':'Common tools and how to get started',
   '보기 방식, 서식 도구와 편집 영역':'View modes, formatting tools, and editing areas',
   '변환 방식, 문서 선택과 결과 확인':'Conversion direction, document selection, and results',
@@ -20707,6 +20735,10 @@ function replaySelectedGuide(target){
     localStorage.removeItem(CUSTOM_FORMAT_GUIDE_WELCOME_KEY);
     setMode('edit',false);toggleCustomFormatPanel(true);return;
   }
+  if(target==='tableTemplate'){
+    localStorage.removeItem(TABLE_TEMPLATE_GUIDE_WELCOME_KEY);
+    setMode('edit',false);showTableTemplateStudio();return;
+  }
   const key=modeGuideKey(target);localStorage.removeItem(key);
   if(target==='home'){setMode(state.mode,true);scheduleModeGuideWelcome('home',true);return}
   setMode(target,false);scheduleModeGuideWelcome(target,true);
@@ -20719,9 +20751,12 @@ function showGuideReplayPicker(){
     <div class="guide-replay-list">
       <button type="button" data-guide-target="home"><span><b>홈 화면</b><small>공통 도구와 작업 시작 방법</small></span><i>→</i></button>
       <button type="button" data-guide-target="edit"><span><b>편집</b><small>보기 방식, 서식 도구와 편집 영역</small></span><i>→</i></button>
-      <button type="button" data-guide-target="customFormat"><span><b>사용자 지정 서식</b><small>서식 등록과 선택한 글에 적용하는 방법</small></span><i>→</i></button>
       <button type="button" data-guide-target="convert"><span><b>변환</b><small>변환 방식, 문서 선택과 결과 확인</small></span><i>→</i></button>
       <button type="button" data-guide-target="merge"><span><b>병합</b><small>미니 프리뷰, 문서 선택과 병합 결과</small></span><i>→</i></button>
+      <div class="guide-replay-secondary">
+        <button type="button" data-guide-target="customFormat"><span><b>사용자 지정 서식</b><small>서식 등록과 선택한 글에 적용</small></span><i>→</i></button>
+        <button type="button" data-guide-target="tableTemplate"><span><b>표 서식</b><small>셀 선택과 표 서식 저장</small></span><i>→</i></button>
+      </div>
     </div>
   </div>`;
   const close=()=>wrap.remove();
