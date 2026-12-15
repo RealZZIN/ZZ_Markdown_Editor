@@ -4249,7 +4249,7 @@ let resetTableInteractionState=()=>{};
 let selectedPreviewTableForFormatting=()=>null;
 let selectPreviewTableForFormatting=()=>{};
 (function(){
-  let ctx=null,ctxTarget=null,ctxSecondary=false,selectedTable=null,copiedTableHtml='',cellAnchor=null,cellFocus=null,cellDragging=false,ctxActionTaken=false;
+  let ctx=null,ctxTarget=null,ctxSecondary=false,selectedTable=null,copiedTableHtml='',cellAnchor=null,cellFocus=null,cellDragging=false,cellDragBase=null,cellSelectionSet=new Set(),paintedCellSelection=new Set(),paintedSelectionTable=null,ctxActionTaken=false,tablePositionBar=null,tablePositionState=null;
   function getMenu(){
     if(!ctx){
       ctx=document.createElement('div');ctx.id='tbl-ctx';
@@ -4299,45 +4299,45 @@ let selectPreviewTableForFormatting=()=>{};
     return table&&r>=0?{table,r,c:rows[r].indexOf(cell),cell}:null;
   }
   function logicalCellSelectionBounds(){
-    if(!cellAnchor||!cellFocus||cellAnchor.table!==cellFocus.table)return null;
+    if(!cellAnchor||!cellFocus||cellAnchor.table!==cellFocus.table||!cellSelectionSet.size)return null;
     const layout=tableLogicalLayout(cellAnchor.table);
-    const anchor=cellAnchor.cell?.isConnected?layout.placements.get(cellAnchor.cell):null;
-    const focus=cellFocus.cell?.isConnected?layout.placements.get(cellFocus.cell):null;
-    if(!anchor||!focus)return null;
+    const placements=[...cellSelectionSet].filter(cell=>cell.isConnected&&cell.closest('table')===cellAnchor.table).map(cell=>layout.placements.get(cell)).filter(Boolean);
+    if(!placements.length)return null;
     return{
       layout,
-      r0:Math.min(anchor.r,focus.r),
-      r1:Math.max(anchor.r+anchor.rowSpan-1,focus.r+focus.rowSpan-1),
-      c0:Math.min(anchor.c,focus.c),
-      c1:Math.max(anchor.c+anchor.colSpan-1,focus.c+focus.colSpan-1)
+      r0:Math.min(...placements.map(item=>item.r)),
+      r1:Math.max(...placements.map(item=>item.r+item.rowSpan-1)),
+      c0:Math.min(...placements.map(item=>item.c)),
+      c1:Math.max(...placements.map(item=>item.c+item.colSpan-1))
     };
   }
   function selectedCells(){
-    if(!cellAnchor||!cellFocus||cellAnchor.table!==cellFocus.table)return[];
-    const logical=logicalCellSelectionBounds();
-    if(logical){
-      const cells=[];
-      for(let r=logical.r0;r<=logical.r1;r++)for(let c=logical.c0;c<=logical.c1;c++)if(logical.layout.occupied[r]?.[c])cells.push(logical.layout.occupied[r][c]);
-      return [...new Set(cells)];
-    }
-    const rows=tableCells(cellAnchor.table),r0=Math.min(cellAnchor.r,cellFocus.r),r1=Math.max(cellAnchor.r,cellFocus.r),c0=Math.min(cellAnchor.c,cellFocus.c),c1=Math.max(cellAnchor.c,cellFocus.c);
-    return rows.slice(r0,r1+1).flatMap(row=>row.slice(c0,c1+1));
+    return[...cellSelectionSet].filter(cell=>cell.isConnected&&cellAnchor?.table===cell.closest('table'));
+  }
+  function selectionIsRectangular(bounds=logicalCellSelectionBounds()){
+    if(!bounds)return false;const expected=new Set();
+    for(let r=bounds.r0;r<=bounds.r1;r++)for(let c=bounds.c0;c<=bounds.c1;c++)if(bounds.layout.occupied[r]?.[c])expected.add(bounds.layout.occupied[r][c]);
+    return expected.size===cellSelectionSet.size&&[...expected].every(cell=>cellSelectionSet.has(cell));
   }
   function paintCellSelection(){
-    els.preview.querySelectorAll('.table-cell-selected').forEach(cell=>cell.classList.remove('table-cell-selected'));
-    els.preview.querySelectorAll('.table-cell-range-active').forEach(table=>table.classList.remove('table-cell-range-active'));
+    paintedCellSelection.forEach(cell=>cell.classList.remove('table-cell-selected'));paintedCellSelection.clear();
+    if(paintedSelectionTable)paintedSelectionTable.classList.remove('table-cell-range-active');paintedSelectionTable=null;
     const cells=selectedCells();
-    cells.forEach(cell=>cell.classList.add('table-cell-selected'));
-    if(cells.length)cellAnchor.table.classList.add('table-cell-range-active');
+    cells.forEach(cell=>{cell.classList.add('table-cell-selected');paintedCellSelection.add(cell)});
+    if(cells.length){cellAnchor.table.classList.add('table-cell-range-active');paintedSelectionTable=cellAnchor.table}
   }
   function clearCellSelection(){
-    cellAnchor=null;cellFocus=null;cellDragging=false;
-    els.preview.querySelectorAll('.table-cell-selected').forEach(cell=>cell.classList.remove('table-cell-selected'));
-    els.preview.querySelectorAll('.table-cell-range-active').forEach(table=>table.classList.remove('table-cell-range-active'));
+    cellAnchor=null;cellFocus=null;cellDragging=false;cellDragBase=null;cellSelectionSet.clear();
+    paintedCellSelection.forEach(cell=>cell.classList.remove('table-cell-selected'));paintedCellSelection.clear();
+    if(paintedSelectionTable)paintedSelectionTable.classList.remove('table-cell-range-active');paintedSelectionTable=null;
   }
   document.addEventListener('selectionchange',()=>{
     if(!cellAnchor&&!selectedTable)return;
     const selection=window.getSelection(),range=selection?.rangeCount?selection.getRangeAt(0):null;
+    if(range?.collapsed&&els.preview.contains(range.commonAncestorContainer)&&cellAnchor&&!cellDragging){
+      clearCellSelection();
+      return;
+    }
     if(!range||range.collapsed||!range.toString()||!els.preview.contains(range.commonAncestorContainer))return;
     // A real text selection supersedes the old table/cell selection. This is
     // especially important on mobile, where selection handles may not emit a
@@ -4345,7 +4345,19 @@ let selectPreviewTableForFormatting=()=>{};
     clearCellSelection();
     if(selectedTable){selectedTable.classList.remove('table-selected');selectedTable.removeAttribute('aria-selected');selectedTable=null}
   });
-  function setCellSelection(anchor,focus=anchor){cellAnchor=cellPoint(anchor);cellFocus=cellPoint(focus);selectedTable=null;els.preview.querySelectorAll('.table-selected').forEach(t=>t.classList.remove('table-selected'));paintCellSelection()}
+  function setCellSelection(anchor,focus=anchor,{additive=false,toggle=false,base=null}={}){
+    const anchorPoint=cellPoint(anchor),focusPoint=cellPoint(focus);if(!anchorPoint||!focusPoint||anchorPoint.table!==focusPoint.table)return false;
+    const layout=tableLogicalLayout(anchorPoint.table),a=layout.placements.get(anchor),f=layout.placements.get(focus);if(!a||!f)return false;
+    const r0=Math.min(a.r,f.r),r1=Math.max(a.r+a.rowSpan-1,f.r+f.rowSpan-1),c0=Math.min(a.c,f.c),c1=Math.max(a.c+a.colSpan-1,f.c+f.colSpan-1),rangeCells=new Set();
+    for(let r=r0;r<=r1;r++)for(let c=c0;c<=c1;c++)if(layout.occupied[r]?.[c])rangeCells.add(layout.occupied[r][c]);
+    cellSelectionSet=new Set(additive?(base||cellSelectionSet):[]);
+    if(toggle&&rangeCells.size===1&&cellSelectionSet.has(anchor))cellSelectionSet.delete(anchor);else rangeCells.forEach(cell=>cellSelectionSet.add(cell));
+    cellAnchor=anchorPoint;cellFocus=focusPoint;selectedTable=null;
+    if(!cellSelectionSet.size){clearCellSelection();return true}
+    window.getSelection()?.removeAllRanges();state.savedPreviewRange=null;
+    els.preview.querySelectorAll('.table-selected').forEach(t=>t.classList.remove('table-selected'));paintCellSelection();
+    return true;
+  }
   function selectAllTableCells(table){
     const layout=tableLogicalLayout(table);
     if(!layout.rowCount||!layout.columnCount)return false;
@@ -4355,6 +4367,7 @@ let selectPreviewTableForFormatting=()=>{};
     selectedTable=null;
     cellAnchor=cellPoint(first);
     cellFocus=cellPoint(last);
+    cellSelectionSet=new Set(layout.placements.keys());
     window.getSelection()?.removeAllRanges();
     state.savedPreviewRange=null;
     paintCellSelection();
@@ -4368,6 +4381,26 @@ let selectPreviewTableForFormatting=()=>{};
     const element=node?.nodeType===Node.ELEMENT_NODE?node:node?.parentElement;
     const cell=element?.closest?.('td,th');
     return cell&&els.preview.contains(cell)?cell:null;
+  }
+  function moveCaretToAdjacentTableRow(key){
+    const selection=window.getSelection(),cell=caretTableCell();
+    if(!cell||!selection?.rangeCount||!selection.getRangeAt(0).collapsed)return false;
+    const table=cell.closest('table'),layout=tableLogicalLayout(table),placement=layout.placements.get(cell);
+    if(!placement)return false;
+    const rowStep=key==='ArrowUp'?-1:1,column=placement.c;
+    let row=key==='ArrowUp'?placement.r-1:placement.r+placement.rowSpan,target=null;
+    while(row>=0&&row<layout.rowCount){
+      const candidate=layout.occupied[row]?.[column];
+      if(candidate&&candidate!==cell){target=candidate;break}
+      row+=rowStep;
+    }
+    if(!target)return false;
+    const focusNode=selection.focusNode,focusOffset=selection.focusOffset;
+    const textOffset=focusNode&&cell.contains(focusNode.nodeType===Node.ELEMENT_NODE?focusNode:focusNode.parentElement)?textOffsetInBlock(cell,focusNode,focusOffset):0;
+    const targetTextLength=target.textContent?.length||0;
+    const range=collapsedRangeAtTextOffset(target,Math.min(textOffset,targetTextLength));
+    selection.removeAllRanges();selection.addRange(range);state.savedPreviewRange=range.cloneRange();
+    els.preview.focus({preventScroll:true});target.scrollIntoView({block:'nearest',inline:'nearest'});return true;
   }
   function selectFromCaretToTableEdge(key){
     const caretCell=caretTableCell();
@@ -4388,26 +4421,23 @@ let selectPreviewTableForFormatting=()=>{};
     else return false;
     const target=layout.occupied[logicalRow]?.[logicalColumn];
     if(!target)return false;
-    cellAnchor=anchor.cell?.isConnected?anchor:cellPoint(layout.occupied[anchor.r]?.[anchor.c]);
-    cellFocus=cellPoint(target);
     if(selectedTable){selectedTable.classList.remove('table-selected');selectedTable.removeAttribute('aria-selected');selectedTable=null}
-    paintCellSelection();
-    window.getSelection()?.removeAllRanges();
-    state.savedPreviewRange=null;
+    const anchorCell=anchor.cell?.isConnected?anchor.cell:layout.occupied[anchor.r]?.[anchor.c];
+    setCellSelection(anchorCell,target);
     els.preview.focus({preventScroll:true});
     return true;
   }
   function cellRangeData(){
     if(!cellAnchor||!cellFocus)return[];
     const logical=logicalCellSelectionBounds();
-    if(logical)return logical.layout.occupied.slice(logical.r0,logical.r1+1).map(row=>row.slice(logical.c0,logical.c1+1).map(cell=>cell?.innerText.trim()||''));
+    if(logical)return logical.layout.occupied.slice(logical.r0,logical.r1+1).map(row=>row.slice(logical.c0,logical.c1+1).map(cell=>cellSelectionSet.has(cell)?cell?.innerText.trim()||'':''));
     const rows=tableCells(cellAnchor.table),r0=Math.min(cellAnchor.r,cellFocus.r),r1=Math.max(cellAnchor.r,cellFocus.r),c0=Math.min(cellAnchor.c,cellFocus.c),c1=Math.max(cellAnchor.c,cellFocus.c);
     return rows.slice(r0,r1+1).map(row=>row.slice(c0,c1+1).map(cell=>cell.innerText.trim()));
   }
   function cellRangeElements(){
     if(!cellAnchor||!cellFocus)return[];
     const logical=logicalCellSelectionBounds();
-    if(logical)return logical.layout.occupied.slice(logical.r0,logical.r1+1).map(row=>row.slice(logical.c0,logical.c1+1));
+    if(logical)return logical.layout.occupied.slice(logical.r0,logical.r1+1).map(row=>row.slice(logical.c0,logical.c1+1).map(cell=>cellSelectionSet.has(cell)?cell:null));
     const rows=tableCells(cellAnchor.table),r0=Math.min(cellAnchor.r,cellFocus.r),r1=Math.max(cellAnchor.r,cellFocus.r),c0=Math.min(cellAnchor.c,cellFocus.c),c1=Math.max(cellAnchor.c,cellFocus.c);
     return rows.slice(r0,r1+1).map(row=>row.slice(c0,c1+1));
   }
@@ -4523,6 +4553,118 @@ let selectPreviewTableForFormatting=()=>{};
       return false;
     }
   }
+  function tableBandBounds(axis,table,sourceCell=null){
+    if(!table)return null;const layout=tableLogicalLayout(table),current=cellAnchor?.table===table&&cellFocus?.table===table?logicalCellSelectionBounds():null,source=layout.placements.get(sourceCell);
+    if(axis==='row'){
+      const useCurrent=current&&selectionIsRectangular(current)&&current.c0===0&&current.c1===layout.columnCount-1;
+      return{layout,first:useCurrent?current.r0:source?.r??0,last:useCurrent?current.r1:(source?.r??0)+(source?.rowSpan||1)-1};
+    }
+    const useCurrent=current&&selectionIsRectangular(current)&&current.r0===0&&current.r1===layout.rowCount-1;
+    return{layout,first:useCurrent?current.c0:source?.c??0,last:useCurrent?current.c1:(source?.c??0)+(source?.colSpan||1)-1};
+  }
+  function selectTableBand(axis,table,first,last){
+    const layout=tableLogicalLayout(table);if(!layout.rowCount||!layout.columnCount)return false;
+    const anchor=axis==='row'?layout.occupied[first]?.[0]:layout.occupied[0]?.[first];
+    const focus=axis==='row'?layout.occupied[last]?.[layout.columnCount-1]:layout.occupied[layout.rowCount-1]?.[last];
+    if(!anchor||!focus)return false;setCellSelection(anchor,focus);return true;
+  }
+  function hideTablePositionBar(){if(tablePositionBar)tablePositionBar.hidden=true;tablePositionState=null}
+  function ensureTablePositionBar(){
+    if(tablePositionBar)return tablePositionBar;
+    tablePositionBar=document.createElement('div');tablePositionBar.className='table-position-bar';tablePositionBar.hidden=true;
+    tablePositionBar.addEventListener('mousedown',event=>event.stopPropagation());
+    tablePositionBar.addEventListener('click',event=>{const button=event.target.closest('[data-table-position]');if(!button||button.disabled)return;event.preventDefault();tablePositionState?.axis==='area'?moveSelectedAreaWithContext(button.dataset.tablePosition):moveTableBandWithContext(button.dataset.tablePosition)});
+    document.addEventListener('mousedown',event=>{if(!tablePositionBar.hidden&&!tablePositionBar.contains(event.target)&&!ctx?.contains(event.target))hideTablePositionBar()});
+    window.addEventListener('resize',positionTablePositionBar);document.addEventListener('scroll',positionTablePositionBar,true);
+    document.body.appendChild(tablePositionBar);return tablePositionBar;
+  }
+  function positionTablePositionBar(){
+    if(!tablePositionBar||tablePositionBar.hidden||!tablePositionState?.table?.isConnected)return;
+    const cells=selectedCells().filter(cell=>cell.isConnected);if(!cells.length){hideTablePositionBar();return}
+    const rects=cells.map(cell=>cell.getBoundingClientRect()),left=Math.min(...rects.map(rect=>rect.left)),right=Math.max(...rects.map(rect=>rect.right)),top=Math.min(...rects.map(rect=>rect.top)),bottom=Math.max(...rects.map(rect=>rect.bottom));
+    const width=tablePositionBar.offsetWidth,height=tablePositionBar.offsetHeight,gap=7;
+    tablePositionBar.style.left=`${Math.max(8,Math.min(innerWidth-width-8,(left+right-width)/2))}px`;
+    tablePositionBar.style.top=`${top-height-gap>=8?top-height-gap:Math.min(innerHeight-height-8,bottom+gap)}px`;
+  }
+  function syncTablePositionBar(){
+    if(!tablePositionState||!tablePositionBar)return;const{axis,table}=tablePositionState;
+    if(axis==='area'){
+      const bounds=logicalCellSelectionBounds();if(!bounds||cellAnchor?.table!==table)return hideTablePositionBar();
+      const disabled={left:bounds.c0===0,right:bounds.c1===bounds.layout.columnCount-1,up:bounds.r0===0,down:bounds.r1===bounds.layout.rowCount-1};
+      const buttons=[['left','←','한 칸 왼쪽으로',disabled.left],['up','↑','한 칸 위로',disabled.up],['down','↓','한 칸 아래로',disabled.down],['right','→','한 칸 오른쪽으로',disabled.right]];
+      tablePositionBar.innerHTML=buttons.map(([name,icon,label,isDisabled])=>`<button type="button" data-table-position="${name}" title="${label}" aria-label="${label}" ${isDisabled?'disabled':''}>${icon}</button>`).join('');
+      tablePositionBar.setAttribute('aria-label','선택 영역 이동');requestAnimationFrame(positionTablePositionBar);return;
+    }
+    const bounds=tableBandBounds(axis,table);if(!bounds)return hideTablePositionBar();
+    const minimum=axis==='row'?1:0,maximum=(axis==='row'?bounds.layout.rowCount:bounds.layout.columnCount)-(bounds.last-bounds.first+1),atStart=bounds.first<=minimum,atEnd=bounds.first>=maximum;
+    const labels=axis==='row'?{previous:['↑','한 칸 위로'],next:['↓','한 칸 아래로']}:{previous:['←','한 칸 왼쪽으로'],next:['→','한 칸 오른쪽으로']};
+    tablePositionBar.innerHTML=Object.entries(labels).map(([name,[icon,label]])=>`<button type="button" data-table-position="${name}" title="${label}" aria-label="${label}" ${name==='previous'?atStart?'disabled':'':atEnd?'disabled':''}>${icon}</button>`).join('');
+    tablePositionBar.setAttribute('aria-label',axis==='row'?'행 위치 조정':'열 위치 조정');requestAnimationFrame(positionTablePositionBar);
+  }
+  function openTablePositionBar(axis,table,sourceCell,{secondary=false}={}){
+    const bounds=tableBandBounds(axis,table,sourceCell);if(!bounds)return;
+    if(axis==='row'&&bounds.first===0){showInfoNotice('행 위치 조정','머리글 행은 이동할 수 없습니다.');return}
+    if(!selectTableBand(axis,table,bounds.first,bounds.last))return;
+    tablePositionState={axis,table,secondary};const bar=ensureTablePositionBar();bar.hidden=false;syncTablePositionBar();
+  }
+  function moveTableBand(mode){
+    const state=tablePositionState;if(!state?.table?.isConnected)return false;const{axis,table}=state,bounds=tableBandBounds(axis,table);if(!bounds)return false;
+    if([...bounds.layout.placements.values()].some(item=>item.rowSpan>1||item.colSpan>1)){showInfoNotice(axis==='row'?'행 위치 조정':'열 위치 조정','병합된 셀이 있는 표에서는 위치를 바꿀 수 없습니다. 먼저 셀을 나눠 주세요.');return false}
+    const minimum=axis==='row'?1:0,count=bounds.last-bounds.first+1,maximum=(axis==='row'?bounds.layout.rowCount:bounds.layout.columnCount)-count;
+    const nextFirst=mode==='start'?minimum:mode==='end'?maximum:mode==='previous'?Math.max(minimum,bounds.first-1):Math.min(maximum,bounds.first+1);if(nextFirst===bounds.first)return false;
+    const changed=runTableTransaction(table,()=>{
+      if(axis==='row'){
+        const rows=Array.from(table.rows),bodyRows=rows.slice(1),parent=bodyRows[0]?.parentElement;if(!parent||bodyRows.some(row=>row.parentElement!==parent))throw new Error('Table rows span multiple unsupported sections');
+        const block=bodyRows.splice(bounds.first-1,count);bodyRows.splice(nextFirst-1,0,...block);parent.append(...bodyRows);
+      }else{
+        Array.from(table.rows).forEach(row=>{const cells=Array.from(row.cells),block=cells.splice(bounds.first,count);cells.splice(nextFirst,0,...block);row.append(...cells)});
+      }
+      return true;
+    },{preserveSelection:false});
+    if(!changed)return false;selectTableBand(axis,table,nextFirst,nextFirst+count-1);setStatus(axis==='row'?'행 위치를 바꿨습니다.':'열 위치를 바꿨습니다.');syncTablePositionBar();return true;
+  }
+  function moveTableBandWithContext(mode){
+    if(!tablePositionState)return false;const secondary=tablePositionState.secondary;
+    if(!secondary)return moveTableBand(mode);
+    setDocumentActivePane('secondary');const entered=beginSecondaryFormatContext();try{return moveTableBand(mode)}finally{if(entered)endSecondaryFormatContext()}
+  }
+  function tableCellPayload(cell){
+    const clone=cell.cloneNode(true);clone.querySelectorAll('.tbl-resize-handle,.tbl-row-resize-handle,.tbl-table-resize-handle,.block-move-handle,.form-move-handle,.table-filter-button').forEach(node=>node.remove());
+    const style=clone.style;['width','min-width','max-width','height','min-height','max-height'].forEach(property=>style.removeProperty(property));
+    return{html:clone.innerHTML,style:style.cssText,className:[...cell.classList].filter(name=>!['table-cell-selected','cell-overflowing'].includes(name)).join(' ')};
+  }
+  function applyTableCellPayload(cell,payload){
+    const geometry=new Map(['width','min-width','max-width','height','min-height','max-height'].map(property=>[property,cell.style.getPropertyValue(property)]));
+    cell.innerHTML=payload.html;if(payload.style)cell.setAttribute('style',payload.style);else cell.removeAttribute('style');
+    geometry.forEach((value,property)=>{if(value)cell.style.setProperty(property,value)});cell.className=payload.className;
+  }
+  function moveSelectedArea(mode){
+    const bounds=logicalCellSelectionBounds(),table=cellAnchor?.table;if(!bounds||!table)return false;
+    if(!selectionIsRectangular(bounds)){showInfoNotice('선택 영역 이동','연속된 사각형 영역만 이동할 수 있습니다.');return false}
+    const vertical=mode.startsWith('up')||mode.startsWith('down'),towardStart=mode==='left'||mode==='left-start'||mode==='up'||mode==='up-start',toEnd=mode.endsWith('start')||mode.endsWith('end');
+    const groups=[],seen=new Set(),outerStart=vertical?bounds.c0:bounds.r0,outerEnd=vertical?bounds.c1:bounds.r1;
+    for(let outer=outerStart;outer<=outerEnd;outer++){
+      const sequence=[],limit=vertical?bounds.layout.rowCount:bounds.layout.columnCount;
+      for(let index=0;index<limit;index++){const cell=vertical?bounds.layout.occupied[index]?.[outer]:bounds.layout.occupied[outer]?.[index];if(cell&&sequence.at(-1)!==cell)sequence.push(cell)}
+      if(sequence.some(cell=>seen.has(cell))){showInfoNotice('선택 영역 이동','여러 행이나 열에 걸친 병합 셀은 영역으로 이동할 수 없습니다.');return false}
+      sequence.forEach(cell=>seen.add(cell));
+      const placements=sequence.map(cell=>bounds.layout.placements.get(cell)),selectedIndexes=placements.map((placement,index)=>({placement,index})).filter(({placement})=>vertical?placement.r>=bounds.r0&&placement.r+placement.rowSpan-1<=bounds.r1:placement.c>=bounds.c0&&placement.c+placement.colSpan-1<=bounds.c1).map(item=>item.index);
+      if(!selectedIndexes.length||selectedIndexes.at(-1)-selectedIndexes[0]+1!==selectedIndexes.length)return false;
+      const first=selectedIndexes[0],count=selectedIndexes.length,maximum=sequence.length-count,nextFirst=toEnd?(towardStart?0:maximum):(towardStart?Math.max(0,first-1):Math.min(maximum,first+1));
+      if(nextFirst===first)continue;
+      const pathStart=Math.min(first,nextFirst),pathEnd=Math.max(first+count-1,nextFirst+count-1),path=sequence.slice(pathStart,pathEnd+1),shape=path.map(cell=>{const placement=bounds.layout.placements.get(cell);return`${placement.rowSpan}x${placement.colSpan}`});
+      if(new Set(shape).size>1){showInfoNotice('선택 영역 이동','병합된 셀의 크기가 서로 달라 이동할 수 없습니다.');return false}
+      groups.push({sequence,first,count,nextFirst});
+    }
+    if(!groups.length)return false;
+    const targetPlacement=bounds.layout.placements.get(groups[0].sequence[groups[0].nextFirst]),nextR=vertical?(targetPlacement?.r??bounds.r0):bounds.r0,nextC=vertical?bounds.c0:(targetPlacement?.c??bounds.c0);
+    const changed=runTableTransaction(table,()=>{groups.forEach(({sequence,first,count,nextFirst})=>{const payloads=sequence.map(tableCellPayload),block=payloads.splice(first,count);payloads.splice(nextFirst,0,...block);sequence.forEach((cell,index)=>applyTableCellPayload(cell,payloads[index]))});return true},{preserveSelection:false});
+    if(!changed)return false;
+    const liveLayout=tableLogicalLayout(table),height=bounds.r1-bounds.r0,width=bounds.c1-bounds.c0,anchor=liveLayout.occupied[nextR]?.[nextC],focus=liveLayout.occupied[nextR+height]?.[nextC+width];if(anchor&&focus)setCellSelection(anchor,focus);
+    tablePositionState={...tablePositionState,table};setStatus('선택 영역을 이동했습니다.');syncTablePositionBar();return true;
+  }
+  function openSelectedAreaPositionBar(table,{secondary=false}={}){const bounds=logicalCellSelectionBounds();if(!bounds||cellAnchor?.table!==table)return;if(!selectionIsRectangular(bounds)){showInfoNotice('선택 영역 이동','연속된 사각형 영역만 이동할 수 있습니다.');return}tablePositionState={axis:'area',table,secondary};const bar=ensureTablePositionBar();bar.hidden=false;syncTablePositionBar()}
+  function moveSelectedAreaWithContext(mode){if(!tablePositionState)return false;const secondary=tablePositionState.secondary;if(!secondary)return moveSelectedArea(mode);setDocumentActivePane('secondary');const entered=beginSecondaryFormatContext();try{return moveSelectedArea(mode)}finally{if(entered)endSecondaryFormatContext()}}
   function mergeCellRange(){
     if(!cellAnchor||!cellFocus)return false;
     const table=cellAnchor.table;
@@ -4793,6 +4935,10 @@ let selectPreviewTableForFormatting=()=>{};
     if(op==='copy-cells'){copyCellRange();hideMenu();return}
     if(op==='cut-cells'){copyCellRange();clearCellRange();hideMenu();return}
     if(op==='clear-cells'){clearCellRange();hideMenu();return}
+    if(op==='position-area'){const secondary=ctxSecondary;hideMenu();openSelectedAreaPositionBar(table,{secondary});return}
+    if(op==='position-row'||op==='position-column'){
+      const cell=ctxTarget.closest('td,th'),secondary=ctxSecondary;hideMenu();if(cell)openTablePositionBar(op==='position-row'?'row':'column',table,cell,{secondary});return;
+    }
     if(op==='merge-cells'){hideMenu();mergeCellRange();return}
     if(op==='split-cells'){
       hideMenu();
@@ -4982,9 +5128,7 @@ let selectPreviewTableForFormatting=()=>{};
       const renderedTable=[...els.preview.querySelectorAll('table')][tableIndex]||table;
       const logical=tableLogicalLayout(renderedTable),columnCells=logical.occupied.map(row=>row[insertedColumn]).filter(Boolean);
       if(columnCells.length){
-        cellAnchor={table:renderedTable,r:0,c:insertedColumn,cell:columnCells[0]};
-        cellFocus={table:renderedTable,r:logical.rowCount-1,c:insertedColumn,cell:columnCells[columnCells.length-1]};
-        paintCellSelection();
+        setCellSelection(columnCells[0],columnCells[columnCells.length-1]);
       }
     }
     hideMenu();
@@ -5000,7 +5144,7 @@ let selectPreviewTableForFormatting=()=>{};
       <section class="tbl-ctx-group"><button data-op="select-all">전체 선택</button><button data-op="clear-selection">선택 해제</button></section>
       ${hasCells?`<section class="tbl-ctx-group"><button data-op="cut-cells">잘라내기</button><button data-op="copy-cells">복사</button><button data-op="paste-cells">붙여넣기</button><button data-op="clear-cells">내용 지우기</button></section>
       <section class="tbl-ctx-group">${submenu('합치기 · 나누기','<button data-op="merge-cells">셀 합치기</button><button data-op="split-cells">셀 나누기…</button>')}${submenu('정렬','<button data-op="equal-height">셀 높이를 같게</button><button data-op="equal-width">셀 너비를 같게</button>')}</section>`:''}
-      <section class="tbl-ctx-group">${submenu('행 · 열 추가','<button data-op="row-above">위에 행 추가</button><button data-op="row-below">아래에 행 추가</button><button data-op="col-left">왼쪽에 열 추가</button><button data-op="col-right">오른쪽에 열 추가</button>')}<button data-op="reset-shape">표 형태 초기화</button>${submenu('삭제','<button class="danger" data-op="del-row">현재 행 삭제</button><button class="danger" data-op="del-col">현재 열 삭제</button><button class="danger" data-op="del-table">표 삭제</button>',true)}</section>`;
+      <section class="tbl-ctx-group">${submenu('위치 바꾸기',`${hasCells?'<button data-op="position-area">선택 영역 이동</button>':''}<button data-op="position-row">행 위치 바꾸기</button><button data-op="position-column">열 위치 바꾸기</button>`)}${submenu('행 · 열 추가','<button data-op="row-above">위에 행 추가</button><button data-op="row-below">아래에 행 추가</button><button data-op="col-left">왼쪽에 열 추가</button><button data-op="col-right">오른쪽에 열 추가</button>')}<button data-op="reset-shape">표 형태 초기화</button>${submenu('삭제','<button class="danger" data-op="del-row">현재 행 삭제</button><button class="danger" data-op="del-col">현재 열 삭제</button><button class="danger" data-op="del-table">표 삭제</button>',true)}</section>`;
     menu.querySelectorAll('[data-op]').forEach(btn=>btn.onclick=()=>{
       if(ctxActionTaken)return;
       ctxActionTaken=true;
@@ -5072,8 +5216,9 @@ let selectPreviewTableForFormatting=()=>{};
     const cell=e.target.closest('td,th');
     if(cell&&e.button===0){
       if(e.ctrlKey||e.metaKey){
-        if(e.shiftKey&&cellAnchor?.table===table)setCellSelection(cellAnchor.cell||tableCells(table)[cellAnchor.r]?.[cellAnchor.c],cell);
-        else setCellSelection(cell);
+        const sameTable=cellAnchor?.table===table;
+        cellDragBase=new Set(sameTable?cellSelectionSet:[]);
+        setCellSelection(cell,cell,{additive:sameTable,toggle:true,base:cellDragBase});
         cellDragging=true;
         e.preventDefault();
         return;
@@ -5099,14 +5244,14 @@ let selectPreviewTableForFormatting=()=>{};
   },true);
   const handleTableSelectionMouseOver=e=>{
     if(!cellDragging||!(e.buttons&1)||!(e.ctrlKey||e.metaKey))return;const cell=e.target.closest('td,th');
-    if(cell&&cellAnchor?.table===cell.closest('table')){cellFocus=cellPoint(cell);paintCellSelection()}
+    if(cell&&cellAnchor?.table===cell.closest('table'))setCellSelection(cellAnchor.cell,cell,{additive:true,base:cellDragBase});
   };
   els.preview.addEventListener('mouseover',handleTableSelectionMouseOver);
   els.secondaryPreview.addEventListener('mouseover',e=>{
     const entered=beginSecondaryFormatContext();
     try{handleTableSelectionMouseOver(e)}finally{if(entered)endSecondaryFormatContext()}
   });
-  document.addEventListener('mouseup',()=>{cellDragging=false});
+  document.addEventListener('mouseup',()=>{cellDragging=false;cellDragBase=null});
   document.addEventListener('copy',e=>{
     if(selectedCells().length){e.preventDefault();copyCellRange(e);return}
     if(!selectedTable||!els.preview.contains(selectedTable))return;
@@ -5169,7 +5314,27 @@ let selectPreviewTableForFormatting=()=>{};
     pushHistory(true);
   });
   document.addEventListener('keydown',e=>{
-    if(e.target.closest?.('input,textarea,select,[contenteditable="true"],.modal-backdrop'))return;
+    if(e.key==='Escape'&&(tablePositionBar&&!tablePositionBar.hidden||selectedCells().length)){
+      e.preventDefault();hideTablePositionBar();clearCellSelection();return;
+    }
+    if(!e.altKey&&!e.ctrlKey&&!e.metaKey&&!e.shiftKey&&['ArrowUp','ArrowDown'].includes(e.key)&&moveCaretToAdjacentTableRow(e.key)){
+      e.preventDefault();e.stopImmediatePropagation();return;
+    }
+    if(e.altKey&&!e.shiftKey&&['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(e.key)&&!e.target.closest?.('input,textarea,select,.modal-backdrop')){
+      const axis=['ArrowUp','ArrowDown'].includes(e.key)?'row':'column',table=tablePositionState?.table||cellAnchor?.table,bounds=tableBandBounds(axis,table),selection=logicalCellSelectionBounds();
+      const rectangular=selectionIsRectangular(selection),fullBand=rectangular&&(axis==='row'?bounds&&selection?.c0===0&&selection?.c1===bounds.layout.columnCount-1:bounds&&selection?.r0===0&&selection?.r1===bounds.layout.rowCount-1);
+      if(table&&selection&&!fullBand&&selectedCells().length){
+        if(!rectangular){e.preventDefault();showInfoNotice('선택 영역 이동','연속된 사각형 영역만 이동할 수 있습니다.');return}
+        tablePositionState={axis:'area',table,secondary:els.secondaryPreview.contains(table)};
+        const direction={ArrowLeft:'left',ArrowRight:'right',ArrowUp:'up',ArrowDown:'down'}[e.key];
+        e.preventDefault();e.stopImmediatePropagation();moveSelectedAreaWithContext(direction);return;
+      }
+      if(table&&(tablePositionState?.axis===axis||fullBand)){
+        tablePositionState={axis,table,secondary:els.secondaryPreview.contains(table)};
+        const towardStart=e.key==='ArrowUp'||e.key==='ArrowLeft',mode=towardStart?'previous':'next';
+        e.preventDefault();e.stopImmediatePropagation();moveTableBandWithContext(mode);return;
+      }
+    }
     if((e.ctrlKey||e.metaKey)&&e.shiftKey&&['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(e.key)){
       if(selectFromCaretToTableEdge(e.key)){
         e.preventDefault();
@@ -5177,6 +5342,7 @@ let selectPreviewTableForFormatting=()=>{};
         return;
       }
     }
+    if(e.target.closest?.('input,textarea,select,[contenteditable="true"],.modal-backdrop'))return;
     if(selectedCells().length){
       if((e.key==='Delete'||e.key==='Backspace')){e.preventDefault();clearCellRange();return}
       if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='a'&&cellAnchor){e.preventDefault();selectAllTableCells(cellAnchor.table);return}
@@ -20374,7 +20540,8 @@ const EN_TEXT={
   '붙여넣기 실패':'Paste failed','클립보드의 텍스트를 읽을 수 없습니다.':'Could not read text from the clipboard.','제목 없음':'Untitled','문서 맨 아래에 배치':'Place at bottom of document','문서 맨 위에 배치':'Place at top of document','이 블록 위에 배치':'Place above this block','이 글자 위치에 삽입':'Insert at this text position','첫 번째 양식 위치에 배치':'Place at the first form position','이 양식 앞에 배치':'Place before this form','이 양식 뒤에 배치':'Place after this form','고정됨':'Pinned',
   '올바른 링크 주소를 입력해 주세요.':'Enter a valid link URL.','연결 문서 없음':'No linked documents','이 열 필터 및 정렬':'Filter and sort this column','오름차순 정렬':'Sort ascending','내림차순 정렬':'Sort descending','이 표 필터·정렬 초기화':'Reset filtering and sorting for this table','값 필터':'Value filter','값 검색':'Search values','전체 선택 / 해제':'Select / clear all','(빈 값)':'(Empty)','서식 필터':'Formatting filter','서식 없는 셀만':'Unformatted cells only','굵게, 기울임, 밑줄, 글자색, 배경색이 없는 셀만 표시합니다.':'Show only cells without bold, italic, underline, text color, or background color.','글자색 선택':'Choose text color','배경색 선택':'Choose background color',
   '셀 합치기':'Merge cells','이미 합쳐진 셀이 포함된 범위는 먼저 셀 나누기를 해주세요.':'Split existing merged cells before merging this range.','셀 나누기':'Split cells','선택한 셀을 지정한 행과 열로 나눕니다.':'Split the selected cell into the specified rows and columns.',
-  '전체 선택':'Select all','선택 해제':'Clear selection','선택':'Selection','선택한 셀':'Selected cells','내용 지우기':'Clear contents','셀 나누기…':'Split cells…','높이 같게':'Equal height','너비 같게':'Equal width','표':'Table','형태 초기화':'Reset shape','셀 편집':'Edit cells','크기 맞춤':'Match size','합치기 · 나누기':'Merge · split','정렬':'Align','표 정렬':'Arrange table','표 작업':'Table actions','행 · 열 추가':'Add rows · columns','위에 행':'Row above','아래에 행':'Row below','왼쪽에 열':'Column left','오른쪽에 열':'Column right','현재 행':'Current row','현재 열':'Current column','표 전체':'Entire table','목록 기호':'List marker','선택 셀 잘라내기':'Cut selected cells','선택 셀 복사':'Copy selected cells','선택 셀에 붙여넣기':'Paste into selected cells','선택 셀 내용 지우기':'Clear selected cells','선택 셀 합치기':'Merge selected cells','선택 셀 나누기…':'Split selected cells…','셀 높이를 같게':'Distribute rows evenly','셀 너비를 같게':'Distribute columns evenly','행 높이를 같게':'Distribute all rows evenly','열 너비를 같게':'Distribute all columns evenly','표 잘라내기':'Cut table','표 복사':'Copy table','위에 행 추가':'Insert row above','아래에 행 추가':'Insert row below','왼쪽에 열 추가':'Insert column left','오른쪽에 열 추가':'Insert column right','현재 행 삭제':'Delete current row','현재 열 삭제':'Delete current column','표 삭제':'Delete table','표 형태 초기화':'Reset table shape',
+  '연속된 사각형 영역만 이동할 수 있습니다.':'Only a contiguous rectangular area can be moved.',
+  '전체 선택':'Select all','선택 해제':'Clear selection','선택':'Selection','선택한 셀':'Selected cells','내용 지우기':'Clear contents','셀 나누기…':'Split cells…','높이 같게':'Equal height','너비 같게':'Equal width','표':'Table','형태 초기화':'Reset shape','셀 편집':'Edit cells','크기 맞춤':'Match size','합치기 · 나누기':'Merge · split','정렬':'Align','표 정렬':'Arrange table','표 작업':'Table actions','위치 바꾸기':'Change position','선택 영역 이동':'Move selected area','행 위치 바꾸기':'Change row position','열 위치 바꾸기':'Change column position','행 위치 조정':'Adjust row position','열 위치 조정':'Adjust column position','맨 위로':'Move to top','한 칸 위로':'Move up one','한 칸 아래로':'Move down one','맨 아래로':'Move to bottom','맨 왼쪽으로':'Move to far left','한 칸 왼쪽으로':'Move left one','한 칸 오른쪽으로':'Move right one','맨 오른쪽으로':'Move to far right','머리글 행은 이동할 수 없습니다.':'The header row cannot be moved.','병합된 셀이 있는 표에서는 위치를 바꿀 수 없습니다. 먼저 셀을 나눠 주세요.':'Positions cannot be changed in a table with merged cells. Split the cells first.','여러 행이나 열에 걸친 병합 셀은 영역으로 이동할 수 없습니다.':'Merged cells spanning multiple rows or columns cannot be moved as an area.','병합된 셀의 크기가 서로 달라 이동할 수 없습니다.':'Merged cells with different sizes cannot be moved.','행 위치를 바꿨습니다.':'Row position changed.','열 위치를 바꿨습니다.':'Column position changed.','선택 영역을 이동했습니다.':'Selected area moved.','행 · 열 추가':'Add rows · columns','위에 행':'Row above','아래에 행':'Row below','왼쪽에 열':'Column left','오른쪽에 열':'Column right','현재 행':'Current row','현재 열':'Current column','표 전체':'Entire table','목록 기호':'List marker','선택 셀 잘라내기':'Cut selected cells','선택 셀 복사':'Copy selected cells','선택 셀에 붙여넣기':'Paste into selected cells','선택 셀 내용 지우기':'Clear selected cells','선택 셀 합치기':'Merge selected cells','선택 셀 나누기…':'Split selected cells…','셀 높이를 같게':'Distribute rows evenly','셀 너비를 같게':'Distribute columns evenly','행 높이를 같게':'Distribute all rows evenly','열 너비를 같게':'Distribute all columns evenly','표 잘라내기':'Cut table','표 복사':'Copy table','위에 행 추가':'Insert row above','아래에 행 추가':'Insert row below','왼쪽에 열 추가':'Insert column left','오른쪽에 열 추가':'Insert column right','현재 행 삭제':'Delete current row','현재 열 삭제':'Delete current column','표 삭제':'Delete table','표 형태 초기화':'Reset table shape',
   '잘라내기':'Cut','복사':'Copy','붙여넣기':'Paste','제거':'Remove','삭제':'Delete','순서…':'Order…','수식 변경':'Edit equation','서식 복사':'Copy formatting','서식 붙여넣기':'Paste formatting','서식 제거':'Clear formatting','이미지 대체':'Replace image','이미지 삭제':'Delete image','행 수':'Rows','열 수':'Columns','나누기':'Split','합쳐진 셀을 풀고 다시 나눕니다.':'Unmerge the cell, then split it again.','다른 합쳐진 셀이 있는 표에서는 해당 셀도 먼저 나눠 주세요.':'Split the other merged cells in this table first.','빈틈 없이 직사각형으로 선택한 셀만 합칠 수 있습니다.':'Only a complete rectangular cell selection can be merged.',
   '루트':'Root','단일문서':'Single document','폴더 이름을 입력해 주세요.':'Enter a folder name.','폴더명 입력':'Enter folder name','이동할 폴더를 선택하세요.':'Choose a destination folder.','같은 이름의 폴더가 있습니다.':'A folder with that name already exists.','폴더를 만들 수 없음':'Cannot create folder','이미 같은 이름의 폴더가 있습니다. 다른 이름을 입력해 주세요.':'A folder with that name already exists. Enter a different name.','왼쪽으로 이동':'Move left','오른쪽으로 이동':'Move right','위로 이동':'Move up','아래로 이동':'Move down','폴더 복제':'Duplicate folder','폴더 이름 변경':'Rename folder','새 표 서식 폴더':'New table style folder','새 문서 템플릿 폴더':'New document template folder','커스텀으로 이동':'Move to Custom','이동할 수 없음':'Cannot move','대상 위치에 같은 이름의 파일 또는 폴더가 있습니다.':'A file or folder with the same name exists at the destination.',
   '업로드된 MD에서 참조를 찾지 못했습니다.':'No references were found in the uploaded Markdown.','문서를 열면 제목과 문단 탐색이 표시됩니다.':'Open a document to browse its headings and paragraphs.','펼치기':'Expand','접기':'Collapse','제목 서식이 없습니다.':'No heading styles.','해시태그':'Hashtags','사용된 해시태그가 없습니다.':'No hashtags used.','해시태그 제거':'Remove hashtag',

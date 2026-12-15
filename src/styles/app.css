@@ -3246,6 +3246,12 @@ body.dark .preview pre { background: var(--code-bg) !important; border-color: va
 #tbl-ctx .tbl-ctx-submenu-row.open > .tbl-ctx-submenu { display:block; }
 #tbl-ctx.flip-submenus .tbl-ctx-submenu { right:calc(100% + 8px);left:auto; }
 #tbl-ctx.flip-submenus .tbl-ctx-submenu-row.open::after { right:100%;left:auto; }
+.table-position-bar { position:fixed;z-index:10020;display:flex;align-items:center;gap:2px;padding:4px;border:1px solid var(--b2);border-radius:6px;background:var(--bg);box-shadow:0 8px 24px rgba(0,0,0,.32); }
+.table-position-bar[hidden] { display:none; }
+.table-position-bar button { display:grid;width:30px;height:28px;place-items:center;border:0;border-radius:4px;background:transparent;color:var(--t1);font-size:16px;line-height:1; }
+.table-position-bar button:hover:not(:disabled) { background:var(--s2);color:var(--accent); }
+.table-position-bar button:disabled { color:var(--t3);opacity:.38;cursor:default; }
+.table-position-bar .table-position-separator { margin-right:3px;border-right:1px solid var(--b1);border-radius:4px 0 0 4px; }
 .preview img {
   max-width: 100%;
   height: auto;
