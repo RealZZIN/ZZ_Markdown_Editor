@@ -6284,7 +6284,7 @@ body.dark .cp-swatch { border-color: rgba(255,255,255,.18); }
 .table-template-tabs button { min-width:0;max-width:160px;min-height:32px;flex:0 0 auto;padding:0 13px;overflow:hidden;border:1px solid var(--b1);border-radius:5px;background:var(--s1);color:var(--t2);font-weight:700;text-overflow:ellipsis;white-space:nowrap; }
 .table-template-tabs button.active { border-color:var(--t1);background:var(--t1);color:var(--bg); }
 .table-template-tabs .template-folder-add { flex:0 0 32px;width:32px;padding:0;color:color-mix(in srgb,var(--accent) 68%,var(--t1));font-size:17px; }
-.table-template-tabs [data-table-category="custom"] + [data-template-folder-id],.new-document-body nav [data-template-category="custom"] + [data-template-folder-id] { margin-left:14px;box-shadow:-8px 0 0 -7px var(--b2); }
+.template-folder-divider { align-self:center;flex:0 0 1px;width:1px;height:22px;margin:0 8px;background:var(--b2);pointer-events:none; }
 .table-template-option.table-template-draft { border-style:solid; }
 .table-template-tabs [data-table-category="custom"].drop-target,.table-template-tabs [data-table-category^="folder:"].drop-target { border-color:var(--accent);background:color-mix(in srgb,var(--accent) 18%,var(--s1)); }
 .table-template-tabs [data-template-folder-id],.new-document-body nav [data-template-folder-id] { cursor:grab; }
