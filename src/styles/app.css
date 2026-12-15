@@ -842,8 +842,10 @@ body.dark .file-item.active { color: #fff; }
 .new-document-toolbar button { display:grid;flex:0 0 34px;width:34px;height:32px;place-items:center;border-radius:5px;color:var(--t2); }
 .new-document-toolbar button svg { width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round; }
 .new-document-toolbar button:hover { background:var(--s2);color:var(--t1); }
-.new-document-toolbar > .template-defaults-restore { display:inline-flex;width:auto;min-width:max-content;margin-left:auto;padding:0 12px;border:1px solid var(--b1);background:var(--s1);color:var(--t2);font-size:11.5px;font-weight:750; }
+.new-document-toolbar > .new-document-upload,.new-document-toolbar > .template-defaults-restore { display:inline-flex;width:auto;min-width:max-content;padding:0 12px;border:1px solid var(--b1);background:var(--s1);color:var(--t2);font-size:11.5px;font-weight:750; }
+.new-document-toolbar > .new-document-upload { margin-left:auto; }
 .new-document-toolbar > .template-defaults-restore:disabled { opacity:.42;cursor:default; }
+.new-document-toolbar > [data-template-file] { display:none; }
 .new-document-toolbar input::placeholder { color:var(--t3);opacity:.66; }
 body.custom-theme .new-document-toolbar input::placeholder { color:color-mix(in srgb,var(--accent) 55%,var(--t3));opacity:.72; }
 .new-document-body { display:grid;grid-template-columns:minmax(0,1fr) 220px;grid-template-rows:auto minmax(0,1fr);min-height:0; }
@@ -854,7 +856,6 @@ body.custom-theme .new-document-toolbar input::placeholder { color:color-mix(in 
 .new-document-body nav .template-folder-add { display:grid;flex:0 0 32px;width:32px;min-height:32px;padding:0;place-items:center;border:1px solid var(--b1);background:var(--s1);color:color-mix(in srgb,var(--accent) 72%,var(--t2));font-size:17px;font-weight:750;text-align:center; }
 .new-document-body nav .template-folder-add:hover { border-color:color-mix(in srgb,var(--accent) 58%,var(--b2));background:var(--s2);color:var(--accent); }
 .new-document-body nav [data-template-category="custom"].drop-target,.new-document-body nav [data-template-category^="folder:"].drop-target { background:color-mix(in srgb,var(--accent) 18%,var(--s1));box-shadow:inset 0 0 0 1px var(--accent); }
-.new-document-body nav .new-document-upload { border:1px solid var(--b1);color:var(--t1);text-align:center; }
 .new-document-folder-scroll { position:relative;display:block!important;grid-column:1/-1;min-width:0;border-bottom:1px solid var(--b1);background:var(--white); }
 .new-document-folder-scroll > nav { width:100%;border:0; }
 .new-document-body > main { min-width:0;overflow:auto;padding:17px; }
