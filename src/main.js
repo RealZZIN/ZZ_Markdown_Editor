@@ -5328,23 +5328,24 @@ let selectPreviewTableForFormatting=()=>{};
     if(!e.altKey&&!e.ctrlKey&&!e.metaKey&&!e.shiftKey&&['ArrowUp','ArrowDown'].includes(e.key)&&moveCaretToAdjacentTableRow(e.key)){
       e.preventDefault();e.stopImmediatePropagation();return;
     }
-    if(e.altKey&&!e.shiftKey&&['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(e.key)&&!e.target.closest?.('input,textarea,select,.modal-backdrop')){
-      const axis=['ArrowUp','ArrowDown'].includes(e.key)?'row':'column',table=tablePositionState?.table||cellAnchor?.table,bounds=tableBandBounds(axis,table),selection=logicalCellSelectionBounds();
+    const tableMoveCommand=[['tableMoveLeft','left'],['tableMoveRight','right'],['tableMoveUp','up'],['tableMoveDown','down']].find(([id])=>shortcutMatches(e,id));
+    if(tableMoveCommand&&!e.target.closest?.('input,textarea,select,.modal-backdrop')){
+      const direction=tableMoveCommand[1],axis=['up','down'].includes(direction)?'row':'column',table=tablePositionState?.table||cellAnchor?.table,bounds=tableBandBounds(axis,table),selection=logicalCellSelectionBounds();
       const rectangular=selectionIsRectangular(selection),fullBand=rectangular&&(axis==='row'?bounds&&selection?.c0===0&&selection?.c1===bounds.layout.columnCount-1:bounds&&selection?.r0===0&&selection?.r1===bounds.layout.rowCount-1);
       if(table&&selection&&!fullBand&&selectedCells().length){
         if(!rectangular){e.preventDefault();showInfoNotice('선택 영역 이동','연속된 사각형 영역만 이동할 수 있습니다.');return}
         tablePositionState={axis:'area',table,secondary:els.secondaryPreview.contains(table)};
-        const direction={ArrowLeft:'left',ArrowRight:'right',ArrowUp:'up',ArrowDown:'down'}[e.key];
         e.preventDefault();e.stopImmediatePropagation();moveSelectedAreaWithContext(direction);return;
       }
       if(table&&(tablePositionState?.axis===axis||fullBand)){
         tablePositionState={axis,table,secondary:els.secondaryPreview.contains(table)};
-        const towardStart=e.key==='ArrowUp'||e.key==='ArrowLeft',mode=towardStart?'previous':'next';
+        const towardStart=direction==='up'||direction==='left',mode=towardStart?'previous':'next';
         e.preventDefault();e.stopImmediatePropagation();moveTableBandWithContext(mode);return;
       }
     }
-    if((e.ctrlKey||e.metaKey)&&e.shiftKey&&['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(e.key)){
-      if(selectFromCaretToTableEdge(e.key)){
+    const tableSelectCommand=[['tableSelectLeft','ArrowLeft'],['tableSelectRight','ArrowRight'],['tableSelectUp','ArrowUp'],['tableSelectDown','ArrowDown']].find(([id])=>shortcutMatches(e,id));
+    if(tableSelectCommand){
+      if(selectFromCaretToTableEdge(tableSelectCommand[1])){
         e.preventDefault();
         e.stopImmediatePropagation();
         return;
@@ -6366,11 +6367,9 @@ function installScrollStepButtons(scroller,axis='vertical',className=''){
   previous.hidden=next.hidden=true;
   scroller.before(shell);shell.append(previous,scroller,next);scroller.classList.add('scroll-step-scroller');
   const effectiveAxis=()=>{
-    // The new-document category list deliberately changes orientation only
-    // at the mobile layout breakpoint. Inferring it from current overflow
-    // made the arrow controls change the measurements that selected the axis,
-    // so ResizeObserver could flip it forever.
-    if(axis==='auto'&&shell.classList.contains('new-document-folder-scroll'))return matchMedia('(max-width:560px)').matches?'horizontal':'vertical';
+    // The new-document categories use the same fixed horizontal strip as the
+    // table-template folders. Never infer its axis from transient overflow.
+    if(axis==='auto'&&shell.classList.contains('new-document-folder-scroll'))return'horizontal';
     return axis==='auto'&&scroller.scrollWidth>scroller.clientWidth+2&&scroller.scrollHeight<=scroller.clientHeight+2?'horizontal':axis==='auto'?'vertical':axis;
   };
   const update=()=>{
@@ -20137,6 +20136,14 @@ const SHORTCUT_DEFINITIONS=[
   {id:'underline',name:'밑줄',description:'선택한 글자에 밑줄 적용',defaultKey:'Ctrl+U'},
   {id:'link',name:'링크',description:'선택한 글자에 링크 추가',defaultKey:'Ctrl+K'},
   {id:'customFormat',name:'사용자 지정 서식',description:'저장한 사용자 서식 열기',defaultKey:'Ctrl+Alt+S'},
+  {id:'tableMoveLeft',name:'선택 셀 왼쪽 이동',description:'선택한 셀·열을 왼쪽으로 한 칸 이동',defaultKey:'Alt+Left'},
+  {id:'tableMoveRight',name:'선택 셀 오른쪽 이동',description:'선택한 셀·열을 오른쪽으로 한 칸 이동',defaultKey:'Alt+Right'},
+  {id:'tableMoveUp',name:'선택 셀 위로 이동',description:'선택한 셀·행을 위로 한 칸 이동',defaultKey:'Alt+Up'},
+  {id:'tableMoveDown',name:'선택 셀 아래로 이동',description:'선택한 셀·행을 아래로 한 칸 이동',defaultKey:'Alt+Down'},
+  {id:'tableSelectLeft',name:'왼쪽 끝까지 셀 선택',description:'현재 셀부터 표의 왼쪽 끝까지 선택',defaultKey:'Ctrl+Shift+Left'},
+  {id:'tableSelectRight',name:'오른쪽 끝까지 셀 선택',description:'현재 셀부터 표의 오른쪽 끝까지 선택',defaultKey:'Ctrl+Shift+Right'},
+  {id:'tableSelectUp',name:'위쪽 끝까지 셀 선택',description:'현재 셀부터 표의 위쪽 끝까지 선택',defaultKey:'Ctrl+Shift+Up'},
+  {id:'tableSelectDown',name:'아래쪽 끝까지 셀 선택',description:'현재 셀부터 표의 아래쪽 끝까지 선택',defaultKey:'Ctrl+Shift+Down'},
   {id:'previewPin',name:'미니 프리뷰 고정',description:'변환·병합 화면의 미니 프리뷰를 고정',defaultKey:'Ctrl'},
   {id:'quickEditPin',name:'빠른 편집창 고정',description:'문법 빠른 편집창을 열린 위치에 고정',defaultKey:'Ctrl'},
   {id:'splitSelectionLink',name:'분할 선택 위치 표시',description:'반대쪽 편집·보기 영역에서 선택한 내용의 위치 표시',defaultKey:'Shift'}
@@ -20146,6 +20153,7 @@ const SHORTCUT_GROUPS=[
   {id:'file',name:'파일·실행',description:'열기, 저장, 인쇄와 작업 실행',items:['save','saveAs','open','runSelection','print']},
   {id:'editing',name:'찾기·편집 기록',description:'찾기와 실행 취소·다시 실행',items:['find','replace','undo','redo']},
   {id:'format',name:'글자 서식',description:'선택한 글자의 모양과 링크 변경',items:['bold','italic','underline','link','customFormat']},
+  {id:'table',name:'표 편집',description:'표의 셀 선택과 행·열 위치 변경',items:['tableMoveLeft','tableMoveRight','tableMoveUp','tableMoveDown','tableSelectLeft','tableSelectRight','tableSelectUp','tableSelectDown']},
   {id:'preview',name:'팝업·미리보기',description:'빠른 편집창과 미니 프리뷰 고정',items:['previewPin','quickEditPin','splitSelectionLink']}
 ];
 function shortcutConflict(id,value){
