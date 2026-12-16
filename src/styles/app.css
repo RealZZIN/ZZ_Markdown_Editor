@@ -6821,7 +6821,7 @@ body.custom-theme .custom-format-search input::placeholder { color:color-mix(in 
 .feature-guide-table-edit-tools i { width:15px;height:15px;border:1px solid var(--b2);border-radius:2px;background:color-mix(in srgb,var(--accent) 38%,var(--bg));animation:feature-guide-table-edit-swatch 4s ease-in-out infinite; }
 .feature-guide-table-edit-scene .feature-guide-table-demo-pointer { left:calc(50% + 50px);top:33px;animation:feature-guide-table-edit-pointer 4s ease-in-out infinite; }
 @keyframes feature-guide-table-select-cell { 0%,24%,100%{background:var(--s1);box-shadow:none}45%,82%{background:color-mix(in srgb,var(--accent) 22%,var(--bg));box-shadow:inset 0 0 0 1px var(--accent)} }
-@keyframes feature-guide-table-select-pointer { 0%,12%{left:calc(50% - 82px);top:17px;opacity:0}25%{left:calc(50% - 64px);top:24px;opacity:1}53%,72%{left:calc(50% + 69px);top:48px;opacity:1}88%,100%{left:calc(50% + 69px);top:48px;opacity:0} }
+@keyframes feature-guide-table-select-pointer { 0%,12%{left:calc(50% - 18px);top:17px;opacity:0}25%{left:calc(50% - 10px);top:24px;opacity:1}53%,72%{left:calc(50% + 69px);top:48px;opacity:1}88%,100%{left:calc(50% + 69px);top:48px;opacity:0} }
 @keyframes feature-guide-table-edit-cell { 0%,35%,100%{background:var(--s1)}52%,88%{background:color-mix(in srgb,var(--accent) 34%,var(--bg))} }
 @keyframes feature-guide-table-edit-button { 0%,22%,100%{border-color:var(--b2);background:var(--s1)}32%,48%{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 16%,var(--s1))} }
 @keyframes feature-guide-table-edit-swatch { 0%,45%,100%{transform:scale(1)}54%,68%{transform:scale(1.13);border-color:var(--accent)} }
