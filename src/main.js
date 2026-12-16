@@ -20378,6 +20378,7 @@ function closeGuideModal(wrap){
   wrap.remove();
 }
 const EN_TEXT={
+  '설정 백업 파일 도움말':'Settings backup file help',
   '``[표시 문구](링크) 형식으로 입력해 주세요.':'Use the ``[label](link) format.',
   '스프레드시트 모듈을 불러오지 못했습니다. 다시 시도해 주세요.':'Could not load spreadsheet support. Please try again.',
   '홈으로 이동':'Home','설정 열기':'Settings','설정':'Settings','설정 검색':'Search settings','일치하는 설정이 없습니다.':'No matching settings.','문서와 편집 환경을 원하는 방식으로 조정합니다.':'Adjust document and editing preferences.','설정 분류':'Settings categories','일반':'General','변환':'Convert','편집':'Edit','병합':'Merge',
@@ -21071,10 +21072,10 @@ async function showAppSettings(initialCategory='general'){
       <div class="app-settings-section"><div><strong>스크롤 시 하위 폴더 고정</strong><p>파일 목록을 스크롤할 때 현재 하위 폴더 이름을 위쪽에 표시합니다.</p></div><label class="app-settings-switch"><input type="checkbox" data-sticky-subfolders ${stickySubfolderEnabled?'checked':''}><span></span></label></div>
     </section>
     <section class="app-settings-group settings-backup-panel" data-settings-panel="backup" data-settings-section="custom-format-transfer" ${settingsCategory==='backup'?'':'hidden'}><h4>사용자 설정 백업</h4>
-      <p class="settings-backup-intro">보관할 항목을 골라 전용 설정 파일로 내보내거나 다른 브라우저에서 복원할 수 있습니다.</p>
+      <p class="settings-backup-intro">보관할 항목을 골라 전용 설정 파일로 내보내거나 다른 브라우저에서 복원할 수 있습니다.<span class="settings-backup-help"><button type="button" aria-label="설정 백업 파일 도움말">?</button><span role="tooltip"><b>.zzsettings</b><span>문서 내용과 업로드 파일은 포함되지 않습니다.</span></span></span></p>
       <div class="settings-backup-options" role="group" aria-label="백업할 항목"><label><input type="checkbox" data-backup-section="settings" checked><span><b>설정</b><small>테마, 편집, 문서 및 화면 설정</small></span></label><label><input type="checkbox" data-backup-section="customFormats" checked><span><b>사용자 지정 서식</b><small>저장한 서식과 서식 폴더</small></span></label></div>
       <input type="file" data-custom-format-import-input accept=".zzsettings,application/json" hidden>
-      <div class="settings-backup-file-actions"><p><b>.zzsettings</b><span>문서 내용과 업로드 파일은 포함되지 않습니다.</span></p><div class="custom-format-transfer"><button type="button" data-custom-format-export>설정 파일 내보내기</button><button type="button" data-custom-format-import>설정 파일 불러오기</button></div></div>
+      <div class="settings-backup-file-actions"><div class="custom-format-transfer"><button type="button" data-custom-format-export>설정 파일 내보내기</button><button type="button" data-custom-format-import>설정 파일 불러오기</button></div></div>
       <div class="custom-format-transfer-status" data-custom-format-transfer-status></div>
     </section>
     <section class="app-settings-group" data-settings-panel="general" data-settings-section="guide" ${settingsCategory==='general'?'':'hidden'}><h4>가이드</h4>
