@@ -21074,7 +21074,7 @@ async function showAppSettings(initialCategory='general'){
       <p class="settings-backup-intro">보관할 항목을 골라 전용 설정 파일로 내보내거나 다른 브라우저에서 복원할 수 있습니다.</p>
       <div class="settings-backup-options" role="group" aria-label="백업할 항목"><label><input type="checkbox" data-backup-section="settings" checked><span><b>설정</b><small>테마, 편집, 문서 및 화면 설정</small></span></label><label><input type="checkbox" data-backup-section="customFormats" checked><span><b>사용자 지정 서식</b><small>저장한 서식과 서식 폴더</small></span></label></div>
       <input type="file" data-custom-format-import-input accept=".zzsettings,application/json" hidden>
-      <div class="settings-backup-file-actions"><p><b>.zzsettings</b><span>문서 내용과 업로드 파일은 포함되지 않습니다.</span></p><div class="custom-format-transfer"><button type="button" data-custom-format-export><span aria-hidden="true">↓</span>내보내기</button><button type="button" data-custom-format-import><span aria-hidden="true">↑</span>불러오기</button></div></div>
+      <div class="settings-backup-file-actions"><p><b>.zzsettings</b><span>문서 내용과 업로드 파일은 포함되지 않습니다.</span></p><div class="custom-format-transfer"><button type="button" data-custom-format-export>설정 파일 내보내기</button><button type="button" data-custom-format-import>설정 파일 불러오기</button></div></div>
       <div class="custom-format-transfer-status" data-custom-format-transfer-status></div>
     </section>
     <section class="app-settings-group" data-settings-panel="general" data-settings-section="guide" ${settingsCategory==='general'?'':'hidden'}><h4>가이드</h4>
