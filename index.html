@@ -45,7 +45,7 @@
         <button class="tab mobile-theme-toggle" id="mobile-theme-toggle" type="button" aria-label="테마 닫기" aria-expanded="true" title="테마 닫기"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a9 9 0 100 18c1.2 0 1.8-.7 1.8-1.5 0-.6-.3-1.1-.3-1.7 0-1.2 1-2.1 2.1-2.1h1.8A3.6 3.6 0 0021 12 9 9 0 0012 3z"/><circle cx="7.7" cy="11.1" r=".8" fill="currentColor" stroke="none"/><circle cx="10" cy="7.4" r=".8" fill="currentColor" stroke="none"/><circle cx="14.4" cy="7.3" r=".8" fill="currentColor" stroke="none"/></svg></button>
         <button class="tab active" data-mode="convert">변환</button>
         <button class="tab" data-mode="edit">편집</button>
-        <button class="tab" data-mode="merge">병합</button>
+        <button class="tab" data-mode="merge">분할 및 병합</button>
         <div class="menu-right">
           <button type="button" class="theme-help" id="theme-help" aria-label="화면 테마 도움말" data-tooltip="화면 테마는 PDF에 적용됩니다.&#10;MD 파일에는 테마 정보가 저장되지 않습니다.">?</button>
           <div class="theme">
@@ -369,7 +369,30 @@
       </section>
 
       <section class="panel" id="panel-merge">
-        <div class="split merge-grid source-layout" id="merge-grid">
+        <div class="combine-workflow-bar" role="tablist" aria-label="분할 및 병합 작업">
+          <button class="active" type="button" role="tab" aria-selected="true" data-combine-workflow="split">문서 분할</button>
+          <button type="button" role="tab" aria-selected="false" data-combine-workflow="merge">문서 병합</button>
+        </div>
+        <div class="document-split-workflow" id="document-split-workflow">
+          <div class="document-split-layout source-layout" id="document-split-layout">
+            <aside class="box source-pane document-split-source-pane">
+              <div class="document-split-source-section">
+                <div class="box-head"><span class="source-pane-title">분할할 파일</span><span class="source-head-actions"><button class="source-pane-toggle no-print" id="document-split-source-toggle" type="button" aria-expanded="true" title="파일 목록 접기"></button></span></div>
+                <div class="document-split-file-body"><label class="merge-search"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="7" cy="7" r="4.5"></circle><path d="m10.5 10.5 3 3"></path></svg><input id="document-split-search" type="search" placeholder="문서명" aria-label="분할 문서명 검색" autocomplete="off"></label><div class="document-split-file-list" id="document-split-file-list"></div></div>
+              </div>
+              <div class="document-split-result-section">
+                <div class="box-head"><span>잘린 결과</span><small class="document-split-summary" id="document-split-summary">분할 지점을 추가하세요.</small></div>
+                <div class="document-split-results" id="document-split-results"></div>
+              </div>
+            </aside>
+            <div class="convert-resizer" id="document-extract-resizer" role="separator" aria-orientation="vertical" title="분할 영역 너비 조절"></div>
+            <section class="box document-split-preview-box">
+              <div class="box-head"><span>분할 위치</span><span class="merge-result-actions"><small>문단 사이를 눌러 분할선을 추가하거나 지울 수 있습니다.</small><button class="tool no-print" id="document-split-settings" type="button">설정</button><button class="tool primary no-print" id="document-split-save" type="button">분할 저장</button></span></div>
+              <div class="box-body document-split-blocks" id="document-split-blocks"></div>
+            </section>
+          </div>
+        </div>
+        <div class="split merge-grid source-layout combine-merge-workflow" id="merge-grid" hidden>
           <div class="box source-pane">
             <div class="box-head">
               <span class="source-pane-title">병합할 파일</span>
