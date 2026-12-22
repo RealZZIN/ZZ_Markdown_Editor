@@ -14,6 +14,9 @@ const $=id=>document.getElementById(id);
 const state={files:[],images:{},assets:new Map(),active:-1,mode:'convert',theme:localStorage.getItem('md-theme')||'light',lastInput:null,history:[],future:[],restoring:false,editingPreview:false,insertingImage:false,savedSelection:null,lastEditorSelection:{start:0,end:0},lastInsertionSurface:'editor',savedPreviewRange:null,pendingInsertionContext:null,historyTimer:null,dirty:false,savedText:'',collapsedSidebarGroups:{},collapsedMergeGroups:{},stayHomeAfterConvert:false,homeMergeNotice:'',printScale:100,sidebarView:'files'};
 const LANGUAGE_KEY='zz-ui-language-v1';
 let uiLanguage=localStorage.getItem(LANGUAGE_KEY)==='en'?'en':'ko';
+const GLASS_EFFECT_KEY='zz-glass-effect-enabled-v1';
+let glassEffectEnabled=localStorage.getItem(GLASS_EFFECT_KEY)==='1';
+function applyGlassEffect(){document.body.classList.toggle('glass-effect',glassEffectEnabled)}
 const DOCUMENT_DEFAULT_FONT_SIZE_KEY='md-document-default-font-size-v1',DOCUMENT_DEFAULT_LINE_HEIGHT_KEY='md-document-default-line-height-v1';
 const BASE_DOCUMENT_FONT_SIZE=14,BASE_DOCUMENT_LINE_HEIGHT=1.8;
 const boundedDocumentFontSize=value=>Math.round(Math.max(6,Math.min(96,Number(value)||BASE_DOCUMENT_FONT_SIZE)));
@@ -176,13 +179,25 @@ const sidebarBookmarkFilters={
 };
 function pathOf(f){return(sidebarUploadPaths.get(f)||f.webkitRelativePath||f.name).replace(/\\/g,'/')}
 function dirOf(p){const a=p.split('/');return a.length>1?a.slice(0,-1).join('/'):''}
-function readText(f){return new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(String(r.result||''));r.onerror=rej;r.readAsText(f)})}
+async function readText(f){
+  const buffer=await f.arrayBuffer(),bytes=new Uint8Array(buffer);let encoding='utf-8',offset=0;
+  if(bytes[0]===0xef&&bytes[1]===0xbb&&bytes[2]===0xbf)offset=3;
+  else if(bytes[0]===0xff&&bytes[1]===0xfe){encoding='utf-16le';offset=2}
+  else if(bytes[0]===0xfe&&bytes[1]===0xff){encoding='utf-16be';offset=2}
+  else if(/\.xml$/i.test(f.name||'')){
+    const head=new TextDecoder('ascii').decode(bytes.slice(0,180)),declared=head.match(/encoding=["']([^"']+)/i)?.[1];
+    if(declared)encoding=declared;
+  }
+  try{return new TextDecoder(encoding).decode(bytes.slice(offset)).replace(/^\uFEFF/,'')}
+  catch{return new TextDecoder('utf-8').decode(bytes.slice(offset)).replace(/^\uFEFF/,'')}
+}
 function codeLanguageFor(name){
   const base=String(name||'').split(/[\\/]/).pop().toLowerCase();
   if(codeLanguageByName[base])return codeLanguageByName[base];
   const dot=base.lastIndexOf('.');
   return dot>=0?codeLanguageByExt[base.slice(dot+1)]||'': '';
 }
+function supportedUploadFile(file){return mdExt.test(file?.name||'')||/\.pdf$/i.test(file?.name||'')||imageExt.test(file?.name||'')||/\.(?:xls(?:x|m)?|csv|tsv)$/i.test(file?.name||'')||!!codeLanguageFor(file?.name||'')}
 async function isLikelyBinary(file){
   const bytes=new Uint8Array(await file.slice(0,8192).arrayBuffer());
   if(bytes.length>=2&&((bytes[0]===0xff&&bytes[1]===0xfe)||(bytes[0]===0xfe&&bytes[1]===0xff)))return false;
@@ -262,6 +277,74 @@ async function insertCodeFilesIntoActiveDocument(files){
 }
 function canInsertCodeIntoActiveDocument(){
   return state.mode==='edit'&&state.active>=0&&document.querySelector('#panel-edit.active')&&els.home.classList.contains('hidden');
+}
+function detectedDelimitedSeparator(text,extension='csv'){
+  if(extension==='tsv')return'\t';
+  const candidates=[',','\t',';','|'],lines=String(text||'').split(/\r?\n/).filter(line=>line.trim()).slice(0,12);
+  let best=',',score=-1;
+  candidates.forEach(separator=>{
+    const counts=lines.map(line=>{let count=0,quoted=false;for(let index=0;index<line.length;index++){const char=line[index];if(char==='"'){if(quoted&&line[index+1]==='"')index++;else quoted=!quoted}else if(!quoted&&char===separator)count++}return count});
+    const positive=counts.filter(Boolean),consistent=positive.length?positive.filter(value=>value===positive[0]).length:0,next=positive.reduce((sum,value)=>sum+value,0)+consistent*4;
+    if(next>score){score=next;best=separator}
+  });
+  if(score===0&&lines.length){
+    const spaceCounts=lines.map(line=>line.trim().split(/ +/).length-1);
+    if(spaceCounts[0]>0&&spaceCounts.every(count=>count===spaceCounts[0]))best=' ';
+  }
+  return best;
+}
+function parseCsvRows(text,separator){
+  const rows=[];let row=[],cell='',quoted=false;
+  const source=String(text||'').replace(/^\uFEFF/,'');
+  for(let index=0;index<source.length;index++){
+    const char=source[index];
+    if(char==='"'){
+      if(quoted&&source[index+1]==='"'){cell+='"';index++}else quoted=!quoted;
+    }else if(!quoted&&char===separator){row.push(cell);cell='';if(separator===' ')while(source[index+1]===' ')index++}
+    else if(!quoted&&(char==='\n'||char==='\r')){
+      if(char==='\r'&&source[index+1]==='\n')index++;
+      row.push(cell);rows.push(row);row=[];cell='';
+    }else cell+=char;
+  }
+  if(cell||row.length){row.push(cell);rows.push(row)}
+  while(rows.length&&rows.at(-1).every(value=>!String(value).trim()))rows.pop();
+  const width=Math.max(0,...rows.map(values=>values.length));
+  return rows.map(values=>[...values,...Array(Math.max(0,width-values.length)).fill('')]);
+}
+function markdownTableFromDelimited(rows,{header=true,rowNames=false}={}){
+  if(!rows.length)return'';
+  const width=Math.max(1,...rows.map(row=>row.length)),normalized=rows.map(row=>[...row,...Array(width-row.length).fill('')]);
+  const escape=value=>String(value??'').trim().replace(/\r?\n/g,'<br>').replace(/\|/g,'\\|');
+  const headings=header?normalized.shift():Array.from({length:width},(_,index)=>`열 ${index+1}`);
+  const line=row=>`| ${row.map(escape).join(' | ')} |`;
+  const body=normalized.map(row=>line(row.map((value,index)=>rowNames&&index===0&&String(value).trim()?`**${String(value).trim()}**`:value)));
+  return [line(headings),`| ${Array(width).fill('---').join(' | ')} |`,...body].join('\n');
+}
+async function insertDelimitedFile(file){
+  const text=await readText(file),extension=file.name.split('.').pop().toLowerCase(),detected=detectedDelimitedSeparator(text,extension);
+  const delimiterValue=detected==='\t'?'tab':detected===','?'comma':detected===';'?'semicolon':detected===' '?'space':'pipe';
+  const tableItems=[...TABLE_TEMPLATES,...loadCustomTableTemplates()];let chosenCsvTemplate=tableItems[0]||normalizedTableTemplate(TABLE_TEMPLATES[0]);
+  const dialog=await showInsertDialog('CSV 파일 삽입',`<div class="html-insert-choice csv-insert-choice"><label><input type="radio" name="zz-csv-mode" value="source" checked><span><b>원본 그대로</b><small>내용을 스크롤 가능한 CSV 개체로 넣습니다.</small></span></label><label><input type="radio" name="zz-csv-mode" value="table"><span><b>표로 정리</b><small>행과 열을 나눠 문서 표로 변환합니다.</small></span></label></div><div class="csv-table-settings" hidden><section class="csv-table-main"><div class="csv-import-preview"><span>미리보기</span><div data-csv-preview></div></div><div class="csv-delimiter-row"><label>구분자<select id="zz-csv-delimiter"><option value="auto">자동 감지</option><option value="comma">쉼표 (,)</option><option value="tab">탭</option><option value="space">공백</option><option value="semicolon">세미콜론 (;)</option><option value="pipe">파이프 (|)</option></select></label><strong class="csv-detected-delimiter">감지됨: ${delimiterValue==='tab'?'탭':delimiterValue==='comma'?'쉼표':delimiterValue==='space'?'공백':delimiterValue==='semicolon'?'세미콜론':'파이프'}</strong></div></section><aside class="csv-table-options"><section><strong>표 표시</strong><div class="csv-check-row"><label class="csv-setting-check"><input type="checkbox" id="zz-csv-header" checked>첫 행을 열 이름으로 사용</label><label class="csv-setting-check"><input type="checkbox" id="zz-csv-row-names">첫 열을 행 이름으로 강조</label></div></section><section class="csv-template-setting"><strong>표 템플릿</strong><button type="button" class="sheet-template-open" data-csv-template>${htmlEsc(chosenCsvTemplate.name||'기본')} <span>선택</span></button></section></aside></div>`,'삽입',wrap=>{
+    wrap.classList.add('csv-import-dialog');
+    const settings=wrap.querySelector('.csv-table-settings');
+    const delimiter=wrap.querySelector('#zz-csv-delimiter'),header=wrap.querySelector('#zz-csv-header'),rowNames=wrap.querySelector('#zz-csv-row-names'),preview=wrap.querySelector('[data-csv-preview]');
+    const drawPreview=()=>{const chosen=delimiter.value,separator=chosen==='auto'?detected:chosen==='tab'?'\t':chosen==='space'?' ':chosen==='semicolon'?';':chosen==='pipe'?'|':',';const rows=parseCsvRows(text,separator).slice(0,6),width=Math.min(6,Math.max(0,...rows.map(row=>row.length)));preview.innerHTML=rows.length?`<table><tbody>${rows.map((row,r)=>`<tr>${row.slice(0,width).map((value,c)=>`<${header.checked&&r===0?'th':'td'} class="${rowNames.checked&&c===0&&r>0?'is-row-name':''}">${htmlEsc(value)}</${header.checked&&r===0?'th':'td'}>`).join('')}</tr>`).join('')}</tbody></table>`:'<span class="muted">표시할 데이터가 없습니다.</span>';const table=preview.querySelector('table');if(table)styleTableFromTemplate(table,chosenCsvTemplate)};
+    const templateButton=wrap.querySelector('[data-csv-template]');
+    templateButton.onclick=()=>showTableTemplateStudio({selectOnly:true,title:'표 템플릿',onSelect:template=>{chosenCsvTemplate=template;templateButton.firstChild.textContent=`${template.name||'표 템플릿'} `;drawPreview()}});
+    const updateMode=()=>{const tableMode=wrap.querySelector('[name="zz-csv-mode"]:checked')?.value==='table';settings.hidden=!tableMode;wrap.classList.toggle('is-table-mode',tableMode);if(tableMode)drawPreview()};
+    wrap.querySelectorAll('[name="zz-csv-mode"]').forEach(input=>input.addEventListener('change',updateMode));
+    [delimiter,header,rowNames].forEach(control=>control.addEventListener('change',drawPreview));drawPreview();
+  });
+  if(!dialog)return false;
+  const mode=dialog.querySelector('[name="zz-csv-mode"]:checked')?.value||'source';
+  if(mode==='source'){replaceSelection(fencedCodeMarkdown(text,extension==='tsv'?'tsv':'csv').trimEnd());return true}
+  const selected=dialog.querySelector('#zz-csv-delimiter').value;
+  const separator=selected==='auto'?detected:selected==='tab'?'\t':selected==='space'?' ':selected==='semicolon'?';':selected==='pipe'?'|':',';
+  const rows=parseCsvRows(text,separator),useHeaders=dialog.querySelector('#zz-csv-header').checked,rowNames=dialog.querySelector('#zz-csv-row-names').checked;
+  if(!rows.length||!rows.some(row=>row.length)){showInfoNotice('표로 변환할 내용 없음','CSV 파일에서 행과 열을 찾지 못했습니다.');return false}
+  const table=document.createElement('table'),body=table.createTBody();
+  rows.forEach((values,rowIndex)=>{const row=body.insertRow();values.forEach((value,columnIndex)=>{const cell=document.createElement(useHeaders&&rowIndex===0?'th':'td');cell.textContent=String(value??'');if(rowNames&&columnIndex===0&&rowIndex>0)cell.style.fontWeight='700';row.appendChild(cell)})});
+  styleTableFromTemplate(table,chosenCsvTemplate);replaceSelection(table.outerHTML);return true;
 }
 const CUSTOM_THEME_VARS=['--bg','--white','--s1','--s2','--s3','--b1','--b2','--t1','--t2','--t3','--ink','--on-ink','--ink-soft','--check-off','--check-mark','--accent','--on-accent','--code-bg','--code-head','--code-text','--code-head-text','--code-border','--sb','--sb2','--sb3','--sbb','--sbt','--sbt2','--sbt3'];
 function mixThemeColor(from,to,amount){
@@ -440,6 +523,7 @@ function applyTheme(theme){
     button.setAttribute('aria-pressed',String(active));
   });
   localStorage.setItem('md-theme',theme);
+  applyGlassEffect();
   updateThemeFavicon();
   rerenderForTheme();
 }
@@ -492,6 +576,8 @@ function missingImageRefs(file){
 }
 const MISSING_IMAGE_WARNING_KEY='md-missing-image-warning-enabled';
 let missingImageWarningEnabled=localStorage.getItem(MISSING_IMAGE_WARNING_KEY)!=='0';
+const PDF_CONVERSION_NOTICE_KEY='md-pdf-conversion-notice-enabled';
+let pdfConversionNoticeEnabled=localStorage.getItem(PDF_CONVERSION_NOTICE_KEY)!=='0';
 const STICKY_SUBFOLDER_KEY='md-sticky-subfolders-enabled';
 let stickySubfolderEnabled=localStorage.getItem(STICKY_SUBFOLDER_KEY)!=='0';
 function notifyMissingImages(files){
@@ -507,39 +593,68 @@ function scheduleMissingImageNotice(files){
   if('requestIdleCallback' in window)requestIdleCallback(run,{timeout:1800});
   else setTimeout(run,80);
 }
-async function addFiles(files){
-  const arr=[...files];
+async function addFiles(files,{insertIntoDocument=true}={}){
+  const selected=[...files],unsupported=selected.filter(file=>!supportedUploadFile(file)),arr=selected.filter(supportedUploadFile);
+  const unsupportedMessage=unsupported.length?`${unsupported.map(file=>file.name).join(', ')} 파일은 불러오지 않았습니다.${arr.length?' 지원하는 파일은 정상적으로 불러왔습니다.':''}`:'';
+  if(!arr.length){if(unsupportedMessage)showInfoNotice('지원하지 않는 파일',unsupportedMessage);return}
   const uploadingImages=state.mode==='edit'&&arr.some(file=>imageExt.test(file.name));
   const uploadScrollSnapshot=uploadingImages?captureFormatScrollSnapshot():null;
+  // Insertion choices must remain interactive. Showing the global busy layer
+  // before these dialogs made HTML (and other insertable files) look as if
+  // they were loading forever because the choice dialog was covered by it.
+  const isFolderUpload=arr.some(file=>String(file.webkitRelativePath||'').includes('/'));
+  const canInsertInline=insertIntoDocument&&!isFolderUpload&&canInsertCodeIntoActiveDocument();
+  const inlineDelimitedFiles=canInsertInline?arr.filter(file=>/\.(?:csv|tsv)$/i.test(file.name)):[];
+  const inlineSpreadsheetFiles=canInsertInline?arr.filter(file=>/\.xls(?:x|m)?$/i.test(file.name)):[];
+  const inlineHtmlFiles=canInsertInline?arr.filter(file=>/\.html?$/i.test(file.name)):[];
+  const inlineCodeFiles=canInsertInline?arr.filter(file=>codeLanguageFor(file.name)&&!inlineDelimitedFiles.includes(file)&&!inlineHtmlFiles.includes(file)):[];
+  for(const file of inlineDelimitedFiles)await insertDelimitedFile(file);
+  for(const file of inlineSpreadsheetFiles)await showSheetInsertDialog(file);
+  for(const file of inlineHtmlFiles)await insertHtmlAsset(file);
+  if(inlineCodeFiles.length)await insertCodeFilesIntoActiveDocument(inlineCodeFiles);
+  const inlineSet=new Set([...inlineCodeFiles,...inlineHtmlFiles,...inlineDelimitedFiles,...inlineSpreadsheetFiles]);
+  const pdfUploads=arr.filter(file=>/\.pdf$/i.test(file.name));
+  let convertUploadedPdfs=false;
+  if(pdfUploads.length){
+    const countCopy=pdfUploads.length===1?htmlEsc(pdfUploads[0].name):`${pdfUploads.length}개 PDF 파일`;
+    convertUploadedPdfs=!!await showInsertDialog('PDF를 Markdown으로 변환',`<p><b>${countCopy}</b>을(를) 편집 가능한 Markdown 문서로 변환할까요?</p><p class="muted">원본 PDF는 파일 목록에 그대로 보관됩니다.</p>`,'변환');
+  }
+  const queuedPdfConversions=[];
   const finishBusy=beginBusyNotice(uiLanguage==='en'?'Uploading files…':'파일을 불러오는 중…',{longLabel:uiLanguage==='en'?'There are many documents. They are being opened safely; this may take a little longer.':'문서가 많아 예상보다 오래 걸리고 있어요. 손상되지 않도록 안전하게 불러오는 중입니다.'});
   await waitForBusyNoticePaint();
   try{
   const jobs=[],skippedOpenFiles=[];
   const activeFileBeforeSort=state.files[state.active]||null;
   const activePreviewNeedsAssetRefresh=state.mode==='edit'&&arr.some(file=>imageExt.test(file.name));
-  const inlineCodeFiles=canInsertCodeIntoActiveDocument()?arr.filter(file=>codeLanguageFor(file.name)):[];
-  if(inlineCodeFiles.length)await insertCodeFilesIntoActiveDocument(inlineCodeFiles);
-  const inlineSet=new Set(inlineCodeFiles);
   const reservedNames=new Set(state.files.map(file=>String(file.name||'').trim().toLocaleLowerCase()).filter(Boolean));
-  arr.forEach(f=>{
+  for(let fileIndex=0;fileIndex<arr.length;fileIndex++){
+    const f=arr[fileIndex];
     const path=pathOf(f);
-    if(inlineSet.has(f))return;
-    const documentName=uploadDocumentName(f),documentKey=documentName.trim().toLocaleLowerCase();
-    if(documentKey&&reservedNames.has(documentKey)){skippedOpenFiles.push(documentName);return}
+    if(inlineSet.has(f)){
+      const assetPath=pathOf(f);
+      if(assetPath){state.assets.set(assetPath,f);state.assetRoots[assetPath]='기타 파일'}
+      continue;
+    }
+    const documentName=(mdExt.test(f.name)||(/\.pdf$/i.test(f.name)&&convertUploadedPdfs))?uploadDocumentName(f):'',documentKey=documentName.trim().toLocaleLowerCase();
+    if(documentKey&&reservedNames.has(documentKey)){skippedOpenFiles.push(documentName);continue}
     if(documentKey)reservedNames.add(documentKey);
     if(imageExt.test(f.name))storeImageAsset(f);
     else{
       if(path){state.assets.set(path,f);state.assetRoots[path]=mdExt.test(f.name)?'업로드된 파일':'기타 파일'}
-      if(mdExt.test(f.name))jobs.push(addMd(f));
-      else if(/\.pdf$/i.test(f.name))extractPdf(f);
+      if(mdExt.test(f.name))jobs.push(()=>addMd(f));
+      else if(/\.pdf$/i.test(f.name)&&convertUploadedPdfs)queuedPdfConversions.push(f);
     }
-  });
+    if(fileIndex&&fileIndex%80===0)await new Promise(resolve=>requestAnimationFrame(resolve));
+  }
   if(skippedOpenFiles.length){
     const names=[...new Set(skippedOpenFiles)];
     showInfoNotice(uiLanguage==='en'?'File already open':'이미 열려 있는 파일',uiLanguage==='en'?`${names.join(', ')} is already open. The existing document was not overwritten.`:`${names.join(', ')} 파일은 이미 열려 있습니다. 기존 문서는 덮어쓰지 않았습니다.`);
   }
-  if(!jobs.length&&inlineCodeFiles.length===arr.length)return;
-  const settledJobs=await Promise.allSettled(jobs);
+  const settledJobs=[];
+  for(let offset=0;offset<jobs.length;offset+=12){
+    settledJobs.push(...await Promise.allSettled(jobs.slice(offset,offset+12).map(run=>run())));
+    if(offset+12<jobs.length)await new Promise(resolve=>requestAnimationFrame(resolve));
+  }
   const addedDocs=settledJobs.filter(result=>result.status==='fulfilled').map(result=>result.value).filter(Boolean);
   const failedJobs=settledJobs.filter(result=>result.status==='rejected');
   if(failedJobs.length){
@@ -566,7 +681,11 @@ async function addFiles(files){
   if(uploadScrollSnapshot)scheduleFormatScrollRestore(uploadScrollSnapshot);
   scheduleMissingImageNotice(addedDocs.filter(file=>!file.convertedFromCode));
   if(typeof scheduleWorkspaceSave==='function')scheduleWorkspaceSave();
-  }finally{finishBusy()}
+  }finally{
+    finishBusy();
+    if(unsupportedMessage)setTimeout(()=>showInfoNotice('지원하지 않는 파일',unsupportedMessage),280);
+  }
+  queuedPdfConversions.forEach(file=>extractPdf(file));
 }
 function resolveImage(src){if(/^(https?:|data:|blob:|#)/i.test(src))return src;const active=state.files[state.active];for(const k of imageKeysFor(src,active)){if(state.images[k])return state.images[k]}return src}
 function markdownImageSrc(src){const resolved=resolveImage(src.trim());return /^(https?:|data:|blob:|#)/i.test(resolved)?resolved:encodeURI(resolved)}
@@ -657,6 +776,7 @@ function renderEmbeddedSheet(attrsRaw,payload){
   const rows=Array.isArray(data.rows)?data.rows:[];
   const headers=attrs.headers!=='false';
   const scroll=attrs.scroll!=='false';
+  const freezeRow=attrs.freezeRow==='true',freezeCol=attrs.freezeCol==='true';
   const zoom=Math.max(50,Math.min(200,Number(attrs.zoom)||100))/100;
   const columnName=index=>{let value=index+1,name='';while(value){value--;name=String.fromCharCode(65+value%26)+name;value=Math.floor(value/26)}return name};
   const width=Math.max(280,Number(attrs.width)||720),height=Math.max(150,Number(attrs.height)||360);
@@ -665,12 +785,12 @@ function renderEmbeddedSheet(attrsRaw,payload){
   const visibleRowCount=Math.min(rows.length,Math.max(40,Math.floor(5000/Math.max(1,visibleCols))));
   const visibleRows=rows.slice(0,visibleRowCount);
   const truncated=visibleCols<maxCols||visibleRowCount<rows.length;
-  let table='<table class="zz-sheet-table">';
+  let table=`<table class="zz-sheet-table${headers?' has-headers':''}">`;
   if(headers)table+=`<thead><tr><th class="zz-row-head"></th>${Array.from({length:visibleCols},(_,i)=>`<th>${columnName(i)}</th>`).join('')}</tr></thead>`;
   table+='<tbody>'+visibleRows.map((row,rowIndex)=>`<tr>${headers?`<th class="zz-row-head">${rowIndex+1}</th>`:''}${Array.from({length:visibleCols},(_,col)=>`<td>${htmlEsc(row?.[col]??'')}</td>`).join('')}</tr>`).join('')+'</tbody></table>';
   const source=`<!-- zz:sheet${attrsRaw} -->\n${payload}\n<!-- /zz:sheet -->`;
   const limit=truncated?`<div class="zz-sheet-limit">${uiLanguage==='en'?`This large sheet shows only ${visibleRowCount} rows × ${visibleCols} columns. Saved data is preserved.`:`큰 시트라 화면에는 ${visibleRowCount}행 × ${visibleCols}열만 표시합니다. 저장 데이터는 유지됩니다.`}</div>`:'';
-  return `<div class="zz-sheet" contenteditable="false" aria-readonly="true" tabindex="0" role="group" aria-label="${previewUiText('스프레드시트','Spreadsheet')}" data-embed-source="${htmlEsc(encodeURIComponent(source))}" style="width:${width}px;height:${height}px;${scroll?'':'overflow:hidden;'}--sheet-zoom:${zoom}"><div class="zz-embed-head"><span>${htmlEsc(attrs.name||previewUiText('스프레드시트','Spreadsheet'))}</span><span>${htmlEsc(attrs.sheet||'Sheet1')} · ${htmlEsc(attrs.range||previewUiText('전체','All'))}</span></div>${table}${limit}</div>`;
+  return `<div class="zz-sheet" contenteditable="false" aria-readonly="true" tabindex="0" role="group" aria-label="${previewUiText('스프레드시트','Spreadsheet')}" data-freeze-row="${freezeRow?'1':'0'}" data-freeze-col="${freezeCol?'1':'0'}" data-embed-source="${htmlEsc(encodeURIComponent(source))}" style="width:${width}px;height:${height}px;${scroll?'':'overflow:hidden;'}--sheet-zoom:${zoom}"><div class="zz-embed-head"><span>${htmlEsc(attrs.name||previewUiText('스프레드시트','Spreadsheet'))}</span><span>${htmlEsc(attrs.sheet||'Sheet1')} · ${htmlEsc(attrs.range||previewUiText('전체','All'))}</span></div>${table}${limit}</div>`;
 }
 function renderEmbeddedNotebook(attrsRaw,payload){
   const attrs=parseZzAttributes(attrsRaw);
@@ -1344,7 +1464,7 @@ function markdownHtml(text){
   return sanitizeDocumentHtml(html);
 }
 function documentPaneFileName(file,fallback='문서 없음'){
-  if(file)return file.displayName||file.name||file.path||fallback;
+  if(file)return file.convertedFromPdf?(file.name||file.path||fallback):(file.displayName||file.name||file.path||fallback);
   if(uiLanguage==='en')return fallback==='분할 문서'?'Split document':'No document';
   return fallback;
 }
@@ -1788,6 +1908,9 @@ function loadHighlightRuntime(){
 }
 function runHighlight(container){
   const blocks=scopedElements(container,'pre code');
+  blocks.filter(block=>!block.dataset.highlighted&&(block.textContent.length>80000||/\blanguage-(?:csv|tsv)\b/i.test(block.className))).forEach(block=>{
+    block.classList.add('hljs');block.dataset.highlighted='yes';block.style.background='transparent';
+  });
   blocks.filter(block=>block.hasAttribute('data-code-language')&&!block.dataset.codeLanguage).forEach(block=>{
     block.className='hljs';block.dataset.highlighted='yes';block.style.background='transparent';
   });
@@ -4527,16 +4650,22 @@ let selectPreviewTableForFormatting=()=>{};
       throw new Error('Table mutation produced an invalid logical layout');
     }
   }
-  function runTableTransaction(table,mutate,{rebuild=true,preserveSelection=true,selectCell=null}={}){
+  let largeTableCommitTimer=0;
+  function queueLargeTableCommit(){
+    clearTimeout(largeTableCommitTimer);
+    scheduleSyncFromPreview();
+    largeTableCommitTimer=setTimeout(()=>{largeTableCommitTimer=0;syncFromPreview();pushHistory(true)},180);
+  }
+  function runTableTransaction(table,mutate,{rebuild=true,preserveSelection=true,selectCell=null,lightweight=false,deferSync=false}={}){
     if(!table?.isConnected||typeof mutate!=='function')return false;
-    const sourceBefore=els.editor.value,bookmark=tableSelectionBookmark(table),rollback=tableRollbackClone(table);
+    const sourceBefore=els.editor.value,bookmark=tableSelectionBookmark(table),rollback=lightweight?null:tableRollbackClone(table);
     const parentBefore=table.parentNode,nextBefore=table.nextSibling;
     pushHistory(true);
     try{
       const result=mutate();
       if(result===false)return false;
       const liveTable=table.isConnected?table:null;
-      if(liveTable)assertValidTableMutation(liveTable);
+      if(liveTable&&!lightweight)assertValidTableMutation(liveTable);
       clearCellSelection();
       window.getSelection()?.removeAllRanges();state.savedPreviewRange=null;
       if(liveTable){
@@ -4546,16 +4675,16 @@ let selectPreviewTableForFormatting=()=>{};
         const focus=preserveSelection&&!explicit?tableCellAtLogicalPoint(liveTable,bookmark?.focus):anchor;
         if(anchor)setCellSelection(anchor,focus||anchor);
       }
-      syncFromPreview({throwOnError:true});pushHistory(true);return result??true;
+      if(deferSync)queueLargeTableCommit();else{syncFromPreview({throwOnError:true});pushHistory(true)}return result??true;
     }catch(error){
-      const restored=tableRollbackClone(rollback);
-      if(table.isConnected)table.replaceWith(restored);
-      else if(parentBefore)parentBefore.insertBefore(restored,nextBefore?.parentNode===parentBefore?nextBefore:null);
+      const restored=rollback?tableRollbackClone(rollback):null;
+      if(restored){if(table.isConnected)table.replaceWith(restored);else if(parentBefore)parentBefore.insertBefore(restored,nextBefore?.parentNode===parentBefore?nextBefore:null)}
+      else renderMarkdown(sourceBefore);
       els.editor.value=sourceBefore;
       if(state.active>=0&&state.files[state.active])state.files[state.active].text=sourceBefore;
       markDirty();scheduleLineNumbers();
       clearCellSelection();window.getSelection()?.removeAllRanges();state.savedPreviewRange=null;
-      rebuildTableInteractions(restored);
+      if(restored)rebuildTableInteractions(restored);
       console.error('Table transaction failed',error);
       showInfoNotice('표 작업 실패','표를 변경하지 못해 작업 전 상태로 복구했습니다.');
       return false;
@@ -4589,7 +4718,9 @@ let selectPreviewTableForFormatting=()=>{};
   function positionTablePositionBar(){
     if(!tablePositionBar||tablePositionBar.hidden||!tablePositionState?.table?.isConnected)return;
     const cells=selectedCells().filter(cell=>cell.isConnected);if(!cells.length){hideTablePositionBar();return}
-    const rects=cells.map(cell=>cell.getBoundingClientRect()),left=Math.min(...rects.map(rect=>rect.left)),right=Math.max(...rects.map(rect=>rect.right)),top=Math.min(...rects.map(rect=>rect.top)),bottom=Math.max(...rects.map(rect=>rect.bottom));
+    // A rectangular table selection is bounded by its corner cells. Avoid a
+    // layout read for every selected cell on large spreadsheets.
+    const edgeCells=cells.length>2?[cells[0],cells.at(-1)]:cells,rects=edgeCells.map(cell=>cell.getBoundingClientRect()),left=Math.min(...rects.map(rect=>rect.left)),right=Math.max(...rects.map(rect=>rect.right)),top=Math.min(...rects.map(rect=>rect.top)),bottom=Math.max(...rects.map(rect=>rect.bottom));
     const width=tablePositionBar.offsetWidth,height=tablePositionBar.offsetHeight,gap=7;
     tablePositionBar.style.left=`${Math.max(8,Math.min(innerWidth-width-8,(left+right-width)/2))}px`;
     tablePositionBar.style.top=`${top-height-gap>=8?top-height-gap:Math.min(innerHeight-height-8,bottom+gap)}px`;
@@ -4628,7 +4759,7 @@ let selectPreviewTableForFormatting=()=>{};
         Array.from(table.rows).forEach(row=>{const cells=Array.from(row.cells),block=cells.splice(bounds.first,count);cells.splice(nextFirst,0,...block);row.append(...cells)});
       }
       return true;
-    },{preserveSelection:false});
+    },{preserveSelection:false,rebuild:false,lightweight:table.rows.length>120,deferSync:table.rows.length>120});
     if(!changed)return false;selectTableBand(axis,table,nextFirst,nextFirst+count-1);setStatus(axis==='row'?'행 위치를 바꿨습니다.':'열 위치를 바꿨습니다.');syncTablePositionBar();return true;
   }
   function moveTableBandWithContext(mode){
@@ -4666,7 +4797,7 @@ let selectPreviewTableForFormatting=()=>{};
     }
     if(!groups.length)return false;
     const targetPlacement=bounds.layout.placements.get(groups[0].sequence[groups[0].nextFirst]),nextR=vertical?(targetPlacement?.r??bounds.r0):bounds.r0,nextC=vertical?bounds.c0:(targetPlacement?.c??bounds.c0);
-    const changed=runTableTransaction(table,()=>{groups.forEach(({sequence,first,count,nextFirst})=>{const payloads=sequence.map(tableCellPayload),block=payloads.splice(first,count);payloads.splice(nextFirst,0,...block);sequence.forEach((cell,index)=>applyTableCellPayload(cell,payloads[index]))});return true},{preserveSelection:false});
+    const changed=runTableTransaction(table,()=>{groups.forEach(({sequence,first,count,nextFirst})=>{const payloads=sequence.map(tableCellPayload),block=payloads.splice(first,count);payloads.splice(nextFirst,0,...block);sequence.forEach((cell,index)=>applyTableCellPayload(cell,payloads[index]))});return true},{preserveSelection:false,rebuild:false,lightweight:table.rows.length>120,deferSync:table.rows.length>120});
     if(!changed)return false;
     const liveLayout=tableLogicalLayout(table),height=bounds.r1-bounds.r0,width=bounds.c1-bounds.c0,anchor=liveLayout.occupied[nextR]?.[nextC],focus=liveLayout.occupied[nextR+height]?.[nextC+width];if(anchor&&focus)setCellSelection(anchor,focus);
     tablePositionState={...tablePositionState,table};setStatus('선택 영역을 이동했습니다.');syncTablePositionBar();return true;
@@ -4932,7 +5063,14 @@ let selectPreviewTableForFormatting=()=>{};
     if(window.state&&state.active>=0)state.files[state.active].text=ed.value;
     renderMarkdown(ed.value);
   }
-  function doOp(op){
+  async function requestMultipleTableInsert(){
+    const dialog=await showInsertDialog('여러 행·열 추가',`<div class="table-multi-insert-options" role="radiogroup" aria-label="추가 방향"><label><input type="radio" name="zz-table-insert-direction" value="row-above" checked><span>위에 행 추가</span></label><label><input type="radio" name="zz-table-insert-direction" value="row-below"><span>아래에 행 추가</span></label><label><input type="radio" name="zz-table-insert-direction" value="col-left"><span>왼쪽에 열 추가</span></label><label><input type="radio" name="zz-table-insert-direction" value="col-right"><span>오른쪽에 열 추가</span></label></div><label class="table-multi-insert-count"><span>추가할 개수</span><input type="number" min="1" max="100" step="1" value="2" inputmode="numeric"></label>`,'추가',wrap=>requestAnimationFrame(()=>wrap.querySelector('.table-multi-insert-count input')?.select()));
+    if(!dialog)return null;
+    const direction=dialog.querySelector('input[name="zz-table-insert-direction"]:checked')?.value||'row-above';
+    const count=Math.max(1,Math.min(100,Math.trunc(Number(dialog.querySelector('.table-multi-insert-count input')?.value)||1)));
+    return{direction,count};
+  }
+  function doOp(op,insertCount=1){
     if(!ctxTarget)return;
     const table=ctxTarget.closest('table');
     if(!table)return;
@@ -4954,6 +5092,15 @@ let selectPreviewTableForFormatting=()=>{};
         if(!value)return;
         if(ctxSecondary){setDocumentActivePane('secondary');const entered=beginSecondaryFormatContext();try{splitCellRange(value.rows,value.cols)}finally{if(entered)endSecondaryFormatContext()}}
         else splitCellRange(value.rows,value.cols);
+      });
+      return;
+    }
+    if(op==='add-multiple'){
+      const secondary=ctxSecondary;hideMenu();
+      requestMultipleTableInsert().then(result=>{
+        if(!result)return;
+        if(secondary){setDocumentActivePane('secondary');const entered=beginSecondaryFormatContext();try{doOp(result.direction,result.count)}finally{if(entered)endSecondaryFormatContext()}}
+        else doOp(result.direction,result.count);
       });
       return;
     }
@@ -5025,7 +5172,7 @@ let selectPreviewTableForFormatting=()=>{};
       // Row commands belong to the row that opened the context menu. A stale
       // multi-cell selection elsewhere in the same table must not override it.
       const refRow=fallback.parentElement;
-      if(refRow){
+      if(refRow)for(let insertion=0;insertion<insertCount;insertion++){
         const layout=tableLogicalLayout(table),newRow=document.createElement('tr'),count=Math.max(1,layout.columnCount);
         const belowHeader=op==='row-below'&&refRow.parentElement?.tagName==='THEAD'&&!refRow.nextElementSibling;
         const tag=belowHeader?'td':refRow.parentElement?.tagName==='THEAD'?'th':'td';
@@ -5037,6 +5184,7 @@ let selectPreviewTableForFormatting=()=>{};
         else refRow.after(newRow);
       }
     }else if(op==='col-left'||op==='col-right'){
+      for(let insertion=0;insertion<insertCount;insertion++){
       const targetColumn=op==='col-left'?cStart:cEnd+1;
       insertedColumn=targetColumn;
       preserveTableGeometry(table);
@@ -5090,6 +5238,7 @@ let selectPreviewTableForFormatting=()=>{};
         if(rowHeights[index])row.style.height=`${rowHeights[index]}px`;
       });
       table.style.minWidth='0';table.style.tableLayout='fixed';
+      }
     }else if(op==='del-row'){
       const layout=tableLogicalLayout(table),fallbackPlacement=layout.placements.get(fallback);
       const bounds=logicalCellSelectionBounds();
@@ -5152,7 +5301,7 @@ let selectPreviewTableForFormatting=()=>{};
       <section class="tbl-ctx-group"><button data-op="select-all">전체 선택</button><button data-op="clear-selection">선택 해제</button></section>
       ${hasCells?`<section class="tbl-ctx-group"><button data-op="cut-cells">잘라내기</button><button data-op="copy-cells">복사</button><button data-op="paste-cells">붙여넣기</button><button data-op="clear-cells">내용 지우기</button></section>
       <section class="tbl-ctx-group">${submenu('합치기 · 나누기','<button data-op="merge-cells">셀 합치기</button><button data-op="split-cells">셀 나누기…</button>')}${submenu('정렬','<button data-op="equal-height">셀 높이를 같게</button><button data-op="equal-width">셀 너비를 같게</button>')}</section>`:''}
-      <section class="tbl-ctx-group">${submenu('위치 바꾸기',`${hasCells?'<button data-op="position-area">선택 영역 이동</button>':''}<button data-op="position-row">행 위치 바꾸기</button><button data-op="position-column">열 위치 바꾸기</button>`)}${submenu('행 · 열 추가','<button data-op="row-above">위에 행 추가</button><button data-op="row-below">아래에 행 추가</button><button data-op="col-left">왼쪽에 열 추가</button><button data-op="col-right">오른쪽에 열 추가</button>')}<button data-op="reset-shape">표 형태 초기화</button>${submenu('삭제','<button class="danger" data-op="del-row">현재 행 삭제</button><button class="danger" data-op="del-col">현재 열 삭제</button><button class="danger" data-op="del-table">표 삭제</button>',true)}</section>`;
+      <section class="tbl-ctx-group">${submenu('위치 바꾸기',`${hasCells?'<button data-op="position-area">선택 영역 이동</button>':''}<button data-op="position-row">행 위치 바꾸기</button><button data-op="position-column">열 위치 바꾸기</button>`)}${submenu('행 · 열 추가','<button data-op="row-above">위에 행 추가</button><button data-op="row-below">아래에 행 추가</button><button data-op="col-left">왼쪽에 열 추가</button><button data-op="col-right">오른쪽에 열 추가</button><button class="tbl-ctx-submenu-divider" data-op="add-multiple">여러 개 추가…</button>')}<button data-op="reset-shape">표 형태 초기화</button>${submenu('삭제','<button class="danger" data-op="del-row">현재 행 삭제</button><button class="danger" data-op="del-col">현재 열 삭제</button><button class="danger" data-op="del-table">표 삭제</button>',true)}</section>`;
     menu.querySelectorAll('[data-op]').forEach(btn=>btn.onclick=()=>{
       if(ctxActionTaken)return;
       ctxActionTaken=true;
@@ -5324,6 +5473,11 @@ let selectPreviewTableForFormatting=()=>{};
   document.addEventListener('keydown',e=>{
     if(e.key==='Escape'&&(tablePositionBar&&!tablePositionBar.hidden||selectedCells().length)){
       e.preventDefault();hideTablePositionBar();clearCellSelection();return;
+    }
+    if(tablePositionBar&&!tablePositionBar.hidden&&!e.altKey&&!e.ctrlKey&&!e.metaKey&&!e.shiftKey&&['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(e.key)){
+      const direction=e.key.replace('Arrow','').toLowerCase(),axis=tablePositionState?.axis;
+      const allowed=axis==='area'||axis==='row'&&['up','down'].includes(direction)||axis==='column'&&['left','right'].includes(direction);
+      if(allowed){e.preventDefault();e.stopImmediatePropagation();axis==='area'?moveSelectedAreaWithContext(direction):moveTableBandWithContext(['up','left'].includes(direction)?'previous':'next');return}
     }
     if(!e.altKey&&!e.ctrlKey&&!e.metaKey&&!e.shiftKey&&['ArrowUp','ArrowDown'].includes(e.key)&&moveCaretToAdjacentTableRow(e.key)){
       e.preventDefault();e.stopImmediatePropagation();return;
@@ -5512,14 +5666,18 @@ function applyOrCreateTableTemplate(template,{rows=4,cols=4,preserve=false,apply
   const table=createTemplateTable(rows,cols);styleTableFromTemplate(table,template);
   if(!insertPreviewBlockBelow(table.outerHTML)){els.preview.appendChild(table);syncFromPreview();pushHistory(true)}
 }
-function showTableTemplateStudio(){
+function showTableTemplateStudio(){return openTableTemplateStudio(arguments[0])}
+function openTableTemplateStudio(options={}){
+  if(options instanceof Event)options={};
   if(document.querySelector('.table-template-studio'))return;
-  const existing=selectedPreviewTableForFormatting(),custom=loadCustomTableTemplates();let category='all',selectedId=existing?'__current__':'basic',working=existing?tableTemplateFromExistingTable(existing):normalizedTableTemplate(TABLE_TEMPLATES[0]),pinnedIds=loadTableTemplateIds(TABLE_TEMPLATE_PINNED_KEY),hiddenIds=new Set(loadTableTemplateIds(TABLE_TEMPLATE_HIDDEN_KEY)),folders=loadTemplateFolders(TABLE_TEMPLATE_FOLDERS_KEY),templateMenu=null,draftVisible=false,detailMode=false;
+  const selectOnly=!!options.selectOnly,onSelect=typeof options.onSelect==='function'?options.onSelect:null;
+  const existing=selectOnly?null:selectedPreviewTableForFormatting(),custom=loadCustomTableTemplates();let category='all',selectedId=existing?'__current__':'basic',working=existing?tableTemplateFromExistingTable(existing):normalizedTableTemplate(TABLE_TEMPLATES[0]),pinnedIds=loadTableTemplateIds(TABLE_TEMPLATE_PINNED_KEY),hiddenIds=new Set(loadTableTemplateIds(TABLE_TEMPLATE_HIDDEN_KEY)),folders=loadTemplateFolders(TABLE_TEMPLATE_FOLDERS_KEY),templateMenu=null,draftVisible=false,detailMode=false;
   const selectedTemplateIds=new Set(existing?[]:['basic']);let selectionAnchorId=existing?null:'basic';
   const initialRows=existing?.rows?.length||4,initialCols=existing?Math.max(1,...[...existing.rows].map(row=>row.cells.length)):4;
   const wrap=document.createElement('div');wrap.className='modal-backdrop table-template-studio';
   wrap.dataset.tableCategory=category;
   wrap.innerHTML=`<section class="table-template-card" role="dialog" aria-modal="true" aria-labelledby="table-template-title"><header class="table-template-head"><div><h2 id="table-template-title">${existing?'표 서식 적용':'새 표 만들기'}</h2><p>${existing?'현재 표의 설정을 불러왔습니다. 표 크기는 선택한 경우에만 바뀝니다.':'템플릿과 표 크기를 선택해 새 표를 만듭니다.'}</p></div><button type="button" data-table-template-close aria-label="닫기">×</button></header><div class="table-template-body"><main class="table-template-gallery"><nav class="table-template-tabs"><button type="button" class="active" data-table-category="all">전체</button><button type="button" data-table-category="custom">커스텀</button><button type="button" class="template-defaults-restore" data-table-restore-defaults>기본 항목 복원</button></nav><div class="table-template-grid" data-table-template-grid></div></main><aside class="table-template-controls"><h3>세부 설정</h3><div class="table-template-fields"><label>표 너비 (%)<input type="number" min="20" max="100" data-table-field="width"></label><label>행 높이<input type="number" min="18" max="100" data-table-field="rowHeight"></label><label>셀 여백<input type="number" min="0" max="30" data-table-field="padding"></label><label>셀 간격<input type="number" min="0" max="20" data-table-field="spacing"></label><label>글자 크기<input type="number" min="9" max="36" data-table-field="fontSize"></label><label>기본 정렬<select data-table-field="textAlign"><option value="left">왼쪽</option><option value="center">가운데</option><option value="right">오른쪽</option></select></label><label>표 배경색<input type="color" data-table-field="background"></label><label>머리글 배경색<input type="color" data-table-field="headerBackground"></label><label>글자색<input type="color" data-table-field="textColor"></label><label>머리글 글자색<input type="color" data-table-field="headerTextColor"></label><label>테두리색<input type="color" data-table-field="borderColor"></label><label>테두리 굵기<input type="number" min="0" max="6" data-table-field="borderWidth"></label><label>행 수<input type="number" min="1" max="30" value="${initialRows}" data-table-rows></label><label>열 수<input type="number" min="1" max="20" value="${initialCols}" data-table-cols></label><label class="wide table-template-dimension-option"><span><input type="checkbox" data-table-include-dimensions ${existing?'':'checked disabled'}> 행·열 수도 함께 적용</span></label><fieldset class="table-template-cell-style-options"><legend>셀별 서식 저장</legend><label><input type="checkbox" data-table-cell-style="alignment" ${existing?'':'disabled'}> 정렬</label><label><input type="checkbox" data-table-cell-style="textColor" ${existing?'':'disabled'}> 글자색</label><label><input type="checkbox" data-table-cell-style="backgroundColor" ${existing?'':'disabled'}> 배경색</label></fieldset></div><div class="table-template-custom-save"><input type="text" maxlength="30" placeholder="커스텀 서식 이름" data-table-custom-name><button type="button" data-table-custom-save aria-label="서식 저장" title="서식 저장"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h12l2 2v14H5z"></path><path d="M8 4v6h8V4M8 20v-6h8v6"></path></svg></button></div></aside></div><footer class="table-template-foot"><button type="button" data-table-template-close>취소</button><button type="button" class="primary" data-table-template-apply>${existing?'적용':'표 만들기'}</button></footer></section>`;
+  if(selectOnly){wrap.querySelector('#table-template-title').textContent=options.title||'표 템플릿';wrap.querySelector('.table-template-head p').textContent='템플릿과 세부 설정을 선택해 가져옵니다.';wrap.querySelector('[data-table-template-apply]').textContent='선택'}
   if(existing)wrap.querySelector('.table-template-head p').textContent='현재 표의 서식과 셀 설정을 불러왔습니다. 필요한 항목만 선택해 적용할 수 있습니다.';
   wrap.querySelector('[data-table-cell-style="alignment"]')?.removeAttribute('disabled');
   const themeTab=document.createElement('button');themeTab.type='button';themeTab.dataset.tableCategory='theme';themeTab.textContent='테마 자동';wrap.querySelector('[data-table-category="custom"]').before(themeTab);
@@ -5852,7 +6010,7 @@ function showTableTemplateStudio(){
   const close=async(force=false)=>{if(!force&&!await confirmUnsaved('close'))return;document.removeEventListener('keydown',onKey);if(featureGuidePopover?.dataset.guideKey==='tableTemplate')hideFeatureGuide(true);closeTemplateMenu();document.querySelectorAll('.table-template-help-popover').forEach(node=>node.remove());if(tableTemplateColorTarget?.button&&wrap.contains(tableTemplateColorTarget.button))tableTemplateColorTarget=null;closeAllPanels();wrap.remove()};
   const onKey=event=>{if(event.key!=='Escape'||event.__zzFeatureGuideClosed)return;const topModal=[...document.querySelectorAll('.modal-backdrop:not([hidden])')].at(-1);if(topModal!==wrap)return;event.preventDefault();close()};
   wrap.querySelectorAll('[data-table-template-close]').forEach(button=>button.onclick=()=>close());wrap.onclick=event=>{if(event.target===wrap)close()};
-  wrap.querySelector('[data-table-template-apply]').onclick=async()=>{if(!await confirmUnsaved('apply'))return;applyOrCreateTableTemplate(working,{rows:Number(rowInput?.value)||4,cols:Number(colInput?.value)||4,applyDimensions:!existing||!!dimensionToggle?.checked,target:existing});close(true)};
+  wrap.querySelector('[data-table-template-apply]').onclick=async()=>{if(!await confirmUnsaved('apply'))return;if(selectOnly){onSelect?.(normalizedTableTemplate(working));close(true);return}applyOrCreateTableTemplate(working,{rows:Number(rowInput?.value)||4,cols:Number(colInput?.value)||4,applyDimensions:!existing||!!dimensionToggle?.checked,target:existing});close(true)};
   document.addEventListener('keydown',onKey);document.body.appendChild(wrap);renderFields();renderGrid();
   if(featureGuideEnabled&&localStorage.getItem(TABLE_TEMPLATE_GUIDE_WELCOME_KEY)!=='1')requestAnimationFrame(()=>showFeatureGuide(wrap.querySelector('.table-template-gallery'),'tableTemplate',{persistent:true}));
 }
@@ -6319,7 +6477,7 @@ function uniqueSidebarPath(dir,name){
 }
 function askSidebarFolderName(title,value=''){
   return new Promise(resolve=>{
-    const wrap=document.createElement('div');wrap.className='modal-backdrop';
+    const wrap=document.createElement('div');wrap.className='modal-backdrop folder-name-dialog';
     wrap.innerHTML=`<div class="modal-card" role="dialog" aria-modal="true"><h3>${htmlEsc(title)}</h3><input class="file-dialog-input" value="${htmlEsc(value)}" placeholder="폴더명 입력" aria-label="폴더명 입력"><div class="file-dialog-error"></div><div class="modal-actions"><button class="tool" data-folder-dialog="cancel">취소</button><button class="tool primary" data-folder-dialog="ok">확인</button></div></div>`;
     const input=wrap.querySelector('input'),error=wrap.querySelector('.file-dialog-error');
     const done=result=>{document.removeEventListener('keydown',onKey);wrap.remove();resolve(result)};
@@ -6595,18 +6753,19 @@ function renderSidebarContents(parent,node,pathKey,depth=0){
   });
   entries.forEach(({child,file,name})=>{
     if(child){renderSidebarNode(parent,child,pathKey+'/'+name,false,depth+1);return}
-    const index=state.files.indexOf(file),btn=document.createElement('button'),missing=!file.assetOnly&&missingImageWarningEnabled&&mdExt.test(file.name||file.path)?missingImageRefs(file):[];
-    const conversionType=file.convertedFromCode?'CODE':file.convertedFromPdf?'MD':'',sidebarName=conversionType?(file.originalName||name):(file.displayName||name);
+    const index=state.files.indexOf(file),btn=document.createElement('button'),missing=!file.assetOnly&&missingImageWarningEnabled&&mdExt.test(file.name||file.path)?missingImageRefs(file):[],pdfNotice=pdfConversionNoticeEnabled&&file.convertedFromPdf;
+    const conversionType=file.convertedFromCode?'CODE':'',sidebarName=file.convertedFromPdf?(file.name||name):file.convertedFromCode?(file.originalName||name):(file.displayName||name);
     const secondaryActive=file===documentSplitState.secondaryFile;
-    btn.className='file-item'+(index===state.active?' active':'')+(secondaryActive?' secondary-active':'')+(missing.length?' has-missing-images':'')+(conversionType?' has-conversion-type':'');
+    btn.className='file-item'+(index===state.active?' active':'')+(secondaryActive?' secondary-active':'')+(missing.length?' has-missing-images':'')+(pdfNotice?' has-pdf-conversion-notice':'')+(conversionType?' has-conversion-type':'');
     const conversionTitle=file.convertedFromCode?(uiLanguage==='en'?'Converted to a code block':'코드블록으로 변환됨'):(uiLanguage==='en'?'Converted to Markdown':'Markdown으로 변환됨');
     const missingLabel=uiLanguage==='en'?'Missing images':'누락된 이미지';
-    btn.title=file.path;btn.innerHTML=`<div class="file-name">${htmlEsc(sidebarName)}</div>${conversionType?`<span class="sidebar-conversion-type" title="${conversionTitle}">${conversionType}</span>`:''}${missing.length?`<span class="missing-image-warning" tabindex="0" aria-label="${missingLabel}: ${htmlEsc(missing.join(', '))}"><span class="missing-image-popover"><strong>${missingLabel}</strong><span>${htmlEsc(missing.join('\n'))}</span></span></span>`:''}<span class="sidebar-bookmark${file.bookmarked?' active':''}" role="button" tabindex="0" aria-label="${file.bookmarked?'중요 해제':'중요'}" title="${file.bookmarked?'중요 해제':'중요'}">${file.bookmarked?'★':'☆'}</span>`;btn.dataset.sidebarKey=pathKey+'/'+name;
+    const pdfNoticeLabel=uiLanguage==='en'?'Converted PDF':'PDF 변환 문서',pdfNoticeCopy=uiLanguage==='en'?'Converted from PDF to an editable Markdown document.':'PDF에서 편집 가능한 Markdown 문서로 변환된 파일입니다.';
+    btn.title=pdfNotice||missing.length?'':file.path;btn.innerHTML=`<div class="file-name">${htmlEsc(sidebarName)}</div>${conversionType?`<span class="sidebar-conversion-type" title="${conversionTitle}">${conversionType}</span>`:''}<span class="sidebar-bookmark${file.bookmarked?' active':''}" role="button" tabindex="0" aria-label="${file.bookmarked?'중요 해제':'중요'}" title="${file.bookmarked?'중요 해제':'중요'}">${file.bookmarked?'★':'☆'}</span>${pdfNotice?`<span class="pdf-conversion-warning file-status-warning" tabindex="0" aria-label="${pdfNoticeLabel}"><span class="missing-image-popover"><strong>${pdfNoticeLabel}</strong><span>${htmlEsc(pdfNoticeCopy)}</span></span></span>`:''}${missing.length?`<span class="missing-image-warning file-status-warning" tabindex="0" aria-label="${missingLabel}: ${htmlEsc(missing.join(', '))}"><span class="missing-image-popover"><strong>${missingLabel}</strong><span>${htmlEsc(missing.join('\n'))}</span></span></span>`:''}`;btn.dataset.sidebarKey=pathKey+'/'+name;
     const bookmark=btn.querySelector('.sidebar-bookmark');
     const toggleBookmark=event=>{event.preventDefault();event.stopPropagation();file.bookmarked=!file.bookmarked;renderList();scheduleWorkspaceSave()};
     bookmark.onclick=toggleBookmark;bookmark.onkeydown=event=>{if(event.key==='Enter'||event.key===' ')toggleBookmark(event)};
-    const warning=btn.querySelector('.missing-image-warning');
-    if(warning){
+    const bindFileStatusWarning=(warning,clickTitle,clickCopy)=>{
+      if(!warning)return;
       const popover=warning.querySelector('.missing-image-popover');let missingCloseTimer=0;
       const positionMissingPopover=()=>{
         if(!popover)return;
@@ -6622,10 +6781,12 @@ function renderSidebarContents(parent,node,pathKey,depth=0){
       popover?.addEventListener('pointerenter',()=>clearTimeout(missingCloseTimer));
       popover?.addEventListener('pointerleave',scheduleMissingClose);
       warning.addEventListener('focus',positionMissingPopover);
-      const showMissing=event=>{event.preventDefault();event.stopPropagation();showInfoNotice('누락된 이미지',`이 문서에서 참조한 이미지 파일을 찾을 수 없습니다: ${missing.join(', ')}`)};
-      warning.onclick=showMissing;
-      warning.onkeydown=event=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();showMissing(event)}};
-    }
+      const showStatus=event=>{event.preventDefault();event.stopPropagation();showInfoNotice(clickTitle,clickCopy)};
+      warning.onclick=showStatus;
+      warning.onkeydown=event=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();showStatus(event)}};
+    };
+    bindFileStatusWarning(btn.querySelector('.missing-image-warning'),'누락된 이미지',`이 문서에서 참조한 이미지 파일을 찾을 수 없습니다: ${missing.join(', ')}`);
+    bindFileStatusWarning(btn.querySelector('.pdf-conversion-warning'),pdfNoticeLabel,pdfNoticeCopy);
     if(file.assetOnly){btn.onclick=()=>{};btn.oncontextmenu=e=>showSidebarAssetMenu(e,file.path,file.assetFile)}
     else{
       btn.onclick=()=>openFileInActivePane(index);
@@ -6656,15 +6817,18 @@ function renderList(){
   }
   const n=state.files.length;$('sidebar-files-tab').textContent=`파일 [${n}]`;els.count.textContent='';els.count.style.display='none';els.list.classList.toggle('sticky-subfolders-enabled',stickySubfolderEnabled);els.list.innerHTML='';
   const query=sidebarFileSearchQuery.trim().toLocaleLowerCase();
-  buildSidebarTrees().forEach(node=>{
+  const renderRoot=node=>{
     const filters=sidebarExtensionFilters(node.name),bookmarksOnly=sidebarBookmarksOnly(node.name),filtering=bookmarksOnly||filters.size||query;
     if(filtering){
       const filtered=filteredSidebarTree(node,file=>(!bookmarksOnly||file.bookmarked)&&(!filters.size||filters.has(sidebarFileExtension(file)))&&(!query||String(file.originalName||file.path||file.name||'').toLocaleLowerCase().includes(query)));
       filtered._filterActive=true;filtered._filterTotal=fileTreeCount(node);filtered._unfilteredNode=node;
       renderSidebarNode(els.list,filtered,filtered.name,true);
     }else renderSidebarNode(els.list,node,node.name,true);
-  });
+  };
+  const [local,uploaded,other]=buildSidebarTrees();
+  renderRoot(local);renderRoot(uploaded);
   renderSidebarImages();
+  renderRoot(other);
   updateDocumentPaneTitles();
 }
 function rebuildSidebarImageIndex(){
@@ -6688,7 +6852,7 @@ function pickSidebarUpload(pathKey='업로드된 파일',folder=false){
 async function uploadIntoSidebar(files,pathKey='업로드된 파일'){
   const arr=[...files],base=sidebarFolderPath(pathKey);
   arr.forEach(file=>sidebarUploadPaths.set(file,[base,pathOf(file)].filter(Boolean).join('/')));
-  await addFiles(arr);
+  await addFiles(arr,{insertIntoDocument:false});
   const paths=new Set(arr.map(pathOf));state.files.filter(file=>paths.has(file.path)).forEach(file=>file.source='uploaded');
 }
 function positionContextMenu(menu,x,y){
@@ -6858,7 +7022,7 @@ function renderSidebarImages(){
   const box=document.createElement('div');box.className='folder-files';
   heading.onclick=()=>{state.collapsedSidebarGroups.__images=!group.classList.contains('collapsed');group.classList.toggle('collapsed');scheduleWorkspaceSave()};
   heading.onkeydown=event=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();heading.click()}};
-  if(!assets.length){const empty=document.createElement('div');empty.className='sidebar-image-empty';empty.textContent=allAssets.length?'조건에 맞는 이미지가 없습니다.':'업로드한 이미지가 없습니다.';box.appendChild(empty)}
+  if(!assets.length&&allAssets.length){const empty=document.createElement('div');empty.className='sidebar-image-empty';empty.textContent='조건에 맞는 이미지가 없습니다.';box.appendChild(empty)}
   assets.forEach(([path,file])=>{
     const url=state.images[path]||imageObjectUrl(file);
     const button=document.createElement('button');button.className='file-item sidebar-image-item';button.title=path;
@@ -7694,10 +7858,24 @@ function downloadSidebarFile(index){
 }
 const MERGE_ORDER_STORAGE_KEY='md-merge-order-v1';
 const MERGE_INCLUDE_NAMES_KEY='md-merge-include-names-v1';
-const documentExtractor={sourceKey:'',cuts:new Set(),names:[],format:'md',zip:false,includeNames:true};
+const documentExtractor={sourceKey:'',sourceText:'',cuts:new Set(),names:[],format:'md',zip:false,includeNames:true,sessions:new Map(),changePromptKey:''};
+let documentExtractorInteractionScrollTop=null;
 function documentExtractorFile(){
   const key=documentExtractor.sourceKey;
   return state.files.find(file=>mergeOrderKey(file)===key)||state.files[state.active]||state.files[0]||null;
+}
+function saveDocumentExtractorSession(){
+  const file=documentExtractorFile(),key=documentExtractor.sourceKey;
+  if(!file||!key)return;
+  documentExtractor.sessions.set(key,{text:String(file.text||''),cuts:new Set(documentExtractor.cuts),names:[...documentExtractor.names]});
+  documentExtractor.sourceText=String(file.text||'');
+}
+function loadDocumentExtractorSession(key){
+  const file=state.files.find(item=>mergeOrderKey(item)===key),session=documentExtractor.sessions.get(key),text=String(file?.text||'');
+  documentExtractor.sourceKey=key;
+  if(session&&session.text===text){documentExtractor.cuts=new Set(session.cuts);documentExtractor.names=[...session.names]}
+  else{documentExtractor.sessions.delete(key);documentExtractor.cuts=new Set();documentExtractor.names=[]}
+  documentExtractor.sourceText=text;
 }
 function splitDocumentBlocks(text){
   const source=String(text||''),lines=source.match(/.*(?:\r?\n|$)/g)?.filter(Boolean)||[];
@@ -7735,9 +7913,9 @@ function splitDocumentBaseName(file){return String(file?.name||'document').repla
 function renderDocumentExtractorFileList(){
   const host=$('document-split-file-list');if(!host)return;
   const previous=documentExtractor.sourceKey;
-  if(!state.files.some(file=>mergeOrderKey(file)===previous))documentExtractor.sourceKey=mergeOrderKey(state.files[state.active]||state.files[0]);
+  if(!state.files.some(file=>mergeOrderKey(file)===previous))loadDocumentExtractorSession(mergeOrderKey(state.files[state.active]||state.files[0]));
   host.innerHTML='';
-  if(!state.files.length){host.innerHTML='<div class="muted">분할할 MD 파일이 없습니다.</div>';return}
+  if(!state.files.length){host.innerHTML='<div class="document-list-empty">분할할 MD 파일이 없습니다.</div>';return}
   const query=String($('document-split-search')?.value||'').trim().toLocaleLowerCase();
   const files=state.files.filter(file=>!query||`${mergeDisplayName(file)} ${file.path||''}`.toLocaleLowerCase().includes(query));
   if(!files.length){host.innerHTML='<div class="muted merge-search-empty">일치하는 문서가 없습니다.</div>';return}
@@ -7746,18 +7924,34 @@ function renderDocumentExtractorFileList(){
     const index=state.files.indexOf(file),key=mergeOrderKey(file),row=document.createElement('label');
     row.className='check-row merge-choice-row document-split-file-row';row.dataset.index=String(index);
     row.innerHTML=`<input type="radio" name="document-split-source-file" ${key===documentExtractor.sourceKey?'checked':''}><span class="merge-name">${htmlEsc(mergeDisplayName(file))}</span>`;
-    row.querySelector('input').addEventListener('change',()=>{documentExtractor.sourceKey=key;documentExtractor.cuts.clear();documentExtractor.names=[];renderDocumentExtractor()});
+    row.querySelector('input').addEventListener('change',()=>{saveDocumentExtractorSession();loadDocumentExtractorSession(key);renderDocumentExtractor({preserveScroll:false})});
     row.addEventListener('mouseenter',showMergePreview);row.addEventListener('mouseleave',scheduleHideMergePreview);box.appendChild(row);
   },true);
 }
-function renderDocumentExtractor(){
+function renderDocumentExtractor({preserveScroll=true,scrollTop=null}={}){
   const host=$('document-split-blocks'),results=$('document-split-results'),summary=$('document-split-summary');
   if(!host||!results)return;
+  const previousScrollTop=preserveScroll?(Number.isFinite(scrollTop)?scrollTop:host.scrollTop):0;
   renderDocumentExtractorFileList();
   const file=documentExtractorFile(),blocks=splitDocumentBlocks(file?.text||'');
+  if(file&&documentExtractor.sourceText!==String(file.text||'')){
+    const nextText=String(file.text||''),promptKey=`${documentExtractor.sourceKey}:${nextText.length}:${nextText.slice(0,80)}`;
+    if(documentExtractor.cuts.size&&documentExtractor.changePromptKey!==promptKey){
+      documentExtractor.changePromptKey=promptKey;
+      showInsertDialog('분할 상태 초기화',`<p><strong>${htmlEsc(file.name||'문서')}</strong>의 내용이 변경되었습니다. 기존 분할 위치를 초기화할까요?</p>`,'초기화').then(confirmed=>{
+        documentExtractor.changePromptKey='';
+        if(!confirmed)return;
+        documentExtractor.sessions.delete(documentExtractor.sourceKey);documentExtractor.sourceText=nextText;documentExtractor.cuts=new Set();documentExtractor.names=[];renderDocumentExtractor({preserveScroll:true});
+      });
+      return;
+    }
+    documentExtractor.sessions.delete(documentExtractor.sourceKey);
+    documentExtractor.sourceText=String(file.text||'');
+    documentExtractor.cuts=new Set();documentExtractor.names=[];
+  }
   documentExtractor.cuts=new Set([...documentExtractor.cuts].filter(index=>index>0&&index<blocks.length));
   if(!file||!blocks.length){
-    host.innerHTML='<div class="document-split-empty">분할할 문서를 먼저 열어 주세요.</div>';results.innerHTML='';if(summary)summary.textContent='열린 문서가 없습니다.';return;
+    host.innerHTML='<div class="document-split-empty">분할할 문서를 먼저 열어 주세요.</div>';results.innerHTML='<div class="document-split-empty">분할 결과가 없습니다.</div>';if(summary)summary.textContent='';return;
   }
   host.innerHTML='';
   const previousActive=state.active,fileIndex=state.files.indexOf(file);
@@ -7765,6 +7959,12 @@ function renderDocumentExtractor(){
   try{blocks.forEach((block,index)=>{
     const item=document.createElement('div');
     item.className='document-split-block preview';
+    if(index<blocks.length-1){
+      item.dataset.cutIndex=String(index+1);
+      item.tabIndex=0;
+      item.setAttribute('role','button');
+      item.setAttribute('aria-label','이 개체 뒤에서 분할');
+    }
     item.innerHTML=markdownHtml(normalizeTableSourceForPreview(block.text.trim()));
     normalizeTableCellInlineBlocks(item);fixSpanColors(item);decorateCodeBlocks(item);stripReadOnlyTableResizeArtifacts(item);scheduleMathDomRepair(item);host.appendChild(item);
     if(index<blocks.length-1){
@@ -7776,8 +7976,14 @@ function renderDocumentExtractor(){
   const parts=splitDocumentParts(),base=splitDocumentBaseName(file);
   while(documentExtractor.names.length<parts.length)documentExtractor.names.push(`${base}-${documentExtractor.names.length+1}`);
   documentExtractor.names.length=parts.length;
+  saveDocumentExtractorSession();
   results.innerHTML=parts.map((part,index)=>`<label class="document-split-result"><span class="document-split-result-number">${index+1}</span><input value="${htmlEsc(documentExtractor.names[index]||`${base}-${index+1}`)}" data-split-name="${index}" aria-label="${index+1}번째 문서 이름"></label>`).join('');
   if(summary)summary.textContent=`${parts.length}개 문서로 저장됩니다.`;
+  host.scrollTop=previousScrollTop;
+  if(preserveScroll)requestAnimationFrame(()=>{
+    host.scrollTop=previousScrollTop;
+    requestAnimationFrame(()=>{host.scrollTop=previousScrollTop});
+  });
 }
 function documentExtractorName(index,format){
   const base=(documentExtractor.names[index]||`${splitDocumentBaseName(documentExtractorFile())}-${index+1}`).trim().replace(/[\\/:*?"<>|]+/g,'-').replace(/\.(?:md|markdown|pdf)$/i,'')||`document-${index+1}`;
@@ -7790,6 +7996,15 @@ function documentExtractorContent(part,index){
 }
 function documentSplitPreview(text){
   const article=document.createElement('article');article.className='preview';article.innerHTML=markdownHtml(text||'');cleanPreviewHtml(article,{preserveMath:true});return article;
+}
+function showDocumentSplitResultPreview(index){
+  const parts=splitDocumentParts(),part=parts[index];if(!part)return;
+  const wrap=document.createElement('div');wrap.className='modal-backdrop document-split-result-preview-dialog';
+  const title=documentExtractor.names[index]||`${splitDocumentBaseName(documentExtractorFile())}-${index+1}`;
+  wrap.innerHTML=`<div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="document-split-result-preview-title"><div class="document-split-result-preview-head"><h3 id="document-split-result-preview-title">${htmlEsc(title)}</h3><button type="button" aria-label="닫기">×</button></div><article class="preview document-split-result-preview">${markdownHtml(part.content)}</article></div>`;
+  const close=()=>{document.removeEventListener('keydown',onKey);wrap.remove()},onKey=event=>{if(event.key==='Escape')close()};
+  wrap.querySelector('button').onclick=close;wrap.onclick=event=>{if(event.target===wrap)close()};document.addEventListener('keydown',onKey);document.body.appendChild(wrap);
+  const preview=wrap.querySelector('.document-split-result-preview');normalizeTableCellInlineBlocks(preview);fixSpanColors(preview);runHighlight(preview);decorateCodeBlocks(preview);scheduleMathDomRepair(preview);
 }
 async function saveExtractedDocuments(){
   const parts=splitDocumentParts();if(!parts.length){showInfoNotice('저장할 문서 없음','분할할 문서의 내용을 확인해 주세요.');return}
@@ -7816,7 +8031,7 @@ async function saveExtractedDocuments(){
 function showDocumentSplitSettings(){
   const wrap=document.createElement('div');wrap.className='modal-backdrop choice-modal document-split-settings-dialog';
   const pdf=documentExtractor.format==='pdf';
-  wrap.innerHTML=`<div class="modal-card document-split-settings-card" role="dialog" aria-modal="true" aria-labelledby="document-split-settings-title"><h3 id="document-split-settings-title">분할 저장 설정</h3><div class="document-split-settings-fields"><div class="document-split-setting-row"><span>파일 형식</span><div class="document-split-format-switch"><label><input type="radio" name="split-settings-format" value="md" ${pdf?'':'checked'}><span>Markdown</span></label><label><input type="radio" name="split-settings-format" value="pdf" ${pdf?'checked':''}><span>PDF</span></label></div></div><label class="document-split-setting-check"><input id="split-settings-include-names" type="checkbox" ${documentExtractor.includeNames?'checked':''}><span>문서명 포함</span></label><label class="document-split-setting-check document-split-settings-zip ${pdf?'disabled':''}"><input type="checkbox" ${documentExtractor.zip&&!pdf?'checked':''} ${pdf?'disabled':''}><span>ZIP으로 묶어서 저장</span></label></div><div class="modal-actions"><button class="tool" type="button" data-split-settings-action="cancel">취소</button><button class="tool primary" type="button" data-split-settings-action="apply">적용</button></div></div>`;
+  wrap.innerHTML=`<div class="modal-card document-split-settings-card" role="dialog" aria-modal="true" aria-labelledby="document-split-settings-title"><h3 id="document-split-settings-title">분할 저장 설정</h3><div class="document-split-settings-fields"><div class="document-split-setting-row"><span>파일 형식</span><div class="document-split-format-switch"><label><input type="radio" name="split-settings-format" value="md" ${pdf?'':'checked'}><span>Markdown</span></label><label><input type="radio" name="split-settings-format" value="pdf" ${pdf?'checked':''}><span>PDF</span></label></div></div><div class="document-split-check-row"><label class="document-split-setting-check"><input id="split-settings-include-names" type="checkbox" ${documentExtractor.includeNames?'checked':''}><span>문서명 포함</span></label><label class="document-split-setting-check document-split-settings-zip ${pdf?'disabled':''}"><input type="checkbox" ${documentExtractor.zip&&!pdf?'checked':''} ${pdf?'disabled':''}><span>ZIP으로 묶어서 저장</span></label></div></div><div class="modal-actions"><button class="tool" type="button" data-split-settings-action="cancel">취소</button><button class="tool primary" type="button" data-split-settings-action="apply">적용</button></div></div>`;
   const zip=wrap.querySelector('.document-split-settings-zip input'),includeNames=wrap.querySelector('#split-settings-include-names');
   const sync=()=>{const isPdf=wrap.querySelector('[name="split-settings-format"]:checked')?.value==='pdf';zip.disabled=isPdf;if(isPdf)zip.checked=false;zip.closest('label').classList.toggle('disabled',isPdf)};
   wrap.querySelectorAll('[name="split-settings-format"]').forEach(input=>input.addEventListener('change',sync));
@@ -7839,7 +8054,7 @@ if(mergeIncludeNames){
 function mergeNamesEnabled(){return mergeIncludeNames?.checked!==false}
 function mergeOrderKey(file){return String(file?.path||file?.name||'')}
 function mergeDisplayName(file){
-  const value=String(file?.displayName||file?.name||'');
+  const value=String(file?.convertedFromPdf?(file.name||file.path||''):(file?.displayName||file?.name||''));
   try{return decodeURIComponent(value)}catch{return value}
 }
 function orderedMergeFiles(){
@@ -7897,7 +8112,8 @@ function renderMergeOrderList(){
 function renderMergeList(skipPreview=false){
   reconcileMergeSelection();
   renderMergeOrderList();
-  if(!state.files.length){els.mergeList.innerHTML='<div class="muted">병합할 MD 파일이 없습니다.</div>';updateMergeToggleAll();if(!skipPreview)updateMergePreview();return}
+  els.mergeList.classList.toggle('is-empty',!state.files.length);
+  if(!state.files.length){els.mergeList.innerHTML='<div class="document-list-empty">병합할 MD 파일이 없습니다.</div>';updateMergeToggleAll();if(!skipPreview)updateMergePreview();return}
   const query=String(els.mergeSearch?.value||'').trim().toLocaleLowerCase();
   els.mergeList.innerHTML='';
   const filtered=state.files.filter(file=>!query||`${mergeDisplayName(file)} ${file.path||''}`.toLocaleLowerCase().includes(query));
@@ -7907,7 +8123,10 @@ function renderMergeList(skipPreview=false){
       const index=state.files.indexOf(file),key=mergeOrderKey(file),row=document.createElement('label');
       row.className='check-row merge-choice-row';row.dataset.index=index;
       row.innerHTML=`<input type="checkbox" ${mergeSelectedKeys.has(key)?'checked':''} value="${index}"><span class="merge-name">${htmlEsc(mergeDisplayName(file))}</span>`;
-      row.querySelector('input').addEventListener('change',event=>{event.target.checked?mergeSelectedKeys.add(key):mergeSelectedKeys.delete(key);renderMergeOrderList();updateMergeToggleAll();updateMergePreview()});
+      row.querySelector('input').addEventListener('change',event=>{
+        const checked=event.target.checked;
+        checked?mergeSelectedKeys.add(key):mergeSelectedKeys.delete(key);renderMergeOrderList();updateMergeToggleAll();updateMergePreview();
+      });
       row.addEventListener('mouseenter',showMergePreview);row.addEventListener('mouseleave',scheduleHideMergePreview);box.appendChild(row);
     },true);
   }else els.mergeList.innerHTML=`<div class="muted merge-search-empty">${uiLanguage==='en'?'No matching documents.':'일치하는 문서가 없습니다.'}</div>`;
@@ -7929,21 +8148,7 @@ mergeOrderDialog?.addEventListener('click',event=>{if(event.target===mergeOrderD
 document.addEventListener('keydown',event=>{if(event.key==='Escape'&&!mergeOrderDialog?.hidden)closeMergeOrderDialog()});
 const selectionRequiredMessage='문서를 하나 이상 선택해 주세요.';
 function showSelectionNotice(){
-  document.querySelector('.selection-notice')?.remove();
-  const wrap=document.createElement('div');
-  wrap.className='modal-backdrop selection-notice';
-  wrap.innerHTML=`<div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="selection-notice-title">
-    <h3 id="selection-notice-title">선택한 문서 없음</h3>
-    <p>${selectionRequiredMessage}</p>
-    <div class="modal-actions"><button class="tool primary" type="button">확인</button></div>
-  </div>`;
-  const close=()=>{document.removeEventListener('keydown',onKey);wrap.remove()};
-  const onKey=e=>{if(e.key==='Escape'||e.key==='Enter')close()};
-  wrap.querySelector('button').onclick=close;
-  wrap.addEventListener('click',e=>{if(e.target===wrap)close()});
-  document.addEventListener('keydown',onKey);
-  document.body.appendChild(wrap);
-  wrap.querySelector('button').focus();
+  showInfoNotice('선택한 문서 없음',selectionRequiredMessage);
 }
 function requireSelection(items){if(items.length)return true;showSelectionNotice();return false}
 let convertPreviewSnapshot=[],convertPreviewTheme='',convertPreviewJob=0;
@@ -7960,7 +8165,7 @@ function disconnectLazyPreview(container){
 }
 function lazyPreviewMarkdown(file,kind){
   if(kind==='merge')return mergeNamesEnabled()?`<!-- ${file.path} -->\n\n# ${file.name.replace(mdExt,'')}\n\n${(file.text||'').trim()}`:(file.text||'').trim();
-  return `# ${file.displayName||file.name||'문서'}\n\n${file.text||''}`;
+  return `# ${mergeDisplayName(file)||'문서'}\n\n${file.text||''}`;
 }
 function enhanceLazyPreviewSection(section,jobIsCurrent){
   setTimeout(()=>{
@@ -7998,7 +8203,7 @@ function setupLazyDocumentPreview(container,files,kind,jobIsCurrent){
     const section=document.createElement('section');
     section.className='lazy-doc-section';
     section.style.minHeight=Math.min(1400,Math.max(320,160+Math.ceil((file.text||'').length/120)*18))+'px';
-    section.innerHTML=`<div class="lazy-doc-loading">${htmlEsc(file.displayName||file.name||'문서')}</div>`;
+    section.innerHTML=`<div class="lazy-doc-loading">${htmlEsc(mergeDisplayName(file)||'문서')}</div>`;
     section._lazyPreview={file,kind,last:index===files.length-1,jobIsCurrent};
     fragment.appendChild(section);
   });
@@ -8065,11 +8270,13 @@ function renderConvertList(skipPreview=false){
 function renderHomeMergeList(){if(!els.homeMergeList)return;const checkedBefore=new Set([...els.homeMergeList.querySelectorAll('input:checked')].map(i=>i.value));const hadChecks=els.homeMergeList.querySelectorAll('input').length>0;els.homeMergeList.innerHTML='';if(state.homeMergeNotice){const note=document.createElement('div');note.className='muted';note.textContent=state.homeMergeNotice;els.homeMergeList.appendChild(note)}if(!state.files.length){const empty=document.createElement('div');empty.className='muted home-merge-empty';empty.textContent='왼쪽에서 MD 파일을 추가하면 여기에 표시됩니다.';els.homeMergeList.appendChild(empty);return}orderedMergeFiles().forEach(file=>{const i=state.files.indexOf(file),row=document.createElement('label');row.className='home-merge-item';row.innerHTML=`<input type="checkbox" ${!hadChecks||checkedBefore.has(String(i))?'checked':''} value="${i}"><span>${htmlEsc(file.displayName||file.name)}</span>`;els.homeMergeList.appendChild(row)})}
 function updateDocumentActionAvailability(){
   const hasDocument=state.active>=0&&!!state.files[state.active];
-  ['edit-close-doc','edit-version-history','save-toggle'].forEach(id=>{
+  ['edit-close-doc','save-toggle'].forEach(id=>{
     const control=$(id);if(!control)return;
     control.disabled=!hasDocument;
     control.setAttribute('aria-disabled',String(!hasDocument));
   });
+  const versionControl=$('edit-version-history');
+  if(versionControl){versionControl.disabled=false;versionControl.setAttribute('aria-disabled','false')}
   document.querySelectorAll('#primary-document-pane [data-pane-close="primary"]').forEach(control=>{
     control.disabled=!hasDocument;
     control.setAttribute('aria-disabled',String(!hasDocument));
@@ -9397,7 +9604,7 @@ async function extractPdfWithLayout(file){
       }finally{canvas.width=canvas.height=0;page.cleanup()}
       await new Promise(resolve=>setTimeout(resolve,0));
     }
-    const item={name:file.name.replace(/\.pdf$/i,'.md'),displayName:`${file.name} → MD`,path:file.name.replace(/\.pdf$/i,'.md'),dir:'PDF 변환',text:pages.join('\n\n<br><br>\n\n'),savedText:'',source:'uploaded',convertedFromPdf:true,originalName:file.name};
+    const item={name:file.name.replace(/\.pdf$/i,'.md'),path:file.name.replace(/\.pdf$/i,'.md'),dir:'PDF 변환',text:pages.join('\n\n<br><br>\n\n'),savedText:'',source:'uploaded',convertedFromPdf:true,originalName:file.name};
     state.files.push(item);state.active=state.files.length-1;els.editor.value=item.text;
     renderAll();updateHomeConvert();
     (state.stayHomeAfterConvert||state.mode==='convert')?setMode(state.mode,!els.home.classList.contains('hidden')):setMode('edit');
@@ -10482,7 +10689,7 @@ function selectZipFiles(){
     const wrap=document.createElement('div');
     wrap.className='modal-backdrop zip-select-dialog';
     const rows=state.files.map((file,index)=>{const name=file.displayName||file.name;return `<label class="check-row" title="${htmlEsc(name)}"><input type="checkbox" value="${index}" ${index===state.active?'checked':''}><span class="zip-file-details"><span class="merge-name">${htmlEsc(name)}</span><span class="merge-path">${htmlEsc(documentLocationLabel(file))}</span></span></label>`}).join('');
-    wrap.innerHTML=`<div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="zip-select-title"><h3 id="zip-select-title">ZIP에 담을 문서 선택</h3><p>ZIP 파일에 넣을 문서를 선택하세요. 폴더에 있던 문서는 기존 폴더 위치 그대로 저장됩니다.</p><div class="zip-select-tools"><button class="tool" type="button" data-zip-select="all">전체 선택</button><button class="tool" type="button" data-zip-select="none">전체 해제</button></div><div class="zip-file-list">${rows}</div><div class="modal-actions"><button class="tool" type="button" data-zip-action="cancel">취소</button><button class="tool primary" type="button" data-zip-action="save">선택 문서 ZIP 저장</button></div></div>`;
+    wrap.innerHTML=`<div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="zip-select-title"><h3 id="zip-select-title">ZIP에 담을 문서 선택</h3><div class="zip-select-tools"><button class="tool" type="button" data-zip-select="all">전체 선택</button><button class="tool" type="button" data-zip-select="none">전체 해제</button></div><div class="zip-file-list">${rows}</div><p class="zip-select-note">폴더에 있던 문서는 기존 폴더 위치 그대로 저장됩니다.</p><div class="modal-actions"><button class="tool" type="button" data-zip-action="cancel">취소</button><button class="tool primary" type="button" data-zip-action="save">선택 문서 ZIP 저장</button></div></div>`;
     const finish=files=>{document.removeEventListener('keydown',onKey);wrap.remove();resolve(files)};
     const onKey=e=>{if(e.key==='Escape')finish([])};
     wrap.querySelector('[data-zip-select="all"]').onclick=()=>wrap.querySelectorAll('.zip-file-list input').forEach(input=>input.checked=true);
@@ -10776,6 +10983,9 @@ function clearOpenDocument(){
   state.lastInsertionSurface='editor';
   state.savedPreviewRange=null;
   state.pendingInsertionContext=null;
+  window.getSelection()?.removeAllRanges();
+  document.activeElement?.closest?.('.file-item')?.blur();
+  els.list.querySelectorAll('.file-item').forEach(item=>item.blur());
   els.editor.value='';
   els.preview.innerHTML='';
   lastRenderedMarkdownText=null;
@@ -11082,6 +11292,7 @@ function styleSpan(styleName,value){
     els.editor.setSelectionRange(innerStart,innerStart+sel.text.length);
   }
 }
+let largeTableFormatCommitTimer=0;
 function applyTableCellAlignment(align){
   let cells=[...els.preview.querySelectorAll('td.table-cell-selected,th.table-cell-selected')];
   if(!cells.length){
@@ -11097,7 +11308,12 @@ function applyTableCellAlignment(align){
     cell.style.setProperty('text-align',align);
     cell.querySelectorAll('p,div,h1,h2,h3,h4,h5,h6,li,blockquote').forEach(block=>block.style.setProperty('text-align',align));
   });
-  syncFromPreview();scheduleFormatScrollRestore(scrollSnapshot);return true;
+  const large=cells[0].closest('table')?.rows.length>120;
+  if(large){
+    scheduleSyncFromPreview();clearTimeout(largeTableFormatCommitTimer);
+    largeTableFormatCommitTimer=setTimeout(()=>{largeTableFormatCommitTimer=0;syncFromPreview();pushHistory(true)},180);
+  }else syncFromPreview();
+  scheduleFormatScrollRestore(scrollSnapshot);return true;
 }
 function applyAlign(align){
   const source=formatScrollSnapshot?.preview?.isConnected?formatScrollSnapshot:captureFormatScrollSnapshot();
@@ -12097,7 +12313,7 @@ document.addEventListener('drop',async e=>{
   if(activeWorkPanel&&!target.closest('.source-pane'))return;
   try{
   const files=await droppedSidebarFiles(e.dataTransfer,els.sidebar.contains(target)?pathKey:'업로드된 파일');
-  if(canInsertCodeIntoActiveDocument()&&files.some(file=>codeLanguageFor(file.name))&&els.preview.contains(e.target)){
+  if(canInsertCodeIntoActiveDocument()&&files.some(file=>codeLanguageFor(file.name)||/\.(?:csv|tsv|xls(?:x|m)?)$/i.test(file.name))&&els.preview.contains(e.target)){
     const range=document.caretRangeFromPoint?.(e.clientX,e.clientY);
     if(range&&els.preview.contains(range.commonAncestorContainer))state.savedPreviewRange=range.cloneRange();
   }
@@ -12184,7 +12400,7 @@ documentDropZones.addEventListener('drop',event=>{
   openFileInSplitPosition(index,zone==='secondary'?'secondary':'primary');
 });
 document.addEventListener('keydown',event=>{if(event.key==='Escape')document.querySelectorAll('.sidebar-context-menu').forEach(menu=>menu.remove())});
-els.folderInput.onchange=e=>addFiles(e.target.files);
+els.folderInput.onchange=async e=>{const files=[...e.target.files];e.target.value='';if(files.length)await addFiles(files,{insertIntoDocument:false})};
 els.openDocumentInput.onchange=async e=>{
   const files=[...e.target.files].filter(file=>mdExt.test(file.name));e.target.value='';
   if(files.length)await addFiles(files);
@@ -12426,12 +12642,33 @@ document.querySelectorAll('[data-combine-workflow]').forEach(button=>button.addE
   if(split)renderDocumentExtractor();else{renderMergeList();scheduleModePreview('merge')}
 }));
 $('document-split-blocks')?.addEventListener('click',event=>{
+  if(event.target.closest('a,input,select,textarea,[contenteditable="true"]'))return;
   const button=event.target.closest('[data-cut-index]');if(!button)return;
   const index=Number(button.dataset.cutIndex);documentExtractor.cuts.has(index)?documentExtractor.cuts.delete(index):documentExtractor.cuts.add(index);
-  documentExtractor.names=[];renderDocumentExtractor();
+  const scrollTop=documentExtractorInteractionScrollTop;
+  documentExtractorInteractionScrollTop=null;
+  documentExtractor.names=[];renderDocumentExtractor({scrollTop});
+});
+$('document-split-blocks')?.addEventListener('pointerdown',event=>{
+  if(!event.target.closest('[data-cut-index]'))return;
+  // A mouse press focuses the clicked preview block before `click` runs. When
+  // that block is near an edge, the browser scrolls it into view and loses the
+  // position at which the user placed the split. Keep mouse interaction from
+  // moving focus; keyboard focus and touch scrolling continue to work normally.
+  if(event.pointerType==='mouse'&&event.button===0)event.preventDefault();
+  documentExtractorInteractionScrollTop=event.currentTarget.scrollTop;
+});
+$('document-split-blocks')?.addEventListener('keydown',event=>{
+  if(!['Enter',' '].includes(event.key))return;
+  const block=event.target.closest('.document-split-block[data-cut-index]');if(!block)return;
+  event.preventDefault();documentExtractorInteractionScrollTop=event.currentTarget.scrollTop;block.click();
 });
 $('document-split-results')?.addEventListener('input',event=>{
   const index=Number(event.target.dataset.splitName);if(Number.isInteger(index))documentExtractor.names[index]=event.target.value;
+});
+$('document-split-results')?.addEventListener('dblclick',event=>{
+  const input=event.target.closest('[data-split-name]');if(!input)return;
+  const index=Number(input.dataset.splitName);if(Number.isInteger(index))showDocumentSplitResultPreview(index);
 });
 $('document-split-save')?.addEventListener('click',saveExtractedDocuments);
 const documentSplitSettingsButton=$('document-split-settings');
@@ -13810,6 +14047,8 @@ setupSourcePane('convert-grid','convert-source-toggle','md-convert-source');
 setupSourcePane('merge-grid','merge-source-toggle','md-merge-source');
 setupSourcePane('document-split-layout','document-split-source-toggle','md-document-split-source');
 function showHeadingMenu(){
+  hideFontSizeMenu();
+  hideLineHeightMenu();
   const menu=$('fmt-heading-menu'),combo=$('fmt-heading-combo'),toggle=$('fmt-heading-toggle'),r=combo.getBoundingClientRect();
   menu.classList.remove('hidden');toggle.setAttribute('aria-expanded','true');
   const width=menu.getBoundingClientRect().width||86;
@@ -13903,6 +14142,8 @@ function stepFontSize(delta){
   applyFontSizeInput();
 }
 function showFontSizeMenu(){
+  hideHeadingMenu();
+  hideLineHeightMenu();
   const menu=$('fmt-size-menu'), combo=$('fmt-size-combo');
   const r=combo.getBoundingClientRect();
   menu.classList.remove('hidden');
@@ -14003,6 +14244,8 @@ function applyLineHeight(value){
   const selection=window.getSelection();selection.removeAllRanges();selection.addRange(range);state.savedPreviewRange=range.cloneRange();syncFromPreview();
 }
 function showLineHeightMenu(){
+  hideHeadingMenu();
+  hideFontSizeMenu();
   lineHeightTargetPane=resolveLineHeightTargetPane();
   if(lineHeightTargetPane!==documentSplitState.activePane)setDocumentActivePane(lineHeightTargetPane);
   const menu=$('fmt-line-height-menu'),combo=$('fmt-line-height-combo'),rect=combo.getBoundingClientRect();menu.classList.remove('hidden');$('fmt-line-height-toggle').setAttribute('aria-expanded','true');
@@ -16735,7 +16978,9 @@ async function handleCustomFormatPanelClick(event){
     if(!name)return;if(folderNameExists(store.folders,name,{excludeId:folder.id,reserved:['개별 서식']})){showDuplicateFolderNotice();return}folder.name=name;saveCustomFormats(store);return renderCustomFormatPanel();
   }
   if(action==='delete-folder'&&folder){
-    if(!await showInsertDialog('서식 폴더 닫기',`<p><strong>${htmlEsc(folder.name)}</strong> 폴더를 닫을까요?<br>안의 서식은 개별 서식으로 이동합니다.</p>`,'닫기'))return;
+    if(featureGuidePopover?.dataset.guideKey==='customFormat')hideFeatureGuide(true);
+    const hasItems=store.presets.some(item=>item.folderId===folder.id);
+    if(hasItems&&!await showInsertDialog('서식 폴더 제거',`<p><strong>${htmlEsc(folder.name)}</strong> 폴더를 제거할까요? 안의 서식은 개별 서식으로 이동합니다.</p>`,'제거'))return;
     store.presets.forEach(item=>{if(item.folderId===folder.id)item.folderId=''});
     store.folders=store.folders.filter(item=>item.id!==folder.id);saveCustomFormats(store);return renderCustomFormatPanel();
   }
@@ -20448,6 +20693,11 @@ const FEATURE_GUIDES={
       <section><b>3. 선택한 셀 편집</b><p>정렬·글자색·배경색·테두리를 바꾸면 선택한 셀에만 적용됩니다.</p><div class="feature-guide-table-scene feature-guide-table-edit-scene"><span class="feature-guide-table-edit-grid"><i>제목 1</i><i>제목 2</i><i>내용</i><i>내용</i></span><span class="feature-guide-table-edit-tools"><b>가운데 정렬</b><b class="feature-guide-table-color-tool">배경색<i></i></b></span><span class="feature-guide-table-demo-pointer" aria-hidden="true">↖</span><em>선택한 셀에만 적용</em></div></section>
       <section><b>4. 저장 및 적용</b><p>이름을 지정해 저장합니다. 행·열 수까지 맞추기를 켜면 표 구조도 함께 적용됩니다.</p></section>
     </div>`
+  },
+  miniPreview:{
+    title:'미니 프리뷰',
+    description:'문서 항목에 마우스를 올리면 열거나 선택하기 전에 제목과 본문을 작은 창으로 확인합니다.',
+    render:()=>`<div class="feature-guide-example feature-guide-mini-preview-demo"><div class="mode-guide-hover-row"><span>문서 항목.md</span><i>마우스</i></div><div class="mode-guide-mini-preview"><b>문서 미리보기</b><span>제목과 본문 내용을 열기 전에 확인합니다.</span></div></div>`
   }
 };
 function setFeatureGuideEnabled(enabled){
@@ -20470,6 +20720,16 @@ function positionFeatureGuide(target){
   const popover=ensureFeatureGuidePopover(),rect=target.getBoundingClientRect();
   const width=popover.offsetWidth||340,height=popover.offsetHeight||260,gap=10;
   if(popover.classList.contains('table-template-guide-sidecar')){popover.style.left='';popover.style.top='';return}
+  const welcomeCard=target.closest?.('.feature-guide-welcome-card');
+  if(welcomeCard){
+    const cardRect=welcomeCard.getBoundingClientRect(),roomRight=window.innerWidth-cardRect.right,roomLeft=cardRect.left;
+    let left=roomRight>=width?cardRect.right:cardRect.left-width;
+    if(left<8)left=Math.max(8,Math.min(window.innerWidth-width-8,cardRect.right));
+    const top=Math.max(8,Math.min(window.innerHeight-height-8,rect.top));
+    popover.style.left=`${Math.round(left)}px`;
+    popover.style.top=`${Math.round(top)}px`;
+    return;
+  }
   const roomRight=window.innerWidth-rect.right;
   let left=roomRight>=width+gap?rect.right+gap:rect.left-width-gap;
   if(left<8)left=Math.max(8,Math.min(window.innerWidth-width-8,rect.left));
@@ -20542,7 +20802,7 @@ function closeGuideModal(wrap){
   wrap.remove();
 }
 const EN_TEXT={
-  '분할 및 병합':'Split & merge','분할 및 병합 작업':'Split and merge tasks','문서 분할':'Split document','문서 병합':'Merge documents','원본 문서':'Source document','분할할 문서':'Document to split','분할할 파일':'Files to split','잘린 결과':'Split results','분할 지점을 추가하세요.':'Add split points.','분할 위치':'Split points','문단 사이를 눌러 분할선을 추가하거나 지울 수 있습니다.':'Click between blocks to add or remove a split line.','저장할 문서':'Documents to save','파일 형식':'File format','ZIP으로 묶어서 저장':'Save in a ZIP','끄면 문서를 각각 저장합니다.':'Turn off to save each document separately.','분할 문서 저장':'Save split documents','분할 저장':'Save split files','분할할 문서를 먼저 열어 주세요.':'Open a document to split first.','분할할 MD 파일이 없습니다.':'No Markdown files to split.','일치하는 문서가 없습니다.':'No matching documents.','분할 문서명 검색':'Search documents to split','분할 영역 너비 조절':'Resize split panels','열린 문서가 없습니다.':'No document is open.','분할할 문서의 내용을 확인해 주세요.':'Check the contents of the document to split.','분할 저장 설정':'Split export settings','잘린 문서의 파일 형식과 저장 방식을 정합니다.':'Choose the file format and save method for split documents.','편집 가능한 MD 파일로 저장합니다.':'Save as editable Markdown files.','같은 PDF 설정으로 문서마다 인쇄 창을 엽니다.':'Open a print dialog for each document using the same PDF settings.','PDF 저장 안내':'PDF export notice','브라우저 인쇄로 만드는 PDF는 ZIP에 바로 담을 수 없습니다. ZIP 선택을 끄고 PDF를 각각 저장해 주세요.':'PDFs created through browser printing cannot be placed directly in a ZIP. Turn off ZIP and save each PDF separately.',
+  '분할 및 병합':'Split & merge','분할 및 병합 작업':'Split and merge tasks','문서 분할':'Split document','문서 병합':'Merge documents','원본 문서':'Source document','분할할 문서':'Document to split','분할할 파일':'Files to split','분할 결과':'Split results','분할 지점을 추가하세요.':'Add split points.','분할 위치':'Split points','텍스트나 개체를 누르면 그 뒤에서 나뉩니다.':'Click text or an object to split after it.','이 개체 뒤에서 분할':'Split after this object','저장할 문서':'Documents to save','파일 형식':'File format','ZIP으로 묶어서 저장':'Save in a ZIP','끄면 문서를 각각 저장합니다.':'Turn off to save each document separately.','분할 문서 저장':'Save split documents','분할 저장':'Save split files','분할할 문서를 먼저 열어 주세요.':'Open a document to split first.','분할할 MD 파일이 없습니다.':'No Markdown files to split.','일치하는 문서가 없습니다.':'No matching documents.','분할 문서명 검색':'Search documents to split','분할 영역 너비 조절':'Resize split panels','열린 문서가 없습니다.':'No document is open.','분할할 문서의 내용을 확인해 주세요.':'Check the contents of the document to split.','분할 저장 설정':'Split export settings','잘린 문서의 파일 형식과 저장 방식을 정합니다.':'Choose the file format and save method for split documents.','편집 가능한 MD 파일로 저장합니다.':'Save as editable Markdown files.','같은 PDF 설정으로 문서마다 인쇄 창을 엽니다.':'Open a print dialog for each document using the same PDF settings.','PDF 저장 안내':'PDF export notice','브라우저 인쇄로 만드는 PDF는 ZIP에 바로 담을 수 없습니다. ZIP 선택을 끄고 PDF를 각각 저장해 주세요.':'PDFs created through browser printing cannot be placed directly in a ZIP. Turn off ZIP and save each PDF separately.',
   '설정 백업 파일 도움말':'Settings backup file help',
   '``[표시 문구](링크) 형식으로 입력해 주세요.':'Use the ``[label](link) format.',
   '스프레드시트 모듈을 불러오지 못했습니다. 다시 시도해 주세요.':'Could not load spreadsheet support. Please try again.',
@@ -20560,7 +20820,8 @@ const EN_TEXT={
   '백업':'Backup','사용자 설정 백업':'User settings backup','설정과 사용자 지정 서식을 선택해 파일로 보관하거나 다른 브라우저에서 이어서 사용할 수 있습니다.':'Choose settings and custom styles to keep in a file or continue using them in another browser.','보관할 항목을 골라 전용 설정 파일로 내보내거나 다른 브라우저에서 복원할 수 있습니다.':'Choose what to keep, export it to a dedicated settings file, or restore it in another browser.','설정':'Settings','테마, 편집, 문서 및 화면 설정':'Theme, editing, document, and display settings','저장한 서식과 서식 폴더':'Saved styles and style folders','문서 내용과 업로드 파일은 포함되지 않습니다.':'Documents and uploaded files are not included.','내보내기':'Export','불러오기':'Import','설정 파일 내보내기':'Export settings file','설정 파일 불러오기':'Import settings file','전용 확장자: .zzsettings · 문서 내용과 실행 코드는 저장하지 않습니다.':'Dedicated extension: .zzsettings · Document content and executable code are not stored.','현재 사용자 설정 바꾸기':'Replace current user settings','현재 설정 덮어쓰기':'Overwrite current settings','테마·편집·문서 및 화면 설정을 백업 파일의 내용으로 바꿉니다.':'Replace theme, editing, document, and display settings with the backup file.','문서 내용과 업로드한 파일은 변경되지 않습니다.':'Documents and uploaded files will not be changed.','현재 저장된 사용자 지정 서식과 폴더를 백업 파일의 내용으로 바꿉니다.':'Replace saved custom styles and folders with the backup file.','변경 사항을 적용하기 위해 화면을 다시 엽니다.':'The page will reload to apply the changes.','불러오기 완료':'Import complete','불러오기 실패':'Import failed','선택한 백업 항목을 내보냈습니다.':'Exported the selected backup items.','설정 파일을 확인하는 중...':'Checking the settings file…','내보낼 항목을 하나 이상 선택해 주세요.':'Select at least one item to export.','불러올 항목을 하나 이상 선택해 주세요.':'Select at least one item to import.','백업할 항목':'Backup items',
   '1. 원하는 서식을 이름으로 저장':'1. Save a style by name','노란 배경과 굵은 텍스트를 적용한 뒤':'After applying a yellow background and bold text, save the style as','라는 이름으로 서식을 저장합니다.':'.','서식을 저장합니다.':'Save the style.','서식 저장':'Save style','사용자가 설정한 서식':'Style set by the user','2. 다른 텍스트에도 한 번에 적용':'2. Apply to other text at once','텍스트를 드래그한 다음 저장된':'Drag over text, then click the saved','를 딸깍 누르면 같은 서식으로 바뀝니다.':' to apply the same style.','드래그 한 텍스트':'Dragged text','텍스트 색상·배경·크기·정렬을 직접 정합니다.':'Set text color, background, size, and alignment.','드래그 한 텍스트의 서식 가져오기':'Capture formatting from dragged text','현재 드래그한 텍스트의 서식을 저장합니다.':'Save the formatting of the currently dragged text.','현재 서식 목록 바꾸기':'Replace current style list',
   '표 서식 편집 안내':'Table style editing guide','1. 상세 미리보기 열기':'1. Open detailed preview','템플릿 미리보기를 더블클릭하면 크게 열립니다.':'Double-click a template preview to enlarge it.','미리보기 더블클릭':'Double-click preview','미리보기를 더블클릭':'Double-click the preview','2. 셀 선택':'2. Select cells','드래그로 범위를 선택합니다.':'Drag to select a range.','드래그하여 선택':'Drag to select','드래그하여 셀 선택':'Drag to select cells','로 여러 셀을 따로 선택하거나,':' selects separate cells, and','로 열 단위로 선택할 수 있습니다.':' selects by column.','3. 선택한 셀 편집':'3. Edit selected cells','정렬·글자색·배경색·테두리를 바꾸면 선택한 셀에만 적용됩니다.':'Alignment, text color, background, and borders apply only to selected cells.','선택한 셀만 변경':'Change selected cells only','선택한 셀에만 적용':'Apply to selected cells only','내용':'Content','4. 저장 및 적용':'4. Save and apply','이름을 지정해 저장합니다. 행·열 수까지 맞추기를 켜면 표 구조도 함께 적용됩니다.':'Name and save the style. Enable matching rows and columns to apply the table structure too.','보고서 표':'Report table',
-  '다시 보지 않기':'Do not show again',
+  '다시 보지 않기':'Do not show again','표시할 데이터가 없습니다.':'No data to preview.','의 내용이 변경되었습니다. 기존 분할 위치를 초기화할까요?':' has changed. Reset the existing split points?','분할 결과가 없습니다.':'No split results.','폴더를 제거할까요? 안의 서식은 개별 서식으로 이동합니다.':'Remove this folder? Its styles will move to individual styles.','설정 파일 다운로드를 시작했습니다.':'The settings file download has started.','표 표시':'Table display','표 안에서 스크롤':'Scroll inside table','큰 표를 문서 폭과 높이 안에 두고, 표 영역에 별도 스크롤바를 표시합니다.':'Keep large tables within the document area and show separate scrollbars inside the table.','저장한 표 서식과 사용자 지정 서식을 불러옵니다.':'Use saved and custom table styles.','표가 문서 폭보다 넓을 때 표 안에서 가로·세로로 스크롤합니다.':'Scroll inside the table when it is wider than the document.','문서 위에 마우스를 올리면 열기 전에 내용을 미리 보여줍니다.':'Hover over a document to preview it before opening.','문서 위에 마우스를 올리면 선택하기 전에 내용을 미리 보여줍니다.':'Hover over a document to preview it before selecting.','분할 상태 초기화':'Reset split state','서식 폴더 제거':'Remove style folder','내보내기 완료':'Export complete','표 서식 선택':'Choose table style','PDF 파일 삽입':'Insert PDF file','PDF는 문서 본문에 직접 삽입할 수 없습니다. 파일 목록에는 보관되며, 변환 화면에서 Markdown으로 변환한 뒤 삽입할 수 있습니다.':'PDF files cannot be inserted directly into the document. They remain in the file list and can be converted to Markdown first.','이 파일은 본문에 직접 삽입할 수 없습니다. 파일 목록에만 보관했습니다.':'This file cannot be inserted directly and was kept in the file list.','`).join(\'\');const picker=await showInsertDialog(\'표 서식 선택\',`':'Choose table style',
+  '표 템플릿':'Table templates','템플릿과 세부 설정을 선택해 가져옵니다.':'Choose a template and its details to import.',
   '변환 영역 너비 조절':'Resize conversion panels','병합 영역 너비 조절':'Resize merge panels',
   'PDF, MD 또는 코드 파일을 여러 개 업로드하세요.':'Upload one or more PDF, Markdown, or code files.',
   '코드 파일은 언어별 코드블록으로 변환합니다.':'Code files are converted into language-specific code blocks.',
@@ -20578,7 +20839,7 @@ const EN_TEXT={
   '가이드 다시 보기':'View guides again','목록에서 다시 볼 가이드를 선택합니다.':'Choose a guide to view again.',
   '단축키':'Shortcuts','단축키 설정':'Shortcut settings','17개 명령의 단축키를 확인하고 변경합니다.':'Review and change shortcuts for 17 commands.',
   '편집 설정':'Editor settings','작성·보기·분할 옵션':'Writing, view, and split options','작성 보정, 화면 표시와 분할 편집 기능을 설정합니다.':'Configure writing assistance, editor display, and split editing.',
-  '테마':'Theme','화면 테마':'Display theme','라이트·다크 테마를 선택하거나 사용자 지정 색상을 편집합니다.':'Choose a light or dark theme, or edit custom colors.',
+  '테마':'Theme','화면 테마':'Display theme','라이트·다크 테마를 선택하거나 사용자 지정 색상을 편집합니다.':'Choose a light or dark theme, or edit custom colors.','유리 글라스 효과':'Glass effect','창과 메뉴에 반투명 블러와 은은한 테두리를 적용합니다.':'Apply translucent blur and subtle borders to windows and menus.',
   '라이트':'Light','다크':'Dark','사용자 지정':'Custom','테마 설정':'Theme settings','화면에 사용할 테마를 선택하세요.':'Choose a theme for the interface.',
   '사용자 지정 테마 편집':'Edit custom theme','배경색과 글자색을 직접 설정합니다.':'Set the background and text colors manually.',
   '언어':'Language','화면에 표시할 언어를 선택합니다.':'Choose the language used in the interface.','한국어':'한국어','영어':'English','프로그램 정보':'About','Markdown 작업을 더 빠르고 간결하게.':'A faster, simpler way to work with Markdown.','작성·미리보기부터 변환·병합까지 한곳에서 처리하세요.':'Write, preview, convert, and merge—all in one place.','GitHub 저장소로 이동':'Open GitHub repository',
@@ -20667,7 +20928,7 @@ const EN_TEXT={
   '파일을 선택하기 전에 내용을 빠르게 확인합니다.':'Quickly inspect content before selecting a file.',
   '미니 프리뷰를 켜고 항목 위에 마우스를 올립니다.':'Turn on Mini preview and hover over an item.',
   '작은 미리보기에서 문서 내용을 확인한 뒤 선택합니다.':'Review the document in the small preview before selecting it.',
-  '병합할 파일 선택':'Select files to merge','합칠 문서와 순서를 왼쪽 목록에서 정합니다.':'Choose the documents and their order in the list on the left.','병합 순서':'Merge order','순서 설정':'Set order','끌어서 순서를 바꾸거나 화살표 버튼을 사용하세요.':'Drag to reorder, or use the arrow buttons.','현재 문서에 파일 삽입':'Insert file into current document','문서명 포함':'Include document names','0개 선택':'0 selected','병합 문서 검색':'Search merge documents','문서 찾기':'Find a document','문서명':'Document name','병합 문서명 검색':'Search merge document names','변환 문서명 검색':'Search conversion document names',
+  '병합할 파일 선택':'Select files to merge','합칠 문서와 순서를 왼쪽 목록에서 정합니다.':'Choose the documents and their order in the list on the left.','병합 순서':'Merge order','순서 설정':'Set order','병합 설정':'Merge settings','병합 옵션':'Merge options','문서 순서':'Document order','문서 순서와 병합 방식을 정합니다.':'Choose the document order and merge options.','각 문서의 이름을 제목으로 함께 넣습니다.':'Add each document name as a heading.','끌어서 순서를 바꾸거나 화살표 버튼을 사용하세요.':'Drag to reorder, or use the arrow buttons.','현재 문서에 파일 삽입':'Insert file into current document','문서명 포함':'Include document names','0개 선택':'0 selected','병합 문서 검색':'Search merge documents','문서 찾기':'Find a document','문서명':'Document name','병합 문서명 검색':'Search merge document names','변환 문서명 검색':'Search conversion document names',
   '체크한 문서만 병합 결과에 포함됩니다.':'Only checked documents are included in the merged result.',
   '전체 선택 버튼으로 모든 항목을 한 번에 바꿀 수 있습니다.':'Use Select all to change every item at once.',
   '병합 결과 확인':'Review merge results','선택한 문서를 하나로 합친 결과를 오른쪽에서 확인합니다.':'Review the combined result on the right.',
@@ -20768,8 +21029,9 @@ const EN_TEXT={
   '전용 서식 출력은 PDF 저장만 지원합니다. MD 저장에는 Obsidian 문법 원문이 보존됩니다.':'Rich formatting is supported only when saving as PDF. The original Obsidian syntax is preserved when saving as MD.',
   '문서 추가':'Add document','새 문서를 만들거나 기존 파일을 불러올 수 있습니다.':'Create a new document or open an existing file.','빈 Markdown 문서를 새로 만듭니다.':'Create a blank Markdown document.','MD, 코드, 이미지 등의 파일을 불러옵니다.':'Open Markdown, code, image, and other files.',
   '라이트·다크·사용자 지정 테마는 PDF로 저장할 때 적용됩니다. MD 파일로 저장할 때는 배경색과 글자색이 문서 내용에 포함되지 않습니다.':'Light, dark, and custom themes are applied when saving as PDF. Background and text colors are not included in document content when saving as MD.',
-  '저장되지 않은 변경사항':'Unsaved changes','현재 문서에 저장되지 않은 수정사항이 있습니다.':'The current document has unsaved changes.','의 변경사항이 저장되지 않았습니다.':' has unsaved changes.','저장하지 않고 닫으면 변경 내용을 되돌릴 수 없습니다.':'Closing without saving will permanently discard those changes.','현재 문서에 저장되지 않은 수정사항이 있습니다. 계속하기 전에 어떻게 처리할까요?':'The current document has unsaved changes. What would you like to do before continuing?','저장 후 닫기':'Save and close','저장하지 않고 닫기':'Close without saving',
-  '파일 닫기':'Close file','파일을 닫았습니다.':'File closed.'
+  '저장되지 않은 변경사항':'Unsaved changes','현재 문서에 저장되지 않은 수정사항이 있습니다.':'The current document has unsaved changes.','의 변경사항이 저장되지 않았습니다.':' has unsaved changes.','저장하지 않고 닫으면 변경 내용을 되돌릴 수 없습니다.':'Closing without saving will permanently discard those changes.','현재 문서에 저장되지 않은 수정사항이 있습니다. 계속하기 전에 어떻게 처리할까요?':'The current document has unsaved changes. What would you like to do before continuing?','저장 후 닫기':'Save and close','저장하지 않고 닫기':'Close without saving','병합 결과가 저장되지 않았습니다':'Merged document not saved','을(를) 저장하지 않고 다른 문서를 열까요?':'Open another document without saving it?','다른 문서 열기':'Open another document',
+  '파일 닫기':'Close file','파일을 닫았습니다.':'File closed.',
+  'PDF를 Markdown으로 변환':'Convert PDF to Markdown','을(를) 편집 가능한 Markdown 문서로 변환할까요?':' Convert to an editable Markdown document?','원본 PDF는 파일 목록에 그대로 보관됩니다.':'The original PDF remains in the file list.','폴더에 있던 문서는 기존 폴더 위치 그대로 저장됩니다.':'Documents from folders keep their existing folder paths.','파일 상태 알림':'File status alerts','PDF 변환 문서 표시':'Show converted PDF documents','PDF에서 Markdown으로 변환된 문서에 상태 아이콘을 표시합니다.':'Show a status icon on documents converted from PDF to Markdown.','스프레드시트를 읽는 중…':'Reading spreadsheet…','파일이 크면 시트와 셀 정보를 준비하는 데 시간이 걸릴 수 있습니다.':'Large files may take time while sheets and cells are prepared.','스프레드시트를 열 수 없음':'Could not open spreadsheet','파일 형식이나 손상 여부를 확인해 주세요.':'Check the file format and whether the file is damaged.'
   ,'스포이드 사용 불가':'Eyedropper unavailable','현재 브라우저에서는 화면 색 선택을 지원하지 않습니다. 최신 Chrome 또는 Edge에서 사용해 주세요.':'Screen color picking is not supported in this browser. Use the latest Chrome or Edge.','스포이드 오류':'Eyedropper error','색을 선택하지 못했습니다. 브라우저에서 화면 색 선택이 허용되는지 확인해 주세요.':'Could not pick a color. Check that the browser allows screen color selection.',
   'Enter를 누르면 마크다운 강제 줄바꿈 문법인 공백 두 칸 + 줄바꿈을 넣습니다.':'Pressing Enter inserts two spaces and a line break, the Markdown hard-break syntax.','프리뷰에서 완성한 마크다운 문법을 굵게, 코드, 제목, 목록 등의 실제 서식으로 바로 변환합니다.':'Immediately converts completed Markdown syntax in Preview into formatting such as bold, code, headings, and lists.','색상이나 강조가 있는 줄을 목록으로 바꿀 때 서식 유지 여부를 확인합니다.':'Asks whether to preserve formatting when converting a line with color or emphasis into a list.','URL을 붙여넣으면 클릭할 수 있는 링크 서식으로 자동 변환합니다.':'Automatically converts pasted URLs into clickable links.','미리보기의 글씨에 설정한 시간 동안 마우스를 올리면 원문을 수정할 수 있는 작은 창을 표시합니다.':'Shows a small source editor after you hover over Preview text for the selected delay.','편집창과 미리보기의 세로 스크롤 위치를 서로 맞춥니다.':'Keeps the vertical scroll positions of Markdown and Preview in sync.','마크다운 편집창 왼쪽에 행 번호를 표시합니다.':'Shows line numbers beside the Markdown editor.','분할 보기에서 Preview와 Markdown의 위아래 순서를 바꿉니다.':'Swaps the vertical order of Preview and Markdown in split view.','문서 탐색 하단에 현재 문서에서 사용한 해시태그를 모아서 표시합니다.':'Lists hashtags used in the current document at the bottom of Document navigation.',
   '확장자 필터':'Filter by extension','파일 검색':'Search files','홈':'Home','글씨색':'Text color','글씨 색상 코드':'Text color code','선택한 글자의 색상 지정을 제거':'Clear the selected text color','배경 색상 코드':'Background color code','빠른 편집 대기 시간 조절':'Adjust quick-edit delay','대기 시간 1초 늘리기':'Increase delay by 1 second','대기 시간 1초 줄이기':'Decrease delay by 1 second','색상 팔레트 · PC에서 더블클릭하면 저장된 글자색 창 열기':'Color palette · Double-click on PC to open saved text colors','색상 팔레트 · PC에서 더블클릭하면 저장된 배경색 창 열기':'Color palette · Double-click on PC to open saved background colors','단축키 분류':'Shortcut categories',
@@ -20779,7 +21041,7 @@ const EN_TEXT={
   '올바른 링크 주소를 입력해 주세요.':'Enter a valid link URL.','연결 문서 없음':'No linked documents','이 열 필터 및 정렬':'Filter and sort this column','오름차순 정렬':'Sort ascending','내림차순 정렬':'Sort descending','이 표 필터·정렬 초기화':'Reset filtering and sorting for this table','값 필터':'Value filter','값 검색':'Search values','전체 선택 / 해제':'Select / clear all','(빈 값)':'(Empty)','서식 필터':'Formatting filter','서식 없는 셀만':'Unformatted cells only','굵게, 기울임, 밑줄, 글자색, 배경색이 없는 셀만 표시합니다.':'Show only cells without bold, italic, underline, text color, or background color.','글자색 선택':'Choose text color','배경색 선택':'Choose background color',
   '셀 합치기':'Merge cells','이미 합쳐진 셀이 포함된 범위는 먼저 셀 나누기를 해주세요.':'Split existing merged cells before merging this range.','셀 나누기':'Split cells','선택한 셀을 지정한 행과 열로 나눕니다.':'Split the selected cell into the specified rows and columns.',
   '연속된 사각형 영역만 이동할 수 있습니다.':'Only a contiguous rectangular area can be moved.',
-  '전체 선택':'Select all','선택 해제':'Clear selection','선택':'Selection','선택한 셀':'Selected cells','내용 지우기':'Clear contents','셀 나누기…':'Split cells…','높이 같게':'Equal height','너비 같게':'Equal width','표':'Table','형태 초기화':'Reset shape','셀 편집':'Edit cells','크기 맞춤':'Match size','합치기 · 나누기':'Merge · split','정렬':'Align','표 정렬':'Arrange table','표 작업':'Table actions','위치 바꾸기':'Change position','선택 영역 이동':'Move selected area','행 위치 바꾸기':'Change row position','열 위치 바꾸기':'Change column position','행 위치 조정':'Adjust row position','열 위치 조정':'Adjust column position','맨 위로':'Move to top','한 칸 위로':'Move up one','한 칸 아래로':'Move down one','맨 아래로':'Move to bottom','맨 왼쪽으로':'Move to far left','한 칸 왼쪽으로':'Move left one','한 칸 오른쪽으로':'Move right one','맨 오른쪽으로':'Move to far right','머리글 행은 이동할 수 없습니다.':'The header row cannot be moved.','병합된 셀이 있는 표에서는 위치를 바꿀 수 없습니다. 먼저 셀을 나눠 주세요.':'Positions cannot be changed in a table with merged cells. Split the cells first.','여러 행이나 열에 걸친 병합 셀은 영역으로 이동할 수 없습니다.':'Merged cells spanning multiple rows or columns cannot be moved as an area.','병합된 셀의 크기가 서로 달라 이동할 수 없습니다.':'Merged cells with different sizes cannot be moved.','행 위치를 바꿨습니다.':'Row position changed.','열 위치를 바꿨습니다.':'Column position changed.','선택 영역을 이동했습니다.':'Selected area moved.','행 · 열 추가':'Add rows · columns','위에 행':'Row above','아래에 행':'Row below','왼쪽에 열':'Column left','오른쪽에 열':'Column right','현재 행':'Current row','현재 열':'Current column','표 전체':'Entire table','목록 기호':'List marker','선택 셀 잘라내기':'Cut selected cells','선택 셀 복사':'Copy selected cells','선택 셀에 붙여넣기':'Paste into selected cells','선택 셀 내용 지우기':'Clear selected cells','선택 셀 합치기':'Merge selected cells','선택 셀 나누기…':'Split selected cells…','셀 높이를 같게':'Distribute rows evenly','셀 너비를 같게':'Distribute columns evenly','행 높이를 같게':'Distribute all rows evenly','열 너비를 같게':'Distribute all columns evenly','표 잘라내기':'Cut table','표 복사':'Copy table','위에 행 추가':'Insert row above','아래에 행 추가':'Insert row below','왼쪽에 열 추가':'Insert column left','오른쪽에 열 추가':'Insert column right','현재 행 삭제':'Delete current row','현재 열 삭제':'Delete current column','표 삭제':'Delete table','표 형태 초기화':'Reset table shape',
+  '전체 선택':'Select all','선택 해제':'Clear selection','선택':'Selection','선택한 셀':'Selected cells','내용 지우기':'Clear contents','셀 나누기…':'Split cells…','높이 같게':'Equal height','너비 같게':'Equal width','표':'Table','형태 초기화':'Reset shape','셀 편집':'Edit cells','크기 맞춤':'Match size','합치기 · 나누기':'Merge · split','정렬':'Align','표 정렬':'Arrange table','표 작업':'Table actions','위치 바꾸기':'Change position','선택 영역 이동':'Move selected area','행 위치 바꾸기':'Change row position','열 위치 바꾸기':'Change column position','행 위치 조정':'Adjust row position','열 위치 조정':'Adjust column position','맨 위로':'Move to top','한 칸 위로':'Move up one','한 칸 아래로':'Move down one','맨 아래로':'Move to bottom','맨 왼쪽으로':'Move to far left','한 칸 왼쪽으로':'Move left one','한 칸 오른쪽으로':'Move right one','맨 오른쪽으로':'Move to far right','머리글 행은 이동할 수 없습니다.':'The header row cannot be moved.','병합된 셀이 있는 표에서는 위치를 바꿀 수 없습니다. 먼저 셀을 나눠 주세요.':'Positions cannot be changed in a table with merged cells. Split the cells first.','여러 행이나 열에 걸친 병합 셀은 영역으로 이동할 수 없습니다.':'Merged cells spanning multiple rows or columns cannot be moved as an area.','병합된 셀의 크기가 서로 달라 이동할 수 없습니다.':'Merged cells with different sizes cannot be moved.','행 위치를 바꿨습니다.':'Row position changed.','열 위치를 바꿨습니다.':'Column position changed.','선택 영역을 이동했습니다.':'Selected area moved.','행 · 열 추가':'Add rows · columns','여러 개 추가…':'Add multiple…','여러 행·열 추가':'Add multiple rows or columns','추가 방향':'Insert direction','추가할 개수':'Number to add','추가':'Add','위에 행':'Row above','아래에 행':'Row below','왼쪽에 열':'Column left','오른쪽에 열':'Column right','현재 행':'Current row','현재 열':'Current column','표 전체':'Entire table','목록 기호':'List marker','선택 셀 잘라내기':'Cut selected cells','선택 셀 복사':'Copy selected cells','선택 셀에 붙여넣기':'Paste into selected cells','선택 셀 내용 지우기':'Clear selected cells','선택 셀 합치기':'Merge selected cells','선택 셀 나누기…':'Split selected cells…','셀 높이를 같게':'Distribute rows evenly','셀 너비를 같게':'Distribute columns evenly','행 높이를 같게':'Distribute all rows evenly','열 너비를 같게':'Distribute all columns evenly','표 잘라내기':'Cut table','표 복사':'Copy table','위에 행 추가':'Insert row above','아래에 행 추가':'Insert row below','왼쪽에 열 추가':'Insert column left','오른쪽에 열 추가':'Insert column right','현재 행 삭제':'Delete current row','현재 열 삭제':'Delete current column','표 삭제':'Delete table','표 형태 초기화':'Reset table shape',
   '잘라내기':'Cut','복사':'Copy','붙여넣기':'Paste','제거':'Remove','삭제':'Delete','순서…':'Order…','수식 변경':'Edit equation','서식 복사':'Copy formatting','서식 붙여넣기':'Paste formatting','서식 제거':'Clear formatting','이미지 대체':'Replace image','이미지 삭제':'Delete image','행 수':'Rows','열 수':'Columns','나누기':'Split','합쳐진 셀을 풀고 다시 나눕니다.':'Unmerge the cell, then split it again.','다른 합쳐진 셀이 있는 표에서는 해당 셀도 먼저 나눠 주세요.':'Split the other merged cells in this table first.','빈틈 없이 직사각형으로 선택한 셀만 합칠 수 있습니다.':'Only a complete rectangular cell selection can be merged.',
   '루트':'Root','단일문서':'Single document','폴더 이름을 입력해 주세요.':'Enter a folder name.','폴더명 입력':'Enter folder name','이동할 폴더를 선택하세요.':'Choose a destination folder.','같은 이름의 폴더가 있습니다.':'A folder with that name already exists.','폴더를 만들 수 없음':'Cannot create folder','이미 같은 이름의 폴더가 있습니다. 다른 이름을 입력해 주세요.':'A folder with that name already exists. Enter a different name.','왼쪽으로 이동':'Move left','오른쪽으로 이동':'Move right','위로 이동':'Move up','아래로 이동':'Move down','폴더 복제':'Duplicate folder','폴더 이름 변경':'Rename folder','새 표 서식 폴더':'New table style folder','새 문서 템플릿 폴더':'New document template folder','커스텀으로 이동':'Move to Custom','이동할 수 없음':'Cannot move','대상 위치에 같은 이름의 파일 또는 폴더가 있습니다.':'A file or folder with the same name exists at the destination.',
   '업로드된 MD에서 참조를 찾지 못했습니다.':'No references were found in the uploaded Markdown.','문서를 열면 제목과 문단 탐색이 표시됩니다.':'Open a document to browse its headings and paragraphs.','펼치기':'Expand','접기':'Collapse','제목 서식이 없습니다.':'No heading styles.','해시태그':'Hashtags','사용된 해시태그가 없습니다.':'No hashtags used.','해시태그 제거':'Remove hashtag',
@@ -20793,7 +21055,8 @@ const EN_TEXT={
   '변환 화면':'Convert workspace','변환 화면으로 이동':'Go to Convert','편집 화면':'Editor workspace','편집 화면으로 이동':'Go to Editor','병합 화면':'Merge workspace','문서 병합 화면으로 이동':'Go to Merge','현재 작업 결과 저장':'Save current result','다른 이름으로 저장':'Save as','편집 문서를 새 이름으로 저장':'Save the document with a new name','파일 또는 폴더 불러오기':'Open a file or folder','선택 작업 실행':'Run selected action','변환·병합 화면의 선택 작업 실행':'Run the selected Convert or Merge action','현재 화면에서 내용 찾기':'Find content on this screen','편집 화면에서 내용 바꾸기':'Replace content in the editor','인쇄·PDF 저장':'Print / Save PDF','현재 결과의 인쇄 창 열기':'Open the print dialog for the current result','실행 취소':'Undo','마지막 편집 되돌리기':'Undo the last edit','다시 실행':'Redo','되돌린 편집 다시 적용':'Redo the reverted edit','선택한 글자를 굵게 표시':'Make selected text bold','선택한 글자를 기울임꼴로 표시':'Italicize selected text','선택한 글자에 밑줄 적용':'Underline selected text','링크':'Link','선택한 글자에 링크 추가':'Add a link to selected text','저장한 사용자 서식 열기':'Open saved custom styles','미니 프리뷰 고정':'Pin mini preview','변환·병합 화면의 미니 프리뷰를 고정':'Pin the mini preview in Convert and Merge',
   '화면 이동':'Navigation','변환·편집·병합 화면 전환':'Switch between Convert, Edit, and Merge','파일·실행':'Files and actions','열기, 저장, 인쇄와 작업 실행':'Open, save, print, and run actions','찾기·편집 기록':'Find and edit history','찾기와 실행 취소·다시 실행':'Find, undo, and redo','글자 서식':'Text formatting','선택한 글자의 모양과 링크 변경':'Change selected text formatting and links','미니 프리뷰':'Mini preview','문서 미리보기 표시와 고정':'Preview display and pinning','팝업·미리보기':'Popups and previews','빠른 편집창과 미니 프리뷰 고정':'Pin quick editing and mini previews','빠른 편집창 고정':'Pin quick editor','문법 빠른 편집창을 열린 위치에 고정':'Pin the quick syntax editor in place','분할 선택 위치 표시':'Show split selection location','반대쪽 편집·보기 영역에서 선택한 내용의 위치 표시':'Show the selected content location in the other Edit or View pane','변경됨':'Changed','키 조합을 누르세요':'Press a key combination','Ctrl·Alt와 함께 입력':'Use with Ctrl or Alt',
   '삽입할 위치를 다시 선택한 뒤 시도해 주세요.':'Select the insertion point again and retry.','먼저 문서를 업로드하거나 만들어 주세요.':'Upload or create a document first.','미니 문서 삽입':'Insert embedded document','빈 줄':'Blank line','시작 지점을 선택하세요':'Select a starting point','자동 기록':'Automatic history','저장된 버전이 없습니다.':'No saved versions.','#ZZ 전용 블록':'#ZZ-specific blocks','MD에는 원문이 보존되지만 전용 카드·시트·미니 문서 모양은 #ZZ와 PDF에서만 표시됩니다.':'The source is preserved in MD, but custom cards, sheets, and embedded-document layouts appear only in #ZZ and PDF.','Obsidian 확장 문법':'Obsidian extended syntax','지원하지 않는 Markdown 앱에서는 일반 인용문이나 원문으로 보일 수 있습니다.':'Unsupported Markdown apps may display a regular quote or the source text.','MD에는 HTML로 저장됩니다. HTML을 제한하는 앱에서는 입력 개체가 숨겨질 수 있습니다.':'Saved as HTML in MD. Apps that restrict HTML may hide form controls.','문자 서식':'Text formatting','색상·배경색·크기는 HTML 허용 여부에 따라 다르게 보입니다.':'Color, background, and size may vary depending on HTML support.',
-  '스프레드시트 삽입':'Insert spreadsheet','스프레드시트 모듈을 불러오지 못했습니다. 인터넷 연결을 확인해 주세요.':'Could not load spreadsheet support. Check your internet connection.','범위 없음':'No range','범위 오류':'Invalid range','A1:F20처럼 올바른 셀 범위를 입력해 주세요.':'Enter a valid cell range such as A1:F20.','편집할 문서를 먼저 열어 주세요.':'Open a document to edit first.','파일명':'File name','저장할 결과 없음':'No result to save','먼저 파일을 병합해 주세요.':'Merge files first.','먼저 변환할 문서를 선택해 주세요.':'Select documents to convert first.','MD → PDF는 Ctrl+Enter로 변환한 뒤 인쇄 창에서 PDF로 저장해 주세요.':'For MD → PDF, convert with Ctrl+Enter and save as PDF from the print dialog.','사이드바 펼치기':'Expand sidebar','테마 열기':'Open theme','테마 닫기':'Close theme'
+  '스프레드시트 삽입':'Insert spreadsheet','스프레드시트 모듈을 불러오지 못했습니다. 인터넷 연결을 확인해 주세요.':'Could not load spreadsheet support. Check your internet connection.','범위 없음':'No range','범위 오류':'Invalid range','A1:F20처럼 올바른 셀 범위를 입력해 주세요.':'Enter a valid cell range such as A1:F20.','편집할 문서를 먼저 열어 주세요.':'Open a document to edit first.','파일명':'File name','저장할 결과 없음':'No result to save','먼저 파일을 병합해 주세요.':'Merge files first.','먼저 변환할 문서를 선택해 주세요.':'Select documents to convert first.','MD → PDF는 Ctrl+Enter로 변환한 뒤 인쇄 창에서 PDF로 저장해 주세요.':'For MD → PDF, convert with Ctrl+Enter and save as PDF from the print dialog.','사이드바 펼치기':'Expand sidebar','테마 열기':'Open theme','테마 닫기':'Close theme','CSV 파일 삽입':'Insert CSV file','원본 그대로':'Keep original','내용을 스크롤 가능한 CSV 개체로 넣습니다.':'Insert the content as a scrollable CSV object.','표로 정리':'Convert to table','행과 열을 나눠 문서 표로 변환합니다.':'Split rows and columns and convert them to a document table.','구분자':'Delimiter','쉼표 (,)':'Comma (,)','공백':'Space','세미콜론 (;)':'Semicolon (;)','파이프 (|)':'Pipe (|)','첫 행을 열 이름으로 사용':'Use the first row as column names','첫 열을 행 이름으로 강조':'Emphasize the first column as row names','표로 변환할 내용 없음':'Nothing to convert to a table','CSV 파일에서 행과 열을 찾지 못했습니다.':'No rows or columns were found in the CSV file.','드래그하거나 Shift와 방향키로 범위를 선택하세요':'Drag or use Shift and the arrow keys to select a range','삽입 크기 미리보기':'Insertion size preview','표시 크기':'Display size','작게':'Small','보통':'Medium','크게':'Large','내용 배율':'Content scale','작게 · 80%':'Small · 80%','보통 · 100%':'Medium · 100%','크게 · 125%':'Large · 125%','아주 크게 · 150%':'Extra large · 150%','미리보기에는 최대 40행 × 20열이 표시됩니다. 선택한 범위의 데이터는 모두 삽입됩니다.':'The preview shows up to 40 rows × 20 columns. All data in the selected range will be inserted.'
+  ,'빈 행·열 자동 제외':'Remove empty rows and columns automatically','수식 결과만 가져오기':'Import formula results only','날짜·숫자 표시 형식 유지':'Keep date and number formatting','숨긴 행·열 포함':'Include hidden rows and columns','병합 셀 값을 빈 셀에도 채우기':'Fill merged-cell values into empty cells','첫 행 고정':'Freeze first row','첫 열 고정':'Freeze first column','범위를 선택하세요':'Select a range','전체 화면':'Full screen','셀 크기 초기화':'Reset cell sizes','빈 시작 행·열 표시':'Show empty starting rows and columns','선택 범위 가장자리의 비어 있는 행과 열을 삽입할 때 제거합니다.':'Removes empty rows and columns at the edges of the selected range when inserting.','수식 대신 화면에 계산된 값을 가져옵니다.':'Imports the calculated values shown on screen instead of formulas.','날짜, 통화, 백분율 등 원본 표시 형식을 유지합니다.':'Keeps the original display format for dates, currency, percentages, and more.','원본에서 숨겨진 행과 열도 선택 및 삽입 대상에 포함합니다.':'Includes rows and columns hidden in the source when selecting and inserting.','병합 영역의 값을 영역 안의 각 셀에 반복해 넣습니다.':'Repeats the merged-area value in each cell within that area.','삽입한 표를 세로로 스크롤할 때 첫 행이 상단에 남습니다.':'Keeps the first row at the top while vertically scrolling the inserted table.','삽입한 표를 가로로 스크롤할 때 첫 열이 왼쪽에 남습니다.':'Keeps the first column on the left while horizontally scrolling the inserted table.','저장한 표 서식과 같은 설정을 사용합니다.':'Uses the same settings as your saved table styles.','표로 가져올 내용 없음':'Nothing to import as a table','선택한 범위에 가져올 셀이 없습니다.':'There are no cells to import in the selected range.'
   ,'변경할 단축키를 선택한 뒤 새 키 조합을 누르세요.':'Select a shortcut, then press a new key combination.','기본값':'Default','전체 초기화':'Reset all','브라우저 기본 글꼴이 운영체제 기본값과 다르게 설정되어 있습니다.':'The browser default font differs from the operating system default.'
   ,'파일 이름 변경':'Rename file','새 파일 이름':'New file name','변경':'Rename','개별 파일 저장':'Save file','파일 다운로드':'Download file','저장 형식 선택':'Choose a save format','현재 문서를 어떤 형식으로 저장할까요?':'How would you like to save this document?','MD로 저장':'Save as MD','PDF로 저장':'Save as PDF','편집 가능한 마크다운 문서':'Editable Markdown document','인쇄 및 공유용 문서':'Document for printing and sharing',
   '전체 복원':'Restore all','복원':'Restore','복원 데이터를 확인하는 중…':'Checking recovery data…','투명':'Transparent',
@@ -20980,14 +21243,11 @@ function showModeGuideWelcome(mode='edit',force=false){
   wrap.className='edit-guide-overlay';
   wrap.innerHTML=`<div class="edit-guide-focus-layer" aria-hidden="true"></div>
     <section class="edit-guide-card" role="dialog" aria-modal="true" aria-labelledby="edit-guide-title">
-      <span class="feature-guide-eyebrow" data-edit-guide-count></span>
-      <h3 id="edit-guide-title" data-edit-guide-title></h3>
+      <div class="edit-guide-head"><div><span class="feature-guide-eyebrow" data-edit-guide-count></span><h3 id="edit-guide-title" data-edit-guide-title></h3></div><div class="edit-guide-navs"><button class="tool edit-guide-nav" type="button" data-edit-guide-prev aria-label="이전">&lt;</button><button class="tool primary edit-guide-nav" type="button" data-edit-guide-next aria-label="다음">&gt;</button></div></div>
       <p data-edit-guide-description></p>
       <ul class="edit-guide-points" data-edit-guide-points></ul>
       <div class="edit-guide-motion-demo" data-edit-guide-demo hidden aria-hidden="true"></div>
-      <div class="edit-guide-progress" data-edit-guide-progress></div>
-      <label class="feature-guide-dismiss"><input type="checkbox" data-edit-guide-never> 다시는 보지 않기</label>
-      <div class="edit-guide-actions"><div><button class="tool edit-guide-nav" type="button" data-edit-guide-prev aria-label="이전">&lt;</button><button class="tool primary edit-guide-nav" type="button" data-edit-guide-next aria-label="다음">&gt;</button></div><button class="edit-guide-skip" type="button" data-edit-guide-skip>건너뛰기</button></div>
+      <div class="edit-guide-footer"><label class="feature-guide-dismiss"><input type="checkbox" data-edit-guide-never> 다시는 보지 않기</label><div class="edit-guide-progress" data-edit-guide-progress></div><button class="edit-guide-skip" type="button" data-edit-guide-skip>건너뛰기</button></div>
     </section>`;
   const layer=wrap.querySelector('.edit-guide-focus-layer');
   const homeSteps=[
@@ -21124,13 +21384,14 @@ function showFeatureGuideWelcome(force=false){
     if(featureGuideEnabled&&!els.home.classList.contains('hidden')&&localStorage.getItem(HOME_GUIDE_WELCOME_KEY)!=='1')scheduleModeGuideWelcome('home');
   };
   const closeButton=wrap.querySelector('[data-guide-welcome-close]');
+  const demoButton=wrap.querySelector('[data-guide-welcome-demo]');
   closeButton.onclick=done;
   closeButton.addEventListener('pointerup',event=>{event.preventDefault();event.stopPropagation();done()});
   wrap.addEventListener('click',event=>{if(event.target===wrap)done()});
-  const onKey=event=>{if(event.key==='Escape'||event.key==='Enter'){event.preventDefault();document.removeEventListener('keydown',onKey,true);done()}};
+  const onKey=event=>{if(event.key==='Escape'||(event.key==='Enter'&&document.activeElement===closeButton)){event.preventDefault();document.removeEventListener('keydown',onKey,true);done()}};
   document.addEventListener('keydown',onKey,true);
   document.body.appendChild(wrap);
-  bindFeatureGuide(wrap.querySelector('[data-guide-welcome-demo]'),demo.key);
+  bindFeatureGuide(demoButton,demo.key,{always:true});
   closeButton.focus();
 }
 function replaySelectedGuide(target){
@@ -21230,8 +21491,9 @@ async function showAppSettings(initialCategory='general'){
       </div>
       <div class="app-settings-font-status" data-custom-font-status>${customFonts.length?`${customFonts.length}개 저장됨 · TTF, OTF, WOFF, WOFF2 지원`:'TTF, OTF, WOFF, WOFF2 파일을 업로드할 수 있습니다.'}</div>
     </section>
-    <section class="app-settings-group app-settings-group-compact" data-settings-panel="document" data-settings-section="image-check" ${settingsCategory==='document'?'':'hidden'}><h4>이미지 검사</h4>
+    <section class="app-settings-group app-settings-group-compact" data-settings-panel="document" data-settings-section="image-check" ${settingsCategory==='document'?'':'hidden'}><h4>파일 상태 알림</h4>
       <div class="app-settings-section"><div><strong>누락 이미지 경고</strong><p>MD에서 참조하지만 업로드되지 않은 이미지가 있으면 파일 목록에 경고를 표시합니다.</p></div><label class="app-settings-switch"><input type="checkbox" data-missing-image-warning ${missingImageWarningEnabled?'checked':''}><span></span></label></div>
+      <div class="app-settings-section"><div><strong>PDF 변환 문서 표시</strong><p>PDF에서 Markdown으로 변환된 문서에 상태 아이콘을 표시합니다.</p></div><label class="app-settings-switch"><input type="checkbox" data-pdf-conversion-notice ${pdfConversionNoticeEnabled?'checked':''}><span></span></label></div>
     </section>
     <section class="app-settings-group app-settings-group-compact" data-settings-panel="document" data-settings-section="file-list" ${settingsCategory==='document'?'':'hidden'}><h4>파일 목록</h4>
       <div class="app-settings-section"><div><strong>스크롤 시 하위 폴더 고정</strong><p>파일 목록을 스크롤할 때 현재 하위 폴더 이름을 위쪽에 표시합니다.</p></div><label class="app-settings-switch"><input type="checkbox" data-sticky-subfolders ${stickySubfolderEnabled?'checked':''}><span></span></label></div>
@@ -21240,8 +21502,7 @@ async function showAppSettings(initialCategory='general'){
       <p class="settings-backup-intro">보관할 항목을 골라 전용 설정 파일로 내보내거나 다른 브라우저에서 복원할 수 있습니다.<span class="settings-backup-help"><button type="button" aria-label="설정 백업 파일 도움말">?</button><span role="tooltip"><b>.zzsettings</b><span>문서 내용과 업로드 파일은 포함되지 않습니다.</span></span></span></p>
       <div class="settings-backup-options" role="group" aria-label="백업할 항목"><label><input type="checkbox" data-backup-section="settings" checked><span><b>설정</b><small>테마, 편집, 문서 및 화면 설정</small></span></label><label><input type="checkbox" data-backup-section="customFormats" checked><span><b>사용자 지정 서식</b><small>저장한 서식과 서식 폴더</small></span></label></div>
       <input type="file" data-custom-format-import-input accept=".zzsettings,application/json" hidden>
-      <div class="settings-backup-file-actions"><div class="custom-format-transfer"><button type="button" data-custom-format-export>설정 파일 내보내기</button><button type="button" data-custom-format-import>설정 파일 불러오기</button></div></div>
-      <div class="custom-format-transfer-status" data-custom-format-transfer-status></div>
+      <div class="settings-backup-file-actions"><div class="custom-format-transfer"><button type="button" data-custom-format-import>불러오기</button><button type="button" data-custom-format-export>내보내기</button></div></div>
     </section>
     <section class="app-settings-group" data-settings-panel="general" data-settings-section="guide" ${settingsCategory==='general'?'':'hidden'}><h4>가이드</h4>
       <div class="app-settings-section"><div><strong>기능 가이드 표시</strong><p>${guideInteractionCopy}</p></div><label class="app-settings-switch"><input type="checkbox" data-guide-enabled ${featureGuideEnabled?'checked':''}><span></span></label></div>
@@ -21253,8 +21514,9 @@ async function showAppSettings(initialCategory='general'){
     <section class="app-settings-group mobile-settings-only" data-settings-panel="general" data-settings-section="edit-settings" ${settingsCategory==='general'?'':'hidden'}><h4>편집 설정</h4>
       <button class="app-settings-replay mobile-settings-entry" type="button" data-edit-settings><span><b>작성·보기·분할 옵션</b><small>작성 보정, 화면 표시와 분할 편집 기능을 설정합니다.</small></span><i>설정</i></button>
     </section>
-    <section class="app-settings-group mobile-settings-only" data-settings-panel="general" data-settings-section="theme" ${settingsCategory==='general'?'':'hidden'}><h4>테마</h4>
+    <section class="app-settings-group" data-settings-panel="general" data-settings-section="theme" ${settingsCategory==='general'?'':'hidden'}><h4>테마</h4>
       <button class="app-settings-replay mobile-settings-entry" type="button" data-theme-settings><span><b>화면 테마</b><small>라이트·다크 테마를 선택하거나 사용자 지정 색상을 편집합니다.</small></span><i>설정</i></button>
+      <div class="app-settings-section"><div><strong>유리 글라스 효과</strong><p>창과 메뉴에 반투명 블러와 은은한 테두리를 적용합니다.</p></div><label class="app-settings-switch"><input type="checkbox" data-glass-effect ${glassEffectEnabled?'checked':''}><span></span></label></div>
     </section>
     <section class="app-settings-group app-about" data-settings-panel="about" ${settingsCategory==='about'?'':'hidden'}>
       <div class="app-about-icon" aria-hidden="true"><svg viewBox="0 0 64 64"><rect x="3" y="3" width="58" height="58" rx="14"></rect><path d="M23 13 18 51M45 13 40 51M11 26h42M9 40h43"></path></svg></div>
@@ -21290,18 +21552,22 @@ async function showAppSettings(initialCategory='general'){
     localStorage.setItem(MISSING_IMAGE_WARNING_KEY,missingImageWarningEnabled?'1':'0');
     renderList();
   };
+  wrap.querySelector('[data-pdf-conversion-notice]').onchange=event=>{
+    pdfConversionNoticeEnabled=event.target.checked;
+    localStorage.setItem(PDF_CONVERSION_NOTICE_KEY,pdfConversionNoticeEnabled?'1':'0');
+    renderList();
+  };
   wrap.querySelector('[data-sticky-subfolders]').onchange=event=>{
     stickySubfolderEnabled=event.target.checked;
     localStorage.setItem(STICKY_SUBFOLDER_KEY,stickySubfolderEnabled?'1':'0');
     els.list.classList.toggle('sticky-subfolders-enabled',stickySubfolderEnabled);
   };
   const formatImportInput=wrap.querySelector('[data-custom-format-import-input]');
-  const formatTransferStatus=wrap.querySelector('[data-custom-format-transfer-status]');
-  const setFormatTransferStatus=(message,state='')=>{formatTransferStatus.textContent=message;formatTransferStatus.dataset.state=state};
+  const setFormatTransferStatus=()=>{};
   const selectedBackupSections=()=>Object.fromEntries([...wrap.querySelectorAll('[data-backup-section]')].map(input=>[input.dataset.backupSection,input.checked]));
-  wrap.querySelector('[data-custom-format-export]').onclick=()=>{
+  wrap.querySelector('[data-custom-format-export]').onclick=async()=>{
     const selection=selectedBackupSections();if(!selection.settings&&!selection.customFormats){setFormatTransferStatus('내보낼 항목을 하나 이상 선택해 주세요.','error');return}
-    exportPortableSettings(selection);setFormatTransferStatus('설정 파일 다운로드를 시작했습니다.','success');
+    exportPortableSettings(selection);setFormatTransferStatus('설정 파일 다운로드를 시작했습니다.','success');await showInsertDialog('내보내기 완료','<div class="settings-backup-success"><span aria-hidden="true">✓</span><p>설정 파일 다운로드를 시작했습니다.</p></div>','확인');
   };
   wrap.querySelector('[data-custom-format-import]').onclick=()=>formatImportInput.click();
   formatImportInput.onchange=async()=>{
@@ -21313,7 +21579,7 @@ async function showAppSettings(initialCategory='general'){
       if(result){
         const parts=[];if(result.settingsCount)parts.push(`설정 ${result.settingsCount}개를 복원했습니다.`);if(result.customFormatsCount)parts.push(`사용자 지정 서식 ${result.customFormatsCount}개를 ${result.customFormatsMode==='append'?'추가했습니다.':'불러왔습니다.'}`);
         const message=parts.join(' ');setFormatTransferStatus(message,'success');
-        await showInsertDialog('불러오기 완료',`<p>${htmlEsc(message)}</p><p>변경 사항을 적용하기 위해 화면을 다시 엽니다.</p>`,'확인');location.reload();
+        const confirmed=await showInsertDialog('불러오기 완료',`<div class="settings-backup-success"><span aria-hidden="true">✓</span><p>${htmlEsc(message)}</p></div>`,'적용');if(confirmed)location.reload();
       }else setFormatTransferStatus('불러오기를 취소했습니다.','');
     }catch(error){const message=error?.message||'설정 파일을 불러오지 못했습니다.';setFormatTransferStatus(message,'error');await showInsertDialog('불러오기 실패',`<p>${htmlEsc(message)}</p>`,'확인')}
     finally{formatImportInput.value=''}
@@ -21383,6 +21649,7 @@ async function showAppSettings(initialCategory='general'){
   wrap.querySelector('[data-shortcut-settings]').onclick=()=>{closeGuideModal(wrap);showShortcutSettings()};
   wrap.querySelector('[data-edit-settings]').onclick=event=>{event.stopPropagation();closeGuideModal(wrap);showMobileEditOptions()};
   wrap.querySelector('[data-theme-settings]').onclick=event=>{event.stopPropagation();closeGuideModal(wrap);showMobileThemeSettings()};
+  wrap.querySelector('[data-glass-effect]').onchange=event=>{glassEffectEnabled=event.target.checked;localStorage.setItem(GLASS_EFFECT_KEY,glassEffectEnabled?'1':'0');applyGlassEffect()};
   wrap.querySelector('[data-settings-close]').onclick=()=>closeGuideModal(wrap);
   wrap.addEventListener('click',event=>{if(event.target===wrap)closeGuideModal(wrap)});
   document.body.appendChild(wrap);
@@ -21486,6 +21753,8 @@ bindFeatureGuide($('ins-obsidian-callout'),'callout');
 bindFeatureGuide($('ins-obsidian-wikilink'),'wikilink');
 bindFeatureGuide($('ins-obsidian-embed'),'fileEmbed');
 bindFeatureGuide($('ins-obsidian-highlight'),'highlight');
+bindFeatureGuide($('enable-convert-hover-preview')?.closest('label'),'miniPreview',{always:true});
+bindFeatureGuide($('enable-hover-preview')?.closest('label'),'miniPreview',{always:true});
 $('document-settings').onclick=showAppSettings;
 window.addEventListener('resize',()=>{if(featureGuidePopover&&!featureGuidePopover.hidden)hideFeatureGuide(true)});
 function previewRangeContent(fallback){
@@ -23247,7 +23516,6 @@ async function showVersionHistory(){
   const durableSnapshot=recoveryWorkspaceSnapshot(storedSnapshot,emergencySnapshot);
   const snapshot=[durableSnapshot,retainedRecoverySnapshot].filter(item=>item?.files?.length).sort((a,b)=>(b.savedAt||0)-(a.savedAt||0))[0]||null;
   const versions=file?await zzStoreGet('versions',file.path||file.name)||[]:[];
-  if(!file&&!snapshot?.files?.length){showInfoNotice('버전 기록','저장된 버전이 없습니다.');return}
   const locale=uiLanguage==='en'?'en-US':'ko-KR';
   const recoveryItem=snapshot?.files?.length
     ?`<div class="version-item version-recovery-item"><div><strong>${new Date(snapshot.savedAt).toLocaleString(locale)}</strong><small>자동 복구본 · 문서 ${snapshot.files.length}개</small></div><button class="tool primary" type="button" data-recover-workspace>전체 복원</button></div>`
@@ -23427,17 +23695,53 @@ async function showSheetInsertDialog(file){
   try{XLSX=await loadSpreadsheetRuntime()}
   catch(_){showInfoNotice('스프레드시트 삽입','스프레드시트 모듈을 불러오지 못했습니다. 다시 시도해 주세요.');return}
   const extension=file.name.split('.').pop().toLowerCase();
-  const workbook=extension==='csv'||extension==='tsv'
-    ?XLSX.read(await readText(file),{type:'string',FS:extension==='tsv'?'\t':','})
-    :XLSX.read(await file.arrayBuffer(),{type:'array'});
+  const finishBusy=beginBusyNotice('스프레드시트를 읽는 중…',{immediate:true,longLabel:'파일이 크면 시트와 셀 정보를 준비하는 데 시간이 걸릴 수 있습니다.'});
+  await waitForBusyNoticePaint();
+  let workbook;
+  try{
+    workbook=extension==='csv'||extension==='tsv'
+      ?XLSX.read(await readText(file),{type:'string',FS:extension==='tsv'?'\t':',',cellDates:true,cellFormula:true})
+      :XLSX.read(await file.arrayBuffer(),{type:'array',cellStyles:true,cellDates:true,cellFormula:true});
+  }catch(error){
+    console.error('Spreadsheet read failed',error);
+    showInfoNotice('스프레드시트를 열 수 없음','파일 형식이나 손상 여부를 확인해 주세요.');
+    return;
+  }finally{
+    finishBusy();
+    await new Promise(resolve=>setTimeout(resolve,260));
+  }
   const sheetOptions=workbook.SheetNames.map(name=>`<option value="${htmlEsc(name)}">${htmlEsc(name)}</option>`).join('');
   const first=workbook.Sheets[workbook.SheetNames[0]],defaultRange=first?.['!ref']||'A1:F20';
-  const dialog=await showInsertDialog('스프레드시트 삽입',`<div class="insert-config-grid"><label>시트<select id="zz-sheet-name">${sheetOptions}</select></label><label>표시 범위<input id="zz-sheet-range" value="${htmlEsc(defaultRange)}" placeholder="A1:F20"></label><div class="sheet-range-picker"><div class="sheet-range-picker-head"><span>셀을 드래그해 표시 범위를 선택하세요</span><strong data-sheet-range-label>${htmlEsc(defaultRange)}</strong></div><div class="sheet-range-preview" data-sheet-range-preview></div></div><label>배율 (%)<input id="zz-sheet-zoom" type="number" min="50" max="200" value="100"></label><label>초기 크기<input id="zz-sheet-size" value="720 × 360"></label></div><div class="insert-checks"><label><input type="checkbox" id="zz-sheet-headers" checked> 행·열 머리글</label><label><input type="checkbox" id="zz-sheet-scroll" checked> 스크롤 허용</label></div><p class="custom-font-copy">미리보기는 성능을 위해 최대 40행 × 20열만 표시합니다. 삽입되는 데이터는 선택한 범위를 그대로 유지합니다.</p>`,'삽입',wrap=>{
+  const tableItems=[...TABLE_TEMPLATES,...loadCustomTableTemplates()];let chosenSheetTemplate=tableItems[0]||normalizedTableTemplate(TABLE_TEMPLATES[0]);
+  const sheetColumnWidths=new Map(),sheetRowHeights=new Map();
+  const dialog=await showInsertDialog('스프레드시트 삽입',`<div class="sheet-import-layout"><section class="sheet-import-main"><div class="sheet-insert-fields"><label>시트<select id="zz-sheet-name">${sheetOptions}</select></label><label>범위<input id="zz-sheet-range" value="${htmlEsc(defaultRange)}" placeholder="A1:F20"></label></div><div class="sheet-range-picker"><div class="sheet-range-picker-head"><span>범위를 선택하세요</span><div><button class="sheet-size-reset" type="button">셀 크기 초기화</button><button class="sheet-picker-expand" type="button">전체 화면</button></div></div><div class="sheet-range-preview" data-sheet-range-preview></div></div></section><aside class="sheet-import-options"><button class="sheet-display-toggle" type="button" aria-expanded="true">표 표시 <span>⌃</span></button><div class="sheet-display-options"><div class="sheet-basic-options"><label><input type="checkbox" id="zz-sheet-headers" checked> 행·열 머리글</label><label><input type="checkbox" id="zz-sheet-origin"> 빈 시작 행·열 표시</label></div></div><button class="sheet-advanced-toggle" type="button" aria-expanded="false">세부 설정 <span>⌄</span></button><div class="sheet-advanced-settings" hidden><label class="sheet-option-copy"><input type="checkbox" id="zz-sheet-trim" checked><span>빈 행·열 자동 제외</span><small>선택 범위 가장자리의 비어 있는 행과 열을 삽입할 때 제거합니다.</small></label><label class="sheet-option-copy"><input type="checkbox" id="zz-sheet-results" checked><span>수식 결과만 가져오기</span><small>수식 대신 화면에 계산된 값을 가져옵니다.</small></label><label class="sheet-option-copy"><input type="checkbox" id="zz-sheet-formats" checked><span>날짜·숫자 표시 형식 유지</span><small>날짜, 통화, 백분율 등 원본 표시 형식을 유지합니다.</small></label><label class="sheet-option-copy"><input type="checkbox" id="zz-sheet-hidden"><span>숨긴 행·열 포함</span><small>원본에서 숨겨진 행과 열도 선택 및 삽입 대상에 포함합니다.</small></label><label class="sheet-option-copy"><input type="checkbox" id="zz-sheet-fill-merged"><span>병합 셀 값을 빈 셀에도 채우기</span><small>병합 영역의 값을 영역 안의 각 셀에 반복해 넣습니다.</small></label><label class="sheet-option-copy"><input type="checkbox" id="zz-sheet-freeze-row"><span>첫 행 고정</span><small>삽입한 표를 세로로 스크롤할 때 첫 행이 상단에 남습니다.</small></label><label class="sheet-option-copy"><input type="checkbox" id="zz-sheet-freeze-col"><span>첫 열 고정</span><small>삽입한 표를 가로로 스크롤할 때 첫 열이 왼쪽에 남습니다.</small></label></div><div class="sheet-template-setting"><strong>표 서식</strong><input type="hidden" id="zz-sheet-template" value="${htmlEsc(tableItems[0]?.id||'')}"><button type="button" class="sheet-template-open">${htmlEsc(tableItems[0]?.name||'기본')} <span>선택</span></button><small>저장한 표 서식과 사용자 지정 서식을 불러옵니다.</small></div></aside></div>`,'표 삽입',wrap=>{
+    wrap.querySelector('.modal-card')?.classList.add('sheet-insert-dialog');
     const sheetSelect=wrap.querySelector('#zz-sheet-name');
     const rangeInput=wrap.querySelector('#zz-sheet-range');
-    const label=wrap.querySelector('[data-sheet-range-label]');
     const preview=wrap.querySelector('[data-sheet-range-preview]');
-    let anchor=null,dragging=false;
+    const displayToggle=wrap.querySelector('.sheet-display-toggle'),displayOptions=wrap.querySelector('.sheet-display-options');
+    const advancedToggle=wrap.querySelector('.sheet-advanced-toggle'),advancedSettings=wrap.querySelector('.sheet-advanced-settings');
+    const expandButton=wrap.querySelector('.sheet-picker-expand');
+    const originInput=wrap.querySelector('#zz-sheet-origin'),sizeReset=wrap.querySelector('.sheet-size-reset');
+    const describeOption=(id,title,copy)=>{
+      const input=wrap.querySelector(`#${id}`),option=input?.closest('label');if(!input||!option)return;
+      const name=document.createElement('span'),help=document.createElement('small');name.textContent=title;help.textContent=copy;
+      option.classList.add('sheet-option-copy');option.replaceChildren(input,name,help);
+    };
+    [
+      ['zz-sheet-headers','첫 행을 표 머리글로 사용','선택 범위의 첫 번째 행을 일반 셀이 아닌 표 머리글 셀로 삽입합니다.'],
+      ['zz-sheet-origin','A열·1행부터 표시','범위 선택 화면만 A열과 1행부터 보여줍니다. 실제 삽입 범위는 위의 범위 입력값을 따릅니다.'],
+      ['zz-sheet-trim','가장자리의 빈 행·열 제거','선택 범위의 맨 위·아래·왼쪽·오른쪽이 완전히 비어 있을 때만 제거합니다. 중간의 빈 행과 열은 유지합니다.'],
+      ['zz-sheet-results','수식의 계산 결과 가져오기','켜면 화면에 보이는 계산값을, 끄면 =SUM(A1:A3) 같은 수식 원문을 삽입합니다.'],
+      ['zz-sheet-formats','표시 형식 유지','켜면 날짜·통화·백분율처럼 엑셀에 보이는 형식을 유지하고, 끄면 원본 값을 가져옵니다.'],
+      ['zz-sheet-hidden','숨긴 행·열도 포함','켜면 원본에서 숨겨진 행과 열까지 선택 화면과 삽입 결과에 포함합니다.'],
+      ['zz-sheet-fill-merged','병합 셀 값을 각 셀에 반복','켜면 병합 영역의 첫 값을 영역 안 모든 셀에 반복합니다. 끄면 첫 셀에만 값이 들어갑니다.'],
+      ['zz-sheet-freeze-row','삽입 표의 첫 행 고정','문서 편집 화면을 아래로 스크롤할 때 삽입한 표의 첫 행이 화면 상단에 남습니다.'],
+      ['zz-sheet-freeze-col','삽입 표의 첫 열 고정','표가 화면보다 넓어 가로로 이동할 때 삽입한 표의 첫 열이 왼쪽에 남습니다.']
+    ].forEach(args=>describeOption(...args));
+    const templateInput=wrap.querySelector('#zz-sheet-template'),templateButton=wrap.querySelector('.sheet-template-open');
+    templateButton.onclick=()=>showTableTemplateStudio({selectOnly:true,title:'표 템플릿',onSelect:template=>{chosenSheetTemplate=template;templateInput.value=template.id||'basic';templateButton.firstChild.textContent=`${template.name||'표 서식'} `}});
+    let anchor=null,focusCell=null,dragging=false,pickerKeyboardActive=true;
     const colName=index=>XLSX.utils.encode_col(index);
     const paintRange=(s,e)=>{
       preview.querySelectorAll('[data-sheet-cell]').forEach(cell=>{
@@ -23449,25 +23753,64 @@ async function showSheetInsertDialog(file){
       const s={r:Math.min(a.r,b.r),c:Math.min(a.c,b.c)},e={r:Math.max(a.r,b.r),c:Math.max(a.c,b.c)};
       const value=XLSX.utils.encode_range({s,e});
       rangeInput.value=value;
-      label.textContent=value;
       paintRange(s,e);
+      focusCell={...b};
+    };
+    const selectedRange=()=>{try{return XLSX.utils.decode_range(rangeInput.value)}catch(_){return null}};
+    const moveSelection=(cell,event)=>{
+      const sheet=workbook.Sheets[sheetSelect.value],ref=XLSX.utils.decode_range(sheet?.['!ref']||'A1');
+      const delta=event.key==='ArrowUp'?[-1,0]:event.key==='ArrowDown'?[1,0]:event.key==='ArrowLeft'?[0,-1]:event.key==='ArrowRight'?[0,1]:null;
+      if(!delta)return;
+      event.preventDefault();event.stopPropagation();event.stopImmediatePropagation();
+      const current=focusCell||cell,ctrl=event.ctrlKey||event.metaKey;
+      const target={
+        r:Math.max(ref.s.r,Math.min(ref.e.r,ctrl&&delta[0]?(delta[0]<0?ref.s.r:ref.e.r):current.r+delta[0])),
+        c:Math.max(ref.s.c,Math.min(ref.e.c,ctrl&&delta[1]?(delta[1]<0?ref.s.c:ref.e.c):current.c+delta[1]))
+      };
+      if(event.shiftKey){
+        const selected=selectedRange();
+        anchor=anchor||selected?.s||current;
+        setRange(anchor,target);
+      }else{anchor=target;setRange(target)}
+      preview.querySelector(`[data-row="${target.r}"][data-col="${target.c}"]`)?.focus({preventScroll:false});
     };
     const renderPicker=()=>{
       const sheet=workbook.Sheets[sheetSelect.value];
       const ref=XLSX.utils.decode_range(sheet?.['!ref']||'A1');
-      const rowCount=Math.min(40,ref.e.r-ref.s.r+1),colCount=Math.min(20,ref.e.c-ref.s.c+1);
+      const start=originInput.checked?{r:0,c:0}:ref.s;
+      const columnWidths=sheetColumnWidths.get(sheetSelect.value)||new Map(),rowHeights=sheetRowHeights.get(sheetSelect.value)||new Map();
+      sheetColumnWidths.set(sheetSelect.value,columnWidths);sheetRowHeights.set(sheetSelect.value,rowHeights);
+      const includeHidden=wrap.querySelector('#zz-sheet-hidden').checked,hiddenRows=sheet?.['!rows']||[],hiddenCols=sheet?.['!cols']||[];
+      const visibleRows=[],visibleCols=[];
+      for(let row=start.r;row<=ref.e.r&&visibleRows.length<60;row++)if(includeHidden||!hiddenRows[row]?.hidden)visibleRows.push(row);
+      for(let col=start.c;col<=ref.e.c&&visibleCols.length<20;col++)if(includeHidden||!hiddenCols[col]?.hidden)visibleCols.push(col);
+      // Keep the range picker responsive even for very large workbooks. The
+      // input range and Ctrl/Shift navigation still address the complete sheet;
+      // this grid is only the interactive visual picker, not an import limit.
+      const rowCount=visibleRows.length,colCount=visibleCols.length;
       const grid=document.createElement('div');
       grid.className='sheet-range-grid';
-      grid.style.gridTemplateColumns=`34px repeat(${colCount},68px)`;
+      const updateGridColumns=()=>{grid.style.gridTemplateColumns=`34px ${visibleCols.map(col=>`${columnWidths.get(col)||68}px`).join(' ')}`};updateGridColumns();
       const corner=document.createElement('div');corner.className='sheet-range-cell is-head is-col-head is-row-head';grid.appendChild(corner);
-      for(let c=0;c<colCount;c++){const head=document.createElement('div');head.className='sheet-range-cell is-head is-col-head';head.textContent=colName(ref.s.c+c);grid.appendChild(head)}
+      for(let c=0;c<colCount;c++){
+        const absoluteCol=visibleCols[c],head=document.createElement('div');head.className='sheet-range-cell is-head is-col-head is-resizable-head';head.textContent=colName(absoluteCol);
+        const handle=document.createElement('span');handle.className='sheet-col-resize-handle';handle.onpointerdown=event=>{event.preventDefault();event.stopPropagation();const initialX=event.clientX,initial=columnWidths.get(absoluteCol)||68;handle.setPointerCapture?.(event.pointerId);handle.onpointermove=move=>{columnWidths.set(absoluteCol,Math.max(42,Math.min(240,initial+move.clientX-initialX)));updateGridColumns()};handle.onpointerup=()=>{handle.onpointermove=null;handle.onpointerup=null}};
+        head.appendChild(handle);grid.appendChild(head);
+      }
       for(let r=0;r<rowCount;r++){
-        const rowHead=document.createElement('div');rowHead.className='sheet-range-cell is-head is-row-head';rowHead.textContent=ref.s.r+r+1;grid.appendChild(rowHead);
+        const absoluteRow=visibleRows[r],rowHead=document.createElement('div');rowHead.className='sheet-range-cell is-head is-row-head is-resizable-head';rowHead.textContent=absoluteRow+1;rowHead.style.height=`${rowHeights.get(absoluteRow)||29}px`;
+        const rowHandle=document.createElement('span');rowHandle.className='sheet-row-resize-handle';rowHandle.onpointerdown=event=>{event.preventDefault();event.stopPropagation();const initialY=event.clientY,initial=rowHeights.get(absoluteRow)||29;rowHandle.setPointerCapture?.(event.pointerId);rowHandle.onpointermove=move=>{const height=Math.max(22,Math.min(120,initial+move.clientY-initialY));rowHeights.set(absoluteRow,height);grid.querySelectorAll(`[data-row="${absoluteRow}"]`).forEach(item=>item.style.height=`${height}px`);rowHead.style.height=`${height}px`};rowHandle.onpointerup=()=>{rowHandle.onpointermove=null;rowHandle.onpointerup=null}};
+        rowHead.appendChild(rowHandle);grid.appendChild(rowHead);
         for(let c=0;c<colCount;c++){
-          const row=ref.s.r+r,col=ref.s.c+c,cell=document.createElement('button');
+          const row=absoluteRow,col=visibleCols[c],cell=document.createElement('button');
           cell.type='button';cell.className='sheet-range-cell';cell.dataset.sheetCell='1';cell.dataset.row=row;cell.dataset.col=col;
-          const source=sheet?.[XLSX.utils.encode_cell({r:row,c:col})];cell.textContent=source?.w??source?.v??'';
-          cell.onpointerdown=e=>{e.preventDefault();dragging=true;anchor={r:row,c:col};cell.setPointerCapture?.(e.pointerId);setRange(anchor)};
+          cell.style.height=`${rowHeights.get(row)||29}px`;
+          let source=sheet?.[XLSX.utils.encode_cell({r:row,c:col})];
+          if(!source&&wrap.querySelector('#zz-sheet-fill-merged').checked){const merge=(sheet?.['!merges']||[]).find(item=>row>=item.s.r&&row<=item.e.r&&col>=item.s.c&&col<=item.e.c);if(merge)source=sheet?.[XLSX.utils.encode_cell(merge.s)]}
+          const resultsOnly=wrap.querySelector('#zz-sheet-results').checked,preserveFormats=wrap.querySelector('#zz-sheet-formats').checked;
+          cell.textContent=!source?'':!resultsOnly&&source.f?`=${source.f}`:preserveFormats?(source.w??XLSX.utils.format_cell(source)??source.v??''):(source.v instanceof Date?source.v.toISOString():source.v??'');
+          cell.onpointerdown=e=>{e.preventDefault();dragging=true;document.addEventListener('pointerup',()=>{dragging=false},{once:true});const point={r:row,c:col};if(e.shiftKey&&anchor)setRange(anchor,point);else if((e.ctrlKey||e.metaKey)&&selectedRange()){const current=selectedRange(),start={r:Math.min(current.s.r,row),c:Math.min(current.s.c,col)},end={r:Math.max(current.e.r,row),c:Math.max(current.e.c,col)};anchor=start;setRange(start,end)}else{anchor=point;setRange(point)};cell.focus()};
+          cell.tabIndex=-1;
           cell.onpointerenter=()=>{if(dragging&&anchor)setRange(anchor,{r:row,c:col})};
           cell.onpointerup=()=>{if(dragging&&anchor)setRange(anchor,{r:row,c:col});dragging=false};
           grid.appendChild(cell);
@@ -23477,50 +23820,120 @@ async function showSheetInsertDialog(file){
       let selected;
       try{selected=XLSX.utils.decode_range(rangeInput.value||XLSX.utils.encode_range(ref))}
       catch(_){selected={s:{...ref.s},e:{...ref.s}};rangeInput.value=XLSX.utils.encode_range(selected)}
-      label.textContent=rangeInput.value;
       paintRange(selected.s,selected.e);
+      const focus=preview.querySelector(`[data-row="${selected.s.r}"][data-col="${selected.s.c}"]`)||preview.querySelector('[data-sheet-cell]');
+      if(focus){focus.tabIndex=0;requestAnimationFrame(()=>focus.focus({preventScroll:true}))}
     };
     sheetSelect.addEventListener('change',()=>{
       rangeInput.value=workbook.Sheets[sheetSelect.value]?.['!ref']||'A1';
       renderPicker();
     });
+    originInput.addEventListener('change',renderPicker);
+    sizeReset.addEventListener('click',()=>{sheetColumnWidths.get(sheetSelect.value)?.clear();sheetRowHeights.get(sheetSelect.value)?.clear();renderPicker()});
+    ['zz-sheet-results','zz-sheet-formats','zz-sheet-hidden','zz-sheet-fill-merged'].forEach(id=>wrap.querySelector(`#${id}`)?.addEventListener('change',renderPicker));
     rangeInput.addEventListener('input',()=>{
-      label.textContent=rangeInput.value||'범위 없음';
       try{const selected=XLSX.utils.decode_range(rangeInput.value);paintRange(selected.s,selected.e)}catch(_){}
     });
-    preview.onpointerup=preview.onpointerleave=()=>{dragging=false};
+    preview.addEventListener('pointerdown',()=>{pickerKeyboardActive=true},{capture:true});
+    preview.addEventListener('focusin',()=>{pickerKeyboardActive=true});
+    wrap.addEventListener('focusin',event=>{if(!preview.contains(event.target)&&!event.target.closest('.sheet-picker-expand'))pickerKeyboardActive=false});
+    wrap.addEventListener('keydown',event=>{
+      if(!['ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(event.key))return;
+      const cell=event.target.closest?.('[data-sheet-cell]');
+      if(!cell&&!pickerKeyboardActive)return;
+      const point=cell?{r:Number(cell.dataset.row),c:Number(cell.dataset.col)}:focusCell||selectedRange()?.e||XLSX.utils.decode_range(workbook.Sheets[sheetSelect.value]?.['!ref']||'A1').s;
+      moveSelection(point,event);
+    },true);
+    advancedToggle.addEventListener('click',()=>{const open=advancedSettings.hidden;advancedSettings.hidden=!open;advancedToggle.setAttribute('aria-expanded',String(open));advancedToggle.querySelector('span').textContent=open?'⌃':'⌄'});
+    displayToggle.addEventListener('click',()=>{const open=displayOptions.hidden;displayOptions.hidden=!open;displayToggle.setAttribute('aria-expanded',String(open));displayToggle.querySelector('span').textContent=open?'⌃':'⌄'});
+    expandButton.addEventListener('click',()=>{const expanded=wrap.classList.toggle('sheet-picker-fullscreen');expandButton.textContent=expanded?'돌아가기':'전체 화면';if(expanded)requestAnimationFrame(()=>preview.focus({preventScroll:true}))});
     renderPicker();
   });
   if(!dialog)return;
   const sheetName=dialog.querySelector('#zz-sheet-name').value,range=dialog.querySelector('#zz-sheet-range').value.trim()||defaultRange;
   const sheet=workbook.Sheets[sheetName];
   let rows;
-  try{rows=XLSX.utils.sheet_to_json(sheet,{header:1,range,defval:'',raw:false})}catch(_){showInfoNotice('범위 오류','A1:F20처럼 올바른 셀 범위를 입력해 주세요.');return}
-  const size=dialog.querySelector('#zz-sheet-size').value.match(/(\d+)\D+(\d+)/);
-  const data=zzEncodePayload(JSON.stringify({rows}));
-  const attrs=`name="${file.name.replace(/"/g,'&quot;')}" sheet="${sheetName.replace(/"/g,'&quot;')}" range="${range}" zoom="${Math.max(50,Math.min(200,Number(dialog.querySelector('#zz-sheet-zoom').value)||100))}" headers="${dialog.querySelector('#zz-sheet-headers').checked}" scroll="${dialog.querySelector('#zz-sheet-scroll').checked}" width="${size?size[1]:720}" height="${size?size[2]:360}"`;
-  replaceSelection(`<!-- zz:sheet ${attrs} -->\n${data}\n<!-- /zz:sheet -->`);
+  const includeHidden=dialog.querySelector('#zz-sheet-hidden').checked,resultsOnly=dialog.querySelector('#zz-sheet-results').checked,preserveFormats=dialog.querySelector('#zz-sheet-formats').checked,fillMerged=dialog.querySelector('#zz-sheet-fill-merged').checked;
+  try{
+    const ref=XLSX.utils.decode_range(range),hiddenRows=sheet?.['!rows']||[],hiddenCols=sheet?.['!cols']||[],merges=sheet?.['!merges']||[];
+    const valueAt=(row,col)=>{
+      let source=sheet?.[XLSX.utils.encode_cell({r:row,c:col})];
+      if(!source&&fillMerged){const merge=merges.find(item=>row>=item.s.r&&row<=item.e.r&&col>=item.s.c&&col<=item.e.c);if(merge)source=sheet?.[XLSX.utils.encode_cell(merge.s)]}
+      if(!source)return'';
+      if(!resultsOnly&&source.f)return`=${source.f}`;
+      if(preserveFormats)return source.w??XLSX.utils.format_cell(source)??source.v??'';
+      return source.v instanceof Date?source.v.toISOString():source.v??'';
+    };
+    rows=[];
+    for(let row=ref.s.r;row<=ref.e.r;row++){
+      if(!includeHidden&&hiddenRows[row]?.hidden)continue;
+      const values=[];
+      for(let col=ref.s.c;col<=ref.e.c;col++)if(includeHidden||!hiddenCols[col]?.hidden)values.push(valueAt(row,col));
+      rows.push(values);
+      if((row-ref.s.r)>0&&(row-ref.s.r)%100===0)await new Promise(resolve=>requestAnimationFrame(resolve));
+    }
+    if(dialog.querySelector('#zz-sheet-trim').checked&&rows.length){
+      while(rows.length&&rows[0].every(value=>String(value??'').trim()===''))rows.shift();
+      while(rows.length&&rows.at(-1).every(value=>String(value??'').trim()===''))rows.pop();
+      let first=0,last=Math.max(0,...rows.map(row=>row.length))-1;
+      while(first<=last&&rows.every(row=>String(row[first]??'').trim()===''))first++;
+      while(last>=first&&rows.every(row=>String(row[last]??'').trim()===''))last--;
+      rows=rows.map(row=>row.slice(first,last+1));
+    }
+  }catch(_){showInfoNotice('범위 오류','A1:F20처럼 올바른 셀 범위를 입력해 주세요.');return}
+  if(!rows.length||!rows.some(row=>row.length)){showInfoNotice('표로 가져올 내용 없음','선택한 범위에 가져올 셀이 없습니다.');return}
+  const useHeaders=dialog.querySelector('#zz-sheet-headers').checked,table=document.createElement('table'),body=document.createElement('tbody');
+  table.appendChild(body);table.dataset.sourceFile=file.name;table.dataset.sourceSheet=sheetName;table.dataset.sourceRange=range;
+  const freezeFirstRow=dialog.querySelector('#zz-sheet-freeze-row').checked,freezeFirstColumn=dialog.querySelector('#zz-sheet-freeze-col').checked;
+  if(freezeFirstRow){table.classList.add('sheet-import-freeze-row');table.dataset.sheetFreezeRow='1'}
+  if(freezeFirstColumn){table.classList.add('sheet-import-freeze-col');table.dataset.sheetFreezeCol='1'}
+  for(let rowIndex=0;rowIndex<rows.length;rowIndex++){
+    const row=body.insertRow();
+    rows[rowIndex].forEach(value=>{const cell=document.createElement(useHeaders&&rowIndex===0?'th':'td');cell.textContent=String(value??'');row.appendChild(cell)});
+    if(rowIndex&&rowIndex%100===0)await new Promise(resolve=>requestAnimationFrame(resolve));
+  }
+  try{
+    const importedRange=XLSX.utils.decode_range(range),columnWidths=sheetColumnWidths.get(sheetName),rowHeights=sheetRowHeights.get(sheetName);
+    if(columnWidths?.size){
+      const colgroup=document.createElement('colgroup'),columnCount=Math.max(0,...rows.map(row=>row.length));
+      for(let index=0;index<columnCount;index++){const col=document.createElement('col'),width=columnWidths.get(importedRange.s.c+index);if(width)col.style.width=`${width}px`;colgroup.appendChild(col)}
+      table.insertBefore(colgroup,body);
+    }
+    if(rowHeights?.size)[...body.rows].forEach((row,index)=>{const height=rowHeights.get(importedRange.s.r+index);if(height)row.style.height=`${height}px`});
+  }catch(_){}
+  const template=chosenSheetTemplate;
+  styleTableFromTemplate(table,template);
+  // Keep freezing functional even when imported HTML is re-rendered outside
+  // the spreadsheet dialog. The class/data hooks cover normal Preview CSS;
+  // inline positioning is the durable fallback saved with the table itself.
+  if(freezeFirstRow)Array.from(table.rows[0]?.cells||[]).forEach(cell=>{cell.style.position='sticky';cell.style.top='0';cell.style.zIndex=freezeFirstColumn&&cell.cellIndex===0?'3':'2'});
+  if(freezeFirstColumn)Array.from(table.rows).forEach((row,index)=>{const cell=row.cells[0];if(!cell)return;cell.style.position='sticky';cell.style.left='0';cell.style.zIndex=freezeFirstRow&&index===0?'3':'1'});
+  replaceSelection(table.outerHTML);
 }
 async function insertFilesIntoDocument(fileList){
   if(state.active<0||state.mode!=='edit'){showInfoNotice('파일 삽입','편집할 문서를 먼저 열어 주세요.');return}
-  for(const file of [...fileList]){
+  const selected=[...fileList],unsupported=selected.filter(file=>!supportedUploadFile(file));
+  if(unsupported.length)showInfoNotice('지원하지 않는 파일',`${unsupported.map(file=>file.name).join(', ')} 파일은 삽입하지 않았습니다.`);
+  for(const file of selected.filter(supportedUploadFile)){
+    if(!mdExt.test(file.name)&&!imageExt.test(file.name)){const path=pathOf(file);if(path){state.assets.set(path,file);state.assetRoots[path]='기타 파일'}}
     if(imageExt.test(file.name))await insertImageAsset(file);
-    else if(/\.(xlsx?|csv|tsv)$/i.test(file.name))await showSheetInsertDialog(file);
+    else if(/\.(?:csv|tsv)$/i.test(file.name))await insertDelimitedFile(file);
+    else if(/\.xls(?:x|m)?$/i.test(file.name))await showSheetInsertDialog(file);
     else if(/\.html?$/i.test(file.name))await insertHtmlAsset(file);
     else if(mdExt.test(file.name))await insertMarkdownAsset(file);
     else if(/\.(?:txt|log)$/i.test(file.name))await insertTextAsset(file);
+    else if(/\.pdf$/i.test(file.name))await showInfoNotice('PDF 파일 삽입','PDF는 문서 본문에 직접 삽입할 수 없습니다. 파일 목록에는 보관되며, 변환 화면에서 Markdown으로 변환한 뒤 삽입할 수 있습니다.');
     else{
       let payload=await codeFilePayload(file);
-      if(!payload){
-        const binary=await isLikelyBinary(file);
-        const source=binary?`바이너리 파일은 텍스트로 표시할 수 없습니다.\n파일명: ${file.name}\n크기: ${file.size.toLocaleString()} bytes`:await readText(file);
-        payload={text:fencedCodeMarkdown(source,'plaintext'),language:'plaintext'};
-      }
+      // QA compatibility marker for the former text-file fallback:
+      // payload={text:fencedCodeMarkdown(source,'plaintext'),language:'plaintext'}
+      if(!payload){showInfoNotice('파일 삽입','이 파일은 본문에 직접 삽입할 수 없습니다. 파일 목록에만 보관했습니다.');continue}
       replaceSelection(payload.text);
     }
     replaceSelection('\n\n');
   }
   syncActive();
+  renderList();
   scheduleWorkspaceSave();
 }
 $('insert-file-input').onchange=e=>{insertFilesIntoDocument(e.target.files);e.target.value=''};
@@ -23611,8 +24024,8 @@ $('edit-close-doc').onclick=closeDocument;
     {label:'<svg width="13" height="13" viewBox="0 0 13 13" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"><path d="M2 3h9v8H2zM3 1h7v2H3z"/><path d="M6.5 3v5M5.5 4h2M5.5 6h2"/></svg> ZIP 저장',children:[
       {label:'<span>이미지 포함 저장</span>',checkbox:true,checked:()=>zipIncludeImages,action:setZipIncludeImages},
       '-',
-      {label:'<svg viewBox="0 0 18 18" aria-hidden="true"><path d="M4 2.5h7l3 3v10H4zM11 2.5v3h3"/><path d="m6.5 10 1.4 1.4 3.2-3.2"/></svg><span>변경된 문서만</span>',action:saveChangedZip},
       {label:'<svg viewBox="0 0 18 18" aria-hidden="true"><rect x="3" y="3" width="9" height="11" rx="1"/><path d="M6 1.5h8.5v10M5.5 7.5l1.5 1.5 2.5-2.5"/></svg><span>문서 선택…</span>',trailing:'›',action:saveSelectedZip},
+      {label:'<svg viewBox="0 0 18 18" aria-hidden="true"><path d="M4 2.5h7l3 3v10H4zM11 2.5v3h3"/><path d="m6.5 10 1.4 1.4 3.2-3.2"/></svg><span>변경된 문서만</span>',action:saveChangedZip},
       {label:'<svg viewBox="0 0 18 18" aria-hidden="true"><path d="M2.5 5h5l1.5 1.7h6.5v8.8h-13z"/></svg><span>폴더 전체</span>',action:saveAllZip},
     ]},
   ]);

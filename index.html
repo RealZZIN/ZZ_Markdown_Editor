@@ -32,9 +32,9 @@
     <div class="outline-list" id="outline-list" hidden></div>
     <input type="file" id="folder-input" webkitdirectory directory multiple>
     <input type="file" id="open-document-input" accept=".md,.markdown,text/markdown" multiple>
-    <input type="file" id="file-input" accept=".md,.markdown,.pdf,.py,.pyw,.c,.h,.cc,.cpp,.cxx,.hpp,.java,.js,.mjs,.cjs,.ts,.tsx,.jsx,.html,.htm,.css,.scss,.sass,.less,.json,.jsonc,.xml,.yaml,.yml,.toml,.ini,.cfg,.conf,.sh,.bash,.zsh,.ps1,.bat,.cmd,.sql,.db,.sqlite,.sqlite3,.txt,.log,.csv,.tsv,.go,.rs,.rb,.php,.swift,.kt,.kts,.dart,.lua,.r,.scala,.cs,.vb,.fs,.fsx,.vue,.svelte,.gradle,.properties,.env,.png,.jpg,.jpeg,.gif,.webp,.svg,.bmp" multiple>
+    <input type="file" id="file-input" accept=".md,.markdown,.pdf,.py,.pyw,.c,.h,.cc,.cpp,.cxx,.hpp,.java,.js,.mjs,.cjs,.ts,.tsx,.jsx,.html,.htm,.css,.scss,.sass,.less,.json,.jsonc,.xml,.yaml,.yml,.toml,.ini,.cfg,.conf,.sh,.bash,.zsh,.ps1,.bat,.cmd,.sql,.db,.sqlite,.sqlite3,.txt,.log,.csv,.tsv,.xlsx,.xls,.xlsm,.go,.rs,.rb,.php,.swift,.kt,.kts,.dart,.lua,.r,.scala,.cs,.vb,.fs,.fsx,.vue,.svelte,.gradle,.properties,.env,.png,.jpg,.jpeg,.gif,.webp,.svg,.bmp" multiple>
     <input type="file" id="image-input" accept=".png,.jpg,.jpeg,.gif,.webp,.svg,.bmp" multiple>
-    <input type="file" id="pdf-input" accept=".pdf,.md,.markdown,.py,.pyw,.c,.h,.cc,.cpp,.cxx,.hpp,.java,.js,.mjs,.cjs,.ts,.tsx,.jsx,.html,.htm,.css,.scss,.sass,.less,.json,.jsonc,.xml,.yaml,.yml,.toml,.ini,.cfg,.conf,.sh,.bash,.zsh,.ps1,.bat,.cmd,.sql,.db,.sqlite,.sqlite3,.txt,.log,.csv,.tsv,.go,.rs,.rb,.php,.swift,.kt,.kts,.dart,.lua,.r,.scala,.cs,.vb,.fs,.fsx,.vue,.svelte,.gradle,.properties,.env" multiple>
+    <input type="file" id="pdf-input" accept=".pdf,.md,.markdown,.py,.pyw,.c,.h,.cc,.cpp,.cxx,.hpp,.java,.js,.mjs,.cjs,.ts,.tsx,.jsx,.html,.htm,.css,.scss,.sass,.less,.json,.jsonc,.xml,.yaml,.yml,.toml,.ini,.cfg,.conf,.sh,.bash,.zsh,.ps1,.bat,.cmd,.sql,.db,.sqlite,.sqlite3,.txt,.log,.csv,.tsv,.xlsx,.xls,.xlsm,.go,.rs,.rb,.php,.swift,.kt,.kts,.dart,.lua,.r,.scala,.cs,.vb,.fs,.fsx,.vue,.svelte,.gradle,.properties,.env" multiple>
   </aside>
 
   <main class="main">
@@ -81,7 +81,7 @@
             <svg width="15" height="15" viewBox="0 0 15 15" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M7.5 10.5V2.5"/><path d="M4.7 5.3l2.8-2.8 2.8 2.8"/><path d="M2.5 9.4v2.3a1.3 1.3 0 001.3 1.3h7.4a1.3 1.3 0 001.3-1.3V9.4"/></svg>
           </button>
         </div>
-        <input type="file" id="insert-file-input" accept=".md,.markdown,.py,.pyw,.c,.h,.cc,.cpp,.cxx,.hpp,.java,.js,.mjs,.cjs,.ts,.tsx,.jsx,.html,.htm,.css,.json,.xml,.yaml,.yml,.sql,.txt,.log,.csv,.tsv,.xlsx,.xls,.png,.jpg,.jpeg,.gif,.webp,.svg,.bmp" multiple hidden>
+        <input type="file" id="insert-file-input" accept=".md,.markdown,.py,.pyw,.c,.h,.cc,.cpp,.cxx,.hpp,.java,.js,.mjs,.cjs,.ts,.tsx,.jsx,.html,.htm,.css,.json,.xml,.yaml,.yml,.sql,.txt,.log,.csv,.tsv,.xlsx,.xls,.xlsm,.png,.jpg,.jpeg,.gif,.webp,.svg,.bmp" multiple hidden>
         <button class="icon-btn" id="edit-close-doc" title="닫기">
           <svg width="15" height="15" viewBox="0 0 15 15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 4l7 7M11 4l-7 7"/></svg>
         </button>
@@ -277,7 +277,7 @@
             <section class="home-merge-workflow">
               <div class="home-section-head">
                 <div><h2>문서 합치기</h2></div>
-                <button class="home-merge-order-button" id="home-merge-order-open" type="button" aria-label="병합 순서 변경" title="병합 순서 변경"><svg viewBox="0 0 24 18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 5H5m0 0 3-3M5 5l3 3M4 13h15m0 0-3-3m3 3-3 3"/></svg></button>
+                <button class="home-merge-order-button" id="home-merge-order-open" type="button" aria-label="병합 설정" title="병합 설정"><svg viewBox="0 0 24 18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 5H5m0 0 3-3M5 5l3 3M4 13h15m0 0-3-3m3 3-3 3"/></svg></button>
               </div>
               <div class="home-merge-list" id="home-merge-list"></div>
               <div class="home-actions"><button class="tool primary" id="home-run-merge">전체 병합</button><button class="tool" id="home-select-merge">선택 병합</button></div>
@@ -378,16 +378,16 @@
             <aside class="box source-pane document-split-source-pane">
               <div class="document-split-source-section">
                 <div class="box-head"><span class="source-pane-title">분할할 파일</span><span class="source-head-actions"><button class="source-pane-toggle no-print" id="document-split-source-toggle" type="button" aria-expanded="true" title="파일 목록 접기"></button></span></div>
-                <div class="document-split-file-body"><label class="merge-search"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="7" cy="7" r="4.5"></circle><path d="m10.5 10.5 3 3"></path></svg><input id="document-split-search" type="search" placeholder="문서명" aria-label="분할 문서명 검색" autocomplete="off"></label><div class="document-split-file-list" id="document-split-file-list"></div></div>
+                <div class="document-split-file-body"><label class="merge-search"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="7" cy="7" r="4.5"></circle><path d="m10.5 10.5 3 3"></path></svg><input id="document-split-search" type="search" placeholder="문서명" aria-label="분할 문서명 검색" autocomplete="off"></label><div class="document-split-file-list merge-list" id="document-split-file-list"></div></div>
               </div>
               <div class="document-split-result-section">
-                <div class="box-head"><span>잘린 결과</span><small class="document-split-summary" id="document-split-summary">분할 지점을 추가하세요.</small></div>
+                <div class="box-head"><span>분할 결과</span><small class="document-split-summary" id="document-split-summary">분할 지점을 추가하세요.</small></div>
                 <div class="document-split-results" id="document-split-results"></div>
               </div>
             </aside>
             <div class="convert-resizer" id="document-extract-resizer" role="separator" aria-orientation="vertical" title="분할 영역 너비 조절"></div>
             <section class="box document-split-preview-box">
-              <div class="box-head"><span>분할 위치</span><span class="merge-result-actions"><small>문단 사이를 눌러 분할선을 추가하거나 지울 수 있습니다.</small><button class="tool no-print" id="document-split-settings" type="button">설정</button><button class="tool primary no-print" id="document-split-save" type="button">분할 저장</button></span></div>
+              <div class="box-head"><span>분할 위치</span><span class="merge-result-actions"><button class="tool no-print" id="document-split-settings" type="button">설정</button><button class="tool primary no-print" id="document-split-save" type="button">분할 저장</button></span></div>
               <div class="box-body document-split-blocks" id="document-split-blocks"></div>
             </section>
           </div>
@@ -408,7 +408,7 @@
           </div>
           <div class="convert-resizer" id="merge-resizer" role="separator" aria-orientation="vertical" title="병합 영역 너비 조절"></div>
           <div class="box">
-            <div class="box-head"><span>병합 결과</span><span class="merge-result-actions"><label class="merge-include-names"><input id="merge-include-names" type="checkbox" checked><span>문서명 포함</span></label><button class="tool no-print" id="merge-order-open" type="button">순서 설정</button><button class="tool primary no-print" id="run-merge">병합 실행</button></span></div>
+            <div class="box-head"><span>병합 결과</span><span class="merge-result-actions"><button class="tool no-print" id="merge-order-open" type="button">설정</button><button class="tool primary no-print" id="run-merge">병합 실행</button></span></div>
             <div class="box-body">
               <article class="preview" id="merge-result"></article>
             </div>
@@ -423,8 +423,9 @@
 <div class="hover-preview" id="hover-preview"></div>
 <div class="modal-backdrop merge-order-dialog" id="merge-order-dialog" hidden>
   <section class="modal-card merge-order-dialog-card" role="dialog" aria-modal="true" aria-labelledby="merge-order-title">
-    <header class="merge-order-dialog-head"><div><h3 id="merge-order-title">병합 순서</h3><p>끌어서 순서를 바꾸거나 화살표 버튼을 사용하세요.</p></div><button type="button" class="merge-order-dialog-close" data-merge-order-close aria-label="닫기">×</button></header>
-    <div class="merge-order-summary"><span>선택한 문서</span><strong id="merge-order-count">0개 선택</strong></div>
+    <header class="merge-order-dialog-head"><div><h3 id="merge-order-title">병합 설정</h3><p>문서 순서와 병합 방식을 정합니다.</p></div><button type="button" class="merge-order-dialog-close" data-merge-order-close aria-label="닫기">×</button></header>
+    <div class="merge-settings-row"><span>병합 옵션</span><label class="merge-include-names"><input id="merge-include-names" type="checkbox" checked><span>문서명 포함</span></label></div>
+    <div class="merge-order-summary"><span>문서 순서</span><strong id="merge-order-count">0개 선택</strong></div>
     <div class="merge-order-list" id="merge-order-list"></div>
     <div class="modal-actions"><button class="tool primary" type="button" data-merge-order-close>완료</button></div>
   </section>
