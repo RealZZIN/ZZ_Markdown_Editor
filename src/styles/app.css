@@ -2880,8 +2880,8 @@ body.document-page-view .secondary-preview-box .preview { --paper:794px;--paper-
 body.document-page-view.document-page-landscape .preview-box .preview,
 body.document-page-view.document-page-landscape .secondary-preview-box .preview { --paper:1123px; }
 body.document-page-view .preview > table { width:100%!important; }
-body.document-page-view .preview table:not(.zz-sheet table) { min-width:0!important;max-width:100%!important;table-layout:auto!important; }
-body.document-page-view .preview table:not(.zz-sheet table) :is(th,td) { min-width:0!important;overflow-wrap:anywhere; }
+body.document-page-view .preview table:not(.zz-sheet table,.sheet-import-freeze-col) { min-width:0!important;max-width:100%!important;table-layout:auto!important; }
+body.document-page-view .preview table:not(.zz-sheet table,.sheet-import-freeze-col) :is(th,td) { min-width:0!important;overflow-wrap:anywhere; }
 body.document-page-view .preview :is(.sheet-table-scroll,.zz-sheet,.zz-html-embed,.zz-doc-embed,pre,.code-block,img) { max-width:100%!important;box-sizing:border-box; }
 body.document-page-view .preview tr { break-inside:avoid; }
 /* A multi-column box of fixed height overflows sideways, so with two or more
@@ -5650,6 +5650,8 @@ body:not(.dark):not(.custom-theme) .ac-search input::placeholder { color:#8b8b86
 .ac-group > summary:hover { background:color-mix(in srgb,var(--s2) 55%,transparent); }
 .ac-group > summary small { display:none; }
 .ac-group-body { border-top:0; }
+.ac-subhead { display:flex;align-items:center;gap:8px;margin:0;padding:10px 7px 4px;color:var(--t3);font-size:11px;font-weight:700; }
+.ac-subhead::after { content:'';flex:1;height:1px;background:var(--b1); }
 .ac-panel label {
   display: flex; align-items: center; gap: 10px;
   font-size: 13px; color: var(--t1); cursor: pointer;
@@ -6694,6 +6696,13 @@ body.glass-effect .sheet-import-options { background:transparent!important;box-s
 .modal-backdrop.sheet-picker-fullscreen .sheet-range-preview { height:100%;padding:7px 12px 12px 7px; }
 .sheet-table-scroll { position:relative;max-width:100%;max-height:min(520px,70vh);overflow:auto;scrollbar-gutter:stable;border:1px solid var(--b1);border-radius:4px;background:var(--white);isolation:isolate; }
 .sheet-table-scroll > table { min-width:max-content; }
+/* A frozen first column only matters when the sheet can scroll sideways, so
+   keep its natural width instead of squeezing every column into the page. */
+.preview .sheet-table-scroll > table.sheet-import-freeze-col { table-layout:auto!important;width:max-content!important;min-width:100%!important; }
+.preview .sheet-table-scroll > table.sheet-import-freeze-col :is(th,td) { white-space:nowrap; }
+/* Sheets imported earlier without frozen cells read as ordinary tables. */
+.preview .sheet-table-scroll:not(:has(.sheet-import-freeze-row,.sheet-import-freeze-col)) { max-height:none;overflow-x:auto;scrollbar-gutter:auto;border:0; }
+.preview .sheet-table-scroll:not(:has(.sheet-import-freeze-row,.sheet-import-freeze-col)) > table { min-width:0; }
 .sheet-table-scroll .sheet-import-freeze-row tr:first-child > * { position:sticky;z-index:2;top:0; }
 .sheet-table-scroll .sheet-import-freeze-col tr > *:first-child { position:sticky;z-index:1;left:0; }
 .sheet-table-scroll .sheet-import-freeze-row.sheet-import-freeze-col tr:first-child > *:first-child { z-index:3; }

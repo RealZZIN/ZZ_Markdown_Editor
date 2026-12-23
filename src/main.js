@@ -20272,7 +20272,7 @@ const acPanelHtml=`
     <label class="ac-search"><span aria-hidden="true">⌕</span><input type="search" id="option-search" placeholder="기능 찾기" autocomplete="off" aria-label="기능 찾기"></label>
   </div>
   <details class="ac-group" data-option-group open>
-    <summary><span>편집</span><small data-option-count>5</small></summary>
+    <summary><span>편집</span><small data-option-count>6</small></summary>
     <div class="ac-group-body">
     <label title="Enter를 누르면 마크다운 강제 줄바꿈 문법인 공백 두 칸 + 줄바꿈을 넣습니다.">
       <input type="checkbox" id="enable-paragraph-break" checked>
@@ -20285,6 +20285,10 @@ const acPanelHtml=`
     <label title="URL을 붙여넣으면 클릭할 수 있는 링크 서식으로 자동 변환합니다.">
       <input type="checkbox" id="enable-auto-link" checked>
       <span><b>URL 자동 링크</b><div class="ac-desc">붙여넣은 주소를 링크로 자동 변환</div></span>
+    </label>
+    <label title="마크다운 편집창 왼쪽에 행 번호를 표시합니다.">
+      <input type="checkbox" id="enable-line-numbers">
+      <span><b>행 번호 보기</b><div class="ac-desc">Markdown 편집창 왼쪽에 행 번호 표시</div></span>
     </label>
     <div class="ac-option-block">
       <label title="미리보기의 글씨에 설정한 시간 동안 마우스를 올리면 원문을 수정할 수 있는 작은 창을 표시합니다.">
@@ -20302,7 +20306,7 @@ const acPanelHtml=`
     </div>
   </details>
   <details class="ac-group" data-option-group>
-    <summary><span>미리보기</span><small data-option-count>8</small></summary>
+    <summary><span>미리보기</span><small data-option-count>5</small></summary>
     <div class="ac-group-body">
     <label title="프리뷰에서 완성한 마크다운 문법을 굵게, 코드, 제목, 목록 등의 실제 서식으로 바로 변환합니다.">
       <input type="checkbox" id="enable-preview-markdown" checked>
@@ -20312,13 +20316,10 @@ const acPanelHtml=`
       <input type="checkbox" id="enable-color-correct" checked>
       <span><b>색상 가독성 보정</b><div class="ac-desc">화면 테마에 맞춰 읽기 어려운 글자색을 자동 보정</div></span>
     </label>
+    <div class="ac-subhead">제목·구분선</div>
     <label title="Preview의 제목 1과 제목 2 아래에 구분선을 표시합니다.">
       <input type="checkbox" id="enable-preview-heading-dividers" checked>
       <span><b>제목 아래 구분선</b><div class="ac-desc">제목 1·2 아래에 구분선 표시</div></span>
-    </label>
-    <label title="마크다운 편집창 왼쪽에 행 번호를 표시합니다.">
-      <input type="checkbox" id="enable-line-numbers">
-      <span><b>행 번호 보기</b><div class="ac-desc">Markdown 편집창 왼쪽에 행 번호 표시</div></span>
     </label>
     <label title="구분선부터 다음 구분선 또는 문서 끝까지를 접거나 펼칩니다.">
       <input type="checkbox" id="enable-divider-fold">
@@ -20328,6 +20329,16 @@ const acPanelHtml=`
       <input type="checkbox" id="enable-heading-fold">
       <span><b>제목별 내용 접기</b><div class="ac-desc">제목 아래 내용을 다음 같은 단계 제목까지 접기</div></span>
     </label>
+    </div>
+  </details>
+  <details class="ac-group" id="document-split-options" data-option-group open>
+    <summary><span>분할 화면</span><small data-option-count>7</small></summary>
+    <div class="ac-group-body">
+    <div class="ac-subhead">한 문서</div>
+    <label title="한 문서를 분할해서 볼 때 Preview와 Markdown의 좌우 순서를 바꿉니다.">
+      <input type="checkbox" id="enable-swap-panes">
+      <span><b>한 문서 분할 위치</b><div class="ac-desc">Preview와 Markdown의 좌우 순서 변경</div></span>
+    </label>
     <label class="ac-feature-highlight" title="분할 보기에서 편집창과 보기창의 세로 스크롤 위치를 서로 맞춥니다.">
       <input type="checkbox" id="enable-sync-scroll">
       <span><b>분할 보기 스크롤 동기화</b><div class="ac-desc">편집·보기를 함께 스크롤</div></span>
@@ -20336,15 +20347,7 @@ const acPanelHtml=`
       <input type="checkbox" id="enable-split-selection-link">
       <span><b>분할 선택 위치 표시</b><div class="ac-desc">선택한 내용의 반대쪽 위치를 강조</div></span>
     </label>
-    </div>
-  </details>
-  <details class="ac-group" id="document-split-options" data-option-group open>
-    <summary><span>분할 화면</span><small data-option-count>5</small></summary>
-    <div class="ac-group-body">
-    <label title="한 문서를 분할해서 볼 때 Preview와 Markdown의 좌우 순서를 바꿉니다.">
-      <input type="checkbox" id="enable-swap-panes">
-      <span><b>한 문서 분할 위치</b><div class="ac-desc">Preview와 Markdown의 좌우 순서 변경</div></span>
-    </label>
+    <div class="ac-subhead">두 문서</div>
     <label class="ac-split-option"><span><span class="ac-option-title-row"><input type="checkbox" id="enable-document-split"><b>문서 분할 편집</b></span><div class="ac-desc">다른 문서를 좌우에 배치해 동시에 편집</div></span><button type="button" class="ac-next" id="open-document-split" title="분할할 문서 선택" aria-label="분할할 문서 선택">›</button></label>
     <div class="ac-dependent-options">
       <label title="한 문서를 내린 거리만큼 다른 문서도 함께 이동합니다."><input type="checkbox" id="enable-document-sync-scroll"><span><b>분할 문서 스크롤 동기화</b><div class="ac-desc">한쪽을 내린 거리만큼 다른 쪽도 이동</div></span></label>
@@ -20418,6 +20421,15 @@ function filterOptions(query=''){
       const visible=!normalized||row.textContent.toLocaleLowerCase(uiLanguage==='en'?'en':'ko').includes(normalized);
       row.hidden=!visible;
       if(visible)visibleInGroup++;
+    });
+    // A section label stays only while one of its options is listed.
+    group.querySelectorAll('.ac-subhead').forEach(head=>{
+      let row=head.nextElementSibling,shown=false;
+      while(row&&!row.matches('.ac-subhead')){
+        const options=row.matches('.ac-dependent-options')?[...row.children]:[row];
+        shown=shown||options.some(option=>!option.hidden);row=row.nextElementSibling;
+      }
+      head.hidden=!shown;
     });
     group.hidden=visibleInGroup===0;
     group.querySelector('[data-option-count]').textContent=String(visibleInGroup);
@@ -21022,6 +21034,7 @@ function closeGuideModal(wrap){
   wrap.remove();
 }
 const EN_TEXT={
+  '제목·구분선':'Headings and dividers','한 문서':'Single document','두 문서':'Two documents',
   '데이터 앞의 빈 행·열까지 A1부터 보여줍니다. 삽입할 범위는 바뀌지 않습니다.':'Show empty rows and columns before the data, starting at A1. The inserted range does not change.','끔':'Off','켬':'On',
   '분할 및 병합':'Split & merge','분할 및 병합 작업':'Split and merge tasks','문서 분할':'Split document','문서 병합':'Merge documents','원본 문서':'Source document','분할할 문서':'Document to split','분할할 파일':'Files to split','분할 결과':'Split results','분할 지점을 추가하세요.':'Add split points.','분할 위치':'Split points','텍스트나 개체를 누르면 그 뒤에서 나뉩니다.':'Click text or an object to split after it.','이 개체 뒤에서 분할':'Split after this object','저장할 문서':'Documents to save','파일 형식':'File format','ZIP으로 묶어서 저장':'Save in a ZIP','끄면 문서를 각각 저장합니다.':'Turn off to save each document separately.','분할 문서 저장':'Save split documents','분할 저장':'Save split files','분할할 문서를 먼저 열어 주세요.':'Open a document to split first.','분할할 MD 파일이 없습니다.':'No Markdown files to split.','일치하는 문서가 없습니다.':'No matching documents.','분할 문서명 검색':'Search documents to split','분할 영역 너비 조절':'Resize split panels','열린 문서가 없습니다.':'No document is open.','분할할 문서의 내용을 확인해 주세요.':'Check the contents of the document to split.','분할 저장 설정':'Split export settings','잘린 문서의 파일 형식과 저장 방식을 정합니다.':'Choose the file format and save method for split documents.','편집 가능한 MD 파일로 저장합니다.':'Save as editable Markdown files.','같은 PDF 설정으로 문서마다 인쇄 창을 엽니다.':'Open a print dialog for each document using the same PDF settings.','PDF 저장 안내':'PDF export notice','브라우저 인쇄로 만드는 PDF는 ZIP에 바로 담을 수 없습니다. ZIP 선택을 끄고 PDF를 각각 저장해 주세요.':'PDFs created through browser printing cannot be placed directly in a ZIP. Turn off ZIP and save each PDF separately.',
   '설정 백업 파일 도움말':'Settings backup file help',
@@ -24183,6 +24196,7 @@ async function showSheetInsertDialog(file){
   // inline positioning is the durable fallback saved with the table itself.
   if(freezeFirstRow)Array.from(table.rows[0]?.cells||[]).forEach(cell=>{cell.style.position='sticky';cell.style.top='0';cell.style.zIndex=freezeFirstColumn&&cell.cellIndex===0?'3':'2'});
   if(freezeFirstColumn)Array.from(table.rows).forEach((row,index)=>{const cell=row.cells[0];if(!cell)return;cell.style.position='sticky';cell.style.left='0';cell.style.zIndex=freezeFirstRow&&index===0?'3':'1'});
+  if(!freezeFirstRow&&!freezeFirstColumn){replaceSelection(table.outerHTML);return}
   const scroll=document.createElement('div');scroll.className='sheet-table-scroll';scroll.dataset.sheetScroll='1';scroll.appendChild(table);
   replaceSelection(scroll.outerHTML);
 }
