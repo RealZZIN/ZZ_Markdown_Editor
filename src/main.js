@@ -4248,9 +4248,9 @@ function addTableResize(container){
       // layout per row, which made large tables stall on each keystroke.
       const tableRect=table.getBoundingClientRect(),width=table.offsetWidth+'px';
       const rows=[...table.querySelectorAll('.tbl-row-resize-handle')].map(handle=>{const hostRect=handle.parentElement?.getBoundingClientRect();return[handle,hostRect?tableRect.left-hostRect.left:0]});
-      const corner=table.querySelector('.tbl-table-resize-handle'),cornerHost=corner?.parentElement?.getBoundingClientRect();
+      const corner=table.querySelector('.tbl-table-resize-handle'),hostRect=corner?.parentElement?.getBoundingClientRect();
       rows.forEach(([handle,left])=>{handle.style.left=`${left}px`;handle.style.width=width});
-      if(corner&&cornerHost){corner.style.right=`${cornerHost.right-tableRect.right}px`;corner.style.bottom=`${cornerHost.bottom-tableRect.bottom}px`}
+      if(corner&&hostRect){corner.style.right=`${hostRect.right-tableRect.right}px`;corner.style.bottom=`${hostRect.bottom-tableRect.bottom}px`}
     };
     // Handle offsets are measured in pixels, so follow every later change of the
     // table box (page view, columns, orientation, window and pane resizing).
