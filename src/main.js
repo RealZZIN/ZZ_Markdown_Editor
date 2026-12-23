@@ -6862,7 +6862,7 @@ function renderSidebarNode(parent,node,pathKey,isRoot=false,depth=0){
 let sidebarDragItem=null;
 function enableSidebarDrag(element,item){
   element.draggable=true;
-  element.addEventListener('dragstart',event=>{sidebarDragItem=item;event.stopPropagation();event.dataTransfer.effectAllowed=item.kind==='file'?'copyMove':'move';event.dataTransfer.setData('application/x-zz-sidebar',item.key);if(item.kind==='file'&&state.mode==='edit'&&documentSplitEnabled)els.documentSplit.classList.add('document-dragging')});
+  element.addEventListener('dragstart',event=>{sidebarDragItem=item;event.stopPropagation();event.dataTransfer.effectAllowed=item.kind==='file'?'copyMove':'move';event.dataTransfer.setData('application/x-zz-sidebar',item.key);/* Only documents can open in a pane; other files are inserted where dropped. */if(item.kind==='file'&&mdExt.test(item.file?.name||'')&&state.mode==='edit'&&documentSplitEnabled)els.documentSplit.classList.add('document-dragging')});
   element.addEventListener('dragend',()=>{sidebarDragItem=null;clearSidebarDropMark();els.documentSplit.classList.remove('document-dragging');document.querySelectorAll('[data-document-drop]').forEach(zone=>zone.classList.remove('drop-active'))});
 }
 function clearSidebarDropMark(){els.list.querySelectorAll('[data-sidebar-drop]').forEach(el=>el.removeAttribute('data-sidebar-drop'));els.list.removeAttribute('data-sidebar-drop')}
