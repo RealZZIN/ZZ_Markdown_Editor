@@ -139,6 +139,10 @@ npm run preview
 
 The build collects the license text of every bundled library and font in `dist/THIRD-PARTY-LICENSES.txt`.
 
+## License
+
+Copyright (c) 2026 RealZZIN. All rights reserved. The source is not licensed for reuse; see [LICENSE](LICENSE).
+
 ## Project status
 
 The editor is usable today and is under active development. Current work focuses on responsiveness, editing stability, file management, PDF performance, and a smoother experience across desktop and mobile screens.
@@ -276,6 +280,10 @@ npm run preview
 | JSZip | ZIP 내보내기 |
 
 빌드할 때 포함된 모든 라이브러리와 글꼴의 라이선스 전문이 `dist/THIRD-PARTY-LICENSES.txt`에 정리됩니다.
+
+## 저작권
+
+Copyright (c) 2026 RealZZIN. 모든 권리 보유. 소스 코드의 복제·수정·배포·상업적 사용을 허락하지 않습니다. 자세한 내용은 [LICENSE](LICENSE)를 확인하세요.
 
 ## 프로젝트 상태
 

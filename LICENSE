@@ -1,0 +1,25 @@
+Copyright (c) 2026 RealZZIN. All rights reserved.
+
+이 저장소의 소스 코드, 디자인, 문서의 모든 권리는 저작권자에게 있습니다.
+저작권자의 사전 서면 허가 없이 전부 또는 일부를 복제, 수정, 배포, 판매하거나
+다른 제품 또는 서비스에 사용할 수 없습니다. 저장소가 공개되어 있다는 사실은
+사용 허락을 뜻하지 않습니다.
+
+다음은 이 제한의 대상이 아닙니다.
+- 저작권자가 제공하는 #ZZ.md 서비스를 이용하는 행위
+- 사용자가 #ZZ.md로 작성한 문서. 문서의 권리는 작성자에게 있습니다.
+- GitHub 이용 약관이 공개 저장소에 대해 허용하는 GitHub 내 열람 및 포크
+- 함께 포함된 제3자 라이브러리와 글꼴. 각각의 라이선스를 따릅니다.
+
+----------------------------------------------------------------------
+
+All rights to the source code, design, and documentation in this repository
+are reserved by the copyright holder. No part may be copied, modified,
+distributed, sold, or used in another product or service without prior written
+permission. Public visibility of this repository does not grant a license.
+
+This restriction does not apply to:
+- using the #ZZ.md service provided by the copyright holder
+- documents you create with #ZZ.md, which belong to you
+- viewing and forking within GitHub as permitted by the GitHub Terms of Service
+- bundled third-party libraries and fonts, which remain under their own licenses
