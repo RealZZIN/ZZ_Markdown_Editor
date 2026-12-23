@@ -2875,19 +2875,25 @@ body.document-page-view .document-page-sheet { max-width:100%;overflow:visible; 
 body.document-page-view .preview-box .box-body,
 body.document-page-view .secondary-preview-box .box-body { min-height:0;justify-content:stretch;overflow:hidden;padding:0;background:var(--s1); }
 body.document-page-view .preview-box .preview,
-body.document-page-view .secondary-preview-box .preview { display:grid;justify-items:center;align-content:start;gap:24px;flex:1 1 auto!important;width:100%;height:100%!important;min-height:0!important;max-height:100%!important;padding:24px!important;overflow:auto!important;scrollbar-gutter:stable!important;background:transparent;box-sizing:border-box; }
-body.document-page-view .document-page-sheet { min-width:0;width:100%;max-width:794px;min-height:1123px;padding:72px 68px;border:1px solid var(--b1);background:var(--white);box-shadow:0 16px 42px rgba(24,32,45,.14);box-sizing:border-box; }
+body.document-page-view .secondary-preview-box .preview { display:block!important;flex:1 1 auto!important;width:100%;height:100%!important;min-height:0!important;max-height:100%!important;padding:24px!important;overflow:auto!important;scrollbar-gutter:stable!important;background:transparent;box-sizing:border-box; }
+body.document-page-view .document-page-sheet { min-width:0;width:100%;margin:0 auto 24px;max-width:794px;min-height:1123px;padding:72px 68px;border:1px solid var(--b1);background:var(--white);box-shadow:0 16px 42px rgba(24,32,45,.14);box-sizing:border-box; }
 body.document-page-view.document-page-landscape .document-page-sheet { width:100%;max-width:1123px;min-height:794px;padding:58px 72px; }
 body.document-page-view .document-page-sheet > :is(table,.sheet-table-scroll,.zz-sheet,.zz-html-embed,.zz-doc-embed,pre,.code-block) { max-width:100%!important;box-sizing:border-box; }
 body.document-page-view .document-page-sheet > table { width:100%!important; }
+/* Tables shrink to the paper instead of keeping the editor's minimum and
+   resized pixel widths. Imported sheets keep their own scroll container. */
+body.document-page-view .document-page-sheet table:not(.sheet-table-scroll table,.zz-sheet table) { min-width:0!important;max-width:100%!important;table-layout:auto!important;break-inside:auto; }
+body.document-page-view .document-page-sheet table:not(.sheet-table-scroll table,.zz-sheet table) :is(th,td) { min-width:0!important;overflow-wrap:anywhere; }
+body.document-page-view .document-page-sheet tr { break-inside:avoid; }
 body.document-page-view .document-page-sheet .sheet-table-scroll { width:100%; }
-body.document-page-view[class*="document-page-columns-"] .document-page-sheet { column-count:var(--document-columns,1);column-gap:42px;column-rule:1px solid var(--b2); }
+body.document-page-view:not(.document-page-columns-1) .document-page-sheet { column-count:var(--document-columns,1);column-gap:42px;column-rule:1px solid var(--b2); }
+body.document-page-view .document-page-sheet > table:has(tr > :nth-child(4)) { column-span:all; }
 body.document-page-view.document-page-columns-1 { --document-columns:1; }
 body.document-page-view.document-page-columns-2 { --document-columns:2; }
 body.document-page-view.document-page-columns-3 { --document-columns:3; }
 body.document-page-view.document-page-columns-4 { --document-columns:4; }
-body.document-page-view[class*="document-page-columns-"] .preview :is(h1,h2,h3,h4,h5,h6,table,blockquote,pre,.code-block,img) { break-inside:avoid; }
-body.document-page-view .preview > .zz-page-break { width:min(100%,794px);height:2px;margin:-13px 0;border:0;background:transparent; }
+body.document-page-view[class*="document-page-columns-"] .preview :is(h1,h2,h3,h4,h5,h6,blockquote,pre,.code-block,img) { break-inside:avoid; }
+body.document-page-view .preview > .zz-page-break { width:min(100%,794px);height:2px;margin:-13px auto 11px;border:0;background:transparent; }
 body.document-page-view.document-page-landscape .preview > .zz-page-break { width:min(100%,1123px); }
 body.document-page-view .preview > .zz-page-break > span { top:50%; }
 body.document-page-view.document-page-landscape #edit-split:not(.edit-md-only):not(.edit-preview-only),
@@ -4104,7 +4110,7 @@ body.dark .file-item.active,body.custom-theme .file-item.active { background:var
 .sidebar .folder-files > .file-item:hover { background:var(--sb2)!important; }
 .sidebar .folder-files > .file-item.active,
 .sidebar .folder-files > .file-item.secondary-active { background:var(--sb3)!important; }
-body.glass-effect .sidebar-root-group > .folder-title { margin-bottom:5px;border-radius:7px; }
+body.glass-effect .sidebar-root-group > .folder-title { margin-bottom:5px; }
 /* Sticky glass surfaces must mask content scrolling underneath them. Keep the
    glass treatment on surrounding panels, but make pinned labels and headers
    use opaque theme surfaces so text never overlaps. */
@@ -5617,9 +5623,6 @@ body.custom-theme .merge-search input::placeholder { color:var(--accent);opacity
 body.glass-effect .page-layout-panel { backdrop-filter:blur(28px) saturate(135%);-webkit-backdrop-filter:blur(28px) saturate(135%); }
 body.glass-effect:not(.dark) .page-layout-panel { background:rgba(255,255,255,.94);border-color:rgba(255,255,255,.98); }
 body.glass-effect.dark .page-layout-panel { background:color-mix(in srgb,var(--s1) 94%,transparent); }
-body.glass-effect { --r1:16px;--r2:12px;--r3:9px; }
-body.glass-effect :is(.modal-card,.app-settings-card,.box,.document-pane-head,.page-layout-panel,.ac-panel,.file-context-menu,.tb-menu,.new-document-shell,.table-template-card,.custom-format-panel,.feature-guide-popover,.sheet-insert-dialog) { border-radius:12px; }
-body.glass-effect :is(.sidebar-root-group > .folder-title,.folder-group:not(.sidebar-root-group) > .folder-title,.file-item,.sidebar-file-search) { border-radius:9px!important; }
 .ac-panel-head { position:sticky;z-index:3;top:-10px;display:grid;gap:8px;margin:-10px -10px 1px;padding:10px;background:var(--white);cursor:move;touch-action:none; }
 .ac-panel-head .ac-search { cursor:text!important;touch-action:auto; }
 .ac-panel.is-dragging { user-select:none;box-shadow:0 8px 28px rgba(0,0,0,.22); }

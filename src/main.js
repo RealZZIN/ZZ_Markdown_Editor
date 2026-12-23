@@ -4179,6 +4179,9 @@ function addTableResize(container){
       const corner=table.querySelector('.tbl-table-resize-handle'),hostRect=corner?.parentElement?.getBoundingClientRect();
       if(corner&&hostRect){corner.style.right=`${hostRect.right-tableRect.right}px`;corner.style.bottom=`${hostRect.bottom-tableRect.bottom}px`}
     };
+    // Handle offsets are measured in pixels, so follow every later change of the
+    // table box (page view, columns, orientation, window and pane resizing).
+    new ResizeObserver(updateOuterHandles).observe(table);
     const MIN_COLUMN_WIDTH=40;
     const prepareResizeHandle=handle=>{
       // Resize controls live inside contenteditable cells. If they inherit
@@ -20473,12 +20476,17 @@ document.body.appendChild(optionPreview);
 let optionPreviewTimer=0,optionPreviewCloseTimer=0,activeOptionPreviewLabel=null;
 function positionOptionPreview(label){
   if(!label?.isConnected||optionPreview.hidden)return;
-  const rect=label.getBoundingClientRect(),width=Math.min(390,innerWidth-16),gap=label.closest('#page-layout-panel')?4:6;
-  const roomOnLeft=rect.left-gap,roomOnRight=innerWidth-rect.right-gap;
-  let left=roomOnRight>=width||roomOnRight>=roomOnLeft?rect.right+gap:rect.left-width-gap;
-  left=Math.max(8,Math.min(innerWidth-width-8,left));
+  // Sit beside the whole settings window, not the hovered row, which is inset
+  // from the window edge and would let the help cover it.
+  const rect=label.getBoundingClientRect(),panel=label.closest('#page-layout-panel,#ac-panel');
+  const edge=panel?.getBoundingClientRect()||rect,gap=panel?1:6;
+  const roomOnLeft=edge.left-gap-8,roomOnRight=innerWidth-edge.right-gap-8;
+  const onRight=roomOnRight>=390||roomOnRight>=roomOnLeft,room=onRight?roomOnRight:roomOnLeft;
+  const beside=room>=240,width=Math.min(390,beside?room:innerWidth-16);
+  optionPreview.style.width=`${width}px`;
+  const left=beside?(onRight?edge.right+gap:edge.left-width-gap):Math.max(8,Math.min(innerWidth-width-8,edge.left));
   optionPreview.style.left=`${left}px`;
-  let top=rect.top;
+  let top=beside?rect.top:edge.bottom+gap;
   if(top+optionPreview.offsetHeight>innerHeight-8)top=innerHeight-optionPreview.offsetHeight-8;
   optionPreview.style.top=`${Math.max(8,top)}px`;
 }
@@ -20628,7 +20636,7 @@ $('document-page-orientation').value=documentPageOrientation;
 $('document-page-columns').value=String(documentPageColumns);
 $('enable-heading-fold').checked=headingFoldEnabled;
 $('enable-divider-fold').checked=dividerFoldEnabled;
-$('enable-document-page-view').onchange=e=>{documentPageViewEnabled=e.target.checked;applyDocumentPageView();renderMarkdown(els.editor.value);if(documentSplitState.secondaryFile){els.secondaryPreview._zzRenderText=null;renderSecondaryPreview({defer:true})}};
+$('enable-document-page-view').onchange=e=>{documentPageViewEnabled=e.target.checked;applyDocumentPageView();applyDocumentPageSheets(els.preview);applyDocumentPageSheets(els.secondaryPreview)};
 $('document-page-orientation').onchange=e=>{documentPageOrientation=e.target.value==='landscape'?'landscape':'portrait';applyDocumentPageView()};
 $('document-page-columns').onchange=e=>{documentPageColumns=Math.max(1,Math.min(4,Number(e.target.value)||1));applyDocumentPageView()};
 $('enable-heading-fold').onchange=e=>{headingFoldEnabled=e.target.checked;localStorage.setItem('md-option-heading-fold',headingFoldEnabled?'1':'0');renderMarkdown(els.editor.value);if(documentSplitState.secondaryFile){els.secondaryPreview._zzRenderText=null;renderSecondaryPreview({defer:true})}};

@@ -313,7 +313,7 @@ assert(styleSource.includes('.feature-guide-format-choice > div { display:flex;f
   assert(mainSource.includes('id="option-search"')&&mainSource.includes('data-option-group')&&mainSource.includes('function filterOptions('),'Editor options are missing searchable accordion groups.');
   assert(mainSource.includes('placeholder="기능 찾기"')&&mainSource.includes("'기능 찾기':'Find a feature'"),'Option search wording is still redundant with the panel title.');
   assert(mainSource.includes('function enableOptionsPanelDrag(')&&mainSource.includes("md-options-panel-position"),'Editor options panel cannot be dragged or restore its position.');
-  assert(mainSource.includes('let top=rect.top')&&mainSource.includes('rect.right+gap'),'Option previews are not aligned directly beside their option row.');
+  assert(mainSource.includes('let top=beside?rect.top')&&mainSource.includes('edge.right+gap'),'Option previews are not aligned directly beside their option row.');
   assert(mainSource.includes('positionOptionPreview(activeOptionPreviewLabel)')&&mainSource.includes('function positionOptionPreview('),'Option previews do not follow the options panel while it is dragged.');
   assert(styleSource.includes('.option-example-head { display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:5px;'),'Option preview headings are spaced too far from their descriptions.');
   assert(!mainSource.includes('installMobilePreviewScrollDrag(els.preview)')&&styleSource.includes('.mobile-preview-hscroll,.mobile-preview-vscroll { display:none!important; }'),'Compact Preview must retain only the original scrollbar instead of creating a second mobile control.');
