@@ -7931,4 +7931,11 @@ body.glass-effect #primary-document-pane,
 body.glass-effect #secondary-document-pane { background:transparent!important;border-color:transparent!important;box-shadow:none!important; }
 .new-document-calendar-options:not([hidden]) { margin-top:4px;padding-top:14px;border-top:1px solid var(--b1); }
 .new-document-calendar-options > strong { grid-column:1 / -1;font-size:12px; }
-.new-document-location + label { margin-top:8px; }
+.new-document-body > aside > label + label:not(.new-document-default) { margin-top:14px; }
+
+/* Only the outer box scrolls multi-column paper; the ids outrank the single
+   column scroll rule, which would otherwise add a second, empty scrollbar. */
+body.document-page-view :is(#primary-document-pane,#secondary-document-pane):is(.page-columns-2,.page-columns-3,.page-columns-4) :is(.preview-box,.secondary-preview-box) .preview { overflow:visible!important;scrollbar-gutter:auto!important; }
+/* Stacked and side-by-side panels sit a few pixels apart, so the large glass
+   shadow would tint the gap between them. */
+body.glass-effect .document-split :is(.document-pane-head,.editor-box,.preview-box,.secondary-editor-box,.secondary-preview-box) { box-shadow:none!important; }
