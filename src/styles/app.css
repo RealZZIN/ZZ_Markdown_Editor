@@ -2869,32 +2869,36 @@ textarea {
 .document-fold-toggle.collapsed > span { transform:rotate(-90deg); }
 .document-divider-fold-toggle { position:relative;left:-34px;top:18px;float:left;margin:-14px -28px 0 0; }
 .document-fold-body[hidden] { display:none!important; }
-body.document-page-view .document-page-sheet { max-width:100%;overflow:visible; }
 .zz-page-break { position:relative;clear:both;height:30px;margin:22px 0;border:0;border-top:1px dashed var(--b1);break-before:page;page-break-before:always;column-span:all; }
 .zz-page-break > span { position:absolute;left:50%;top:0;transform:translate(-50%,-50%);padding:2px 8px;border:1px solid var(--b1);border-radius:999px;background:var(--white);color:var(--t3);font-size:10px;font-weight:700;white-space:nowrap; }
+/* Page view paints the paper behind the preview itself. Wrapping the blocks
+   would break editing, which treats them as direct children of the preview. */
 body.document-page-view .preview-box .box-body,
 body.document-page-view .secondary-preview-box .box-body { min-height:0;justify-content:stretch;overflow:hidden;padding:0;background:var(--s1); }
 body.document-page-view .preview-box .preview,
-body.document-page-view .secondary-preview-box .preview { display:block!important;flex:1 1 auto!important;width:100%;height:100%!important;min-height:0!important;max-height:100%!important;padding:24px!important;overflow:auto!important;scrollbar-gutter:stable!important;background:transparent;box-sizing:border-box; }
-body.document-page-view .document-page-sheet { min-width:0;width:100%;margin:0 auto 24px;max-width:794px;min-height:1123px;padding:72px 68px;border:1px solid var(--b1);background:var(--white);box-shadow:0 16px 42px rgba(24,32,45,.14);box-sizing:border-box; }
-body.document-page-view.document-page-landscape .document-page-sheet { width:100%;max-width:1123px;min-height:794px;padding:58px 72px; }
-body.document-page-view .document-page-sheet > :is(table,.sheet-table-scroll,.zz-sheet,.zz-html-embed,.zz-doc-embed,pre,.code-block) { max-width:100%!important;box-sizing:border-box; }
-body.document-page-view .document-page-sheet > table { width:100%!important; }
-/* Tables shrink to the paper instead of keeping the editor's minimum and
-   resized pixel widths. Imported sheets keep their own scroll container. */
-body.document-page-view .document-page-sheet table:not(.sheet-table-scroll table,.zz-sheet table) { min-width:0!important;max-width:100%!important;table-layout:auto!important;break-inside:auto; }
-body.document-page-view .document-page-sheet table:not(.sheet-table-scroll table,.zz-sheet table) :is(th,td) { min-width:0!important;overflow-wrap:anywhere; }
-body.document-page-view .document-page-sheet tr { break-inside:avoid; }
-body.document-page-view .document-page-sheet .sheet-table-scroll { width:100%; }
-body.document-page-view:not(.document-page-columns-1) .document-page-sheet { column-count:var(--document-columns,1);column-gap:42px;column-rule:1px solid var(--b2); }
-body.document-page-view .document-page-sheet > table:has(tr > :nth-child(4)) { column-span:all; }
+body.document-page-view .secondary-preview-box .preview { --paper:794px;--paper-gutter:max(24px,(100% - var(--paper)) / 2);--paper-pad:calc(var(--paper-gutter) + clamp(16px,6%,68px));display:block;flex:1 1 auto!important;width:100%;height:100%!important;min-height:0!important;max-height:100%!important;padding:96px var(--paper-pad)!important;overflow:auto!important;box-sizing:border-box;background:linear-gradient(var(--white),var(--white)) center 24px / min(var(--paper),100% - 48px) calc(100% - 48px) no-repeat local; }
+body.document-page-view.document-page-landscape .preview-box .preview,
+body.document-page-view.document-page-landscape .secondary-preview-box .preview { --paper:1123px; }
+body.document-page-view .preview > table { width:100%!important; }
+body.document-page-view .preview table:not(.zz-sheet table) { min-width:0!important;max-width:100%!important;table-layout:auto!important; }
+body.document-page-view .preview table:not(.zz-sheet table) :is(th,td) { min-width:0!important;overflow-wrap:anywhere; }
+body.document-page-view .preview :is(.sheet-table-scroll,.zz-sheet,.zz-html-embed,.zz-doc-embed,pre,.code-block,img) { max-width:100%!important;box-sizing:border-box; }
+body.document-page-view .preview tr { break-inside:avoid; }
+/* A multi-column box of fixed height overflows sideways, so with two or more
+   columns the preview grows with its content and the pane scrolls instead. */
+body.document-page-view:not(.document-page-columns-1) .preview-box .box-body,
+body.document-page-view:not(.document-page-columns-1) .secondary-preview-box .box-body { display:block;overflow:auto; }
+body.document-page-view:not(.document-page-columns-1) .preview-box .preview,
+body.document-page-view:not(.document-page-columns-1) .secondary-preview-box .preview { height:auto!important;min-height:100%!important;max-height:none!important;overflow:visible!important;column-count:var(--document-columns);column-gap:42px;column-rule:1px solid var(--b2); }
+body.document-page-view .preview > table:has(tr > :nth-child(4)),
+body.document-page-view .preview > .sheet-table-scroll { column-span:all; }
 body.document-page-view.document-page-columns-1 { --document-columns:1; }
 body.document-page-view.document-page-columns-2 { --document-columns:2; }
 body.document-page-view.document-page-columns-3 { --document-columns:3; }
 body.document-page-view.document-page-columns-4 { --document-columns:4; }
-body.document-page-view[class*="document-page-columns-"] .preview :is(h1,h2,h3,h4,h5,h6,blockquote,pre,.code-block,img) { break-inside:avoid; }
-body.document-page-view .preview > .zz-page-break { width:min(100%,794px);height:2px;margin:-13px auto 11px;border:0;background:transparent; }
-body.document-page-view.document-page-landscape .preview > .zz-page-break { width:min(100%,1123px); }
+body.document-page-view .preview :is(h1,h2,h3,h4,h5,h6,blockquote,pre,.code-block,img) { break-inside:avoid; }
+/* A page break shows as the desk between two sheets. */
+body.document-page-view .preview > .zz-page-break { height:24px;margin:72px calc(-1 * var(--paper-pad));border:0;background:var(--s1); }
 body.document-page-view .preview > .zz-page-break > span { top:50%; }
 body.document-page-view.document-page-landscape #edit-split:not(.edit-md-only):not(.edit-preview-only),
 body.document-page-view.document-page-landscape .secondary-edit-split:not(.view-md):not(.view-preview) { grid-template-columns:minmax(0,1fr)!important;grid-template-rows:minmax(180px,1fr) 8px minmax(180px,1fr)!important; }

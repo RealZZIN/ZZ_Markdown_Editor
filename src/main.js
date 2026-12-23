@@ -1627,7 +1627,6 @@ function renderSecondaryPreview({defer=false}={}){
       els.secondaryPreview.innerHTML=markdownHtml(text);
       assignPreviewHeadingAnchors(els.secondaryPreview);
       applyDocumentFolding(els.secondaryPreview);
-      applyDocumentPageSheets(els.secondaryPreview);
       if(colorCorrectEnabled&&/color\s*:/i.test(text))fixSpanColors(els.secondaryPreview);
       addImageResize(els.secondaryPreview);
       els.secondaryPreview._zzRenderFile=file;
@@ -6450,21 +6449,6 @@ function applyDocumentFolding(root){
     });
   }
 }
-function applyDocumentPageSheets(root){
-  if(!root)return;
-  root.querySelectorAll(':scope > .document-page-sheet').forEach(sheet=>sheet.replaceWith(...sheet.childNodes));
-  if(!documentPageViewEnabled)return;
-  const nodes=[...root.childNodes];if(!nodes.length)return;
-  let sheet=document.createElement('section');sheet.className='document-page-sheet';
-  const fragment=document.createDocumentFragment();fragment.appendChild(sheet);
-  nodes.forEach(node=>{
-    if(node.nodeType===Node.ELEMENT_NODE&&node.classList.contains('zz-page-break')){
-      fragment.appendChild(node);
-      sheet=document.createElement('section');sheet.className='document-page-sheet';fragment.appendChild(sheet);
-    }else sheet.appendChild(node);
-  });
-  root.replaceChildren(fragment);
-}
 function releasePreviewInteractionReferences(){
   const hadPreviewSelection=!!state.savedPreviewRange||!!textContextRange||!!pendingTextContextRange||!!lastTextContextRange;
   cancelPreviewLongPress();clearPreviewArrival();clearMoveMarker();clearClickMove();
@@ -6503,7 +6487,6 @@ function renderMarkdown(text){
   normalizeTableCellInlineBlocks(els.preview);
   assignPreviewHeadingAnchors(els.preview);
   applyDocumentFolding(els.preview);
-  applyDocumentPageSheets(els.preview);
   // Readability is a visible document option, so colored text should not
   // remain unreadable until the deferred enhancement queue gets idle time.
   if(colorCorrectEnabled&&/color\s*:/i.test(text))fixSpanColors(els.preview);
@@ -9013,7 +8996,6 @@ function cleanPreviewHtml(root,{preserveMath=false}={}){
   resetTableFilterView(root);
   root.querySelectorAll('.document-fold-toggle').forEach(button=>button.remove());
   root.querySelectorAll('.document-fold-body').forEach(body=>body.replaceWith(...body.childNodes));
-  root.querySelectorAll('.document-page-sheet').forEach(sheet=>sheet.replaceWith(...sheet.childNodes));
   root.querySelectorAll('.zz-page-break').forEach(pageBreak=>{
     const raw=document.createElement('template');raw.dataset.previewRawSource=encodeURIComponent('***');pageBreak.replaceWith(raw);
   });
@@ -20638,7 +20620,7 @@ $('document-page-orientation').value=documentPageOrientation;
 $('document-page-columns').value=String(documentPageColumns);
 $('enable-heading-fold').checked=headingFoldEnabled;
 $('enable-divider-fold').checked=dividerFoldEnabled;
-$('enable-document-page-view').onchange=e=>{documentPageViewEnabled=e.target.checked;applyDocumentPageView();applyDocumentPageSheets(els.preview);applyDocumentPageSheets(els.secondaryPreview)};
+$('enable-document-page-view').onchange=e=>{documentPageViewEnabled=e.target.checked;applyDocumentPageView()};
 $('document-page-orientation').onchange=e=>{documentPageOrientation=e.target.value==='landscape'?'landscape':'portrait';applyDocumentPageView()};
 $('document-page-columns').onchange=e=>{documentPageColumns=Math.max(1,Math.min(4,Number(e.target.value)||1));applyDocumentPageView()};
 $('enable-heading-fold').onchange=e=>{headingFoldEnabled=e.target.checked;localStorage.setItem('md-option-heading-fold',headingFoldEnabled?'1':'0');renderMarkdown(els.editor.value);if(documentSplitState.secondaryFile){els.secondaryPreview._zzRenderText=null;renderSecondaryPreview({defer:true})}};
