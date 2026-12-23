@@ -2876,9 +2876,9 @@ textarea {
 body.document-page-view .preview-box .box-body,
 body.document-page-view .secondary-preview-box .box-body { min-height:0;justify-content:stretch;overflow:hidden;padding:0;background:var(--s1); }
 body.document-page-view .preview-box .preview,
-body.document-page-view .secondary-preview-box .preview { --paper:794px;--page-ratio:1.4142;--paper-w:calc(var(--paper) * var(--page-fit,1));--page-h:calc(var(--paper-w) * var(--page-ratio));--paper-pad:calc((100% - var(--paper-w)) / 2 + 72px * var(--page-fit,1));display:block;flex:1 1 auto!important;width:100%;height:100%!important;min-height:0!important;max-height:100%!important;padding:calc(24px + 96px * var(--page-fit,1)) var(--paper-pad)!important;overflow:auto!important;box-sizing:border-box;background:repeating-linear-gradient(to bottom,transparent 0 calc(var(--page-h) - 2px),color-mix(in srgb,var(--t3) 45%,transparent) calc(var(--page-h) - 2px) var(--page-h)) center 24px / var(--paper-w) calc(100% - 48px) no-repeat local,linear-gradient(var(--white),var(--white)) center 24px / var(--paper-w) calc(100% - 48px) no-repeat local; }
-body.document-page-view.document-page-landscape .preview-box .preview,
-body.document-page-view.document-page-landscape .secondary-preview-box .preview { --paper:1123px;--page-ratio:.7071; }
+body.document-page-view .secondary-preview-box .preview { --paper:794px;--page-ratio:1.4142;--paper-w:calc(var(--paper) * var(--page-fit,1));--page-h:calc(var(--paper-w) * var(--page-ratio));--paper-pad:calc((100% - var(--paper-w)) / 2 + 72px * var(--page-fit,1));display:block;flex:1 1 auto!important;width:100%;height:100%!important;min-height:0!important;max-height:100%!important;padding:calc(var(--paper-edge,24px) + 96px * var(--page-fit,1)) var(--paper-pad)!important;overflow:auto!important;box-sizing:border-box;background:repeating-linear-gradient(to bottom,transparent 0 calc(var(--page-h) - 2px),color-mix(in srgb,var(--t3) 45%,transparent) calc(var(--page-h) - 2px) var(--page-h)) center var(--paper-edge,24px) / var(--paper-w) calc(100% - var(--paper-edge,24px) * 2) no-repeat local,linear-gradient(var(--white),var(--white)) center var(--paper-edge,24px) / var(--paper-w) calc(100% - var(--paper-edge,24px) * 2) no-repeat local; }
+body.document-page-view .document-pane.page-landscape .preview-box .preview,
+body.document-page-view .document-pane.page-landscape .secondary-preview-box .preview { --paper:1123px;--page-ratio:.7071; }
 body.document-page-view #primary-document-pane .preview > *,
 body.document-page-view #secondary-document-pane .preview > * { zoom:calc(var(--document-zoom,1) * var(--page-fit,1)); }
 body.document-page-view .preview > table { width:100%!important; }
@@ -2888,24 +2888,24 @@ body.document-page-view .preview :is(.sheet-table-scroll,.zz-sheet,.zz-html-embe
 body.document-page-view .preview tr { break-inside:avoid; }
 /* A multi-column box of fixed height overflows sideways, so with two or more
    columns the preview grows with its content and the pane scrolls instead. */
-body.document-page-view:not(.document-page-columns-1) .preview-box .box-body,
-body.document-page-view:not(.document-page-columns-1) .secondary-preview-box .box-body { display:block;overflow:auto!important; }
-body.document-page-view:not(.document-page-columns-1) .preview-box .preview,
-body.document-page-view:not(.document-page-columns-1) .secondary-preview-box .preview { height:auto!important;min-height:100%!important;max-height:none!important;overflow:visible!important;column-count:var(--document-columns);column-gap:42px;column-rule:1px solid var(--b2); }
+body.document-page-view .document-pane:is(.page-columns-2,.page-columns-3,.page-columns-4) .preview-box .box-body,
+body.document-page-view .document-pane:is(.page-columns-2,.page-columns-3,.page-columns-4) .secondary-preview-box .box-body { display:block;overflow:auto!important; }
+body.document-page-view .document-pane:is(.page-columns-2,.page-columns-3,.page-columns-4) .preview-box .preview,
+body.document-page-view .document-pane:is(.page-columns-2,.page-columns-3,.page-columns-4) .secondary-preview-box .preview { height:auto!important;min-height:100%!important;max-height:none!important;overflow:visible!important;column-count:var(--document-columns);column-gap:42px;column-rule:1px solid var(--b2); }
 body.document-page-view .preview > table:has(tr > :nth-child(4)),
 body.document-page-view .preview > .sheet-table-scroll { column-span:all; }
-body.document-page-view.document-page-columns-1 { --document-columns:1; }
-body.document-page-view.document-page-columns-2 { --document-columns:2; }
-body.document-page-view.document-page-columns-3 { --document-columns:3; }
-body.document-page-view.document-page-columns-4 { --document-columns:4; }
+body.document-page-view .document-pane.page-columns-1 { --document-columns:1; }
+body.document-page-view .document-pane.page-columns-2 { --document-columns:2; }
+body.document-page-view .document-pane.page-columns-3 { --document-columns:3; }
+body.document-page-view .document-pane.page-columns-4 { --document-columns:4; }
 body.document-page-view .preview :is(h1,h2,h3,h4,h5,h6,blockquote,pre,.code-block,img) { break-inside:avoid; }
 /* A page break shows as the desk between two sheets. */
 body.document-page-view .preview > .zz-page-break { height:24px;margin:72px calc(-1 * var(--paper-pad) / (var(--document-zoom,1) * var(--page-fit,1)));border:0;background:var(--s1); }
 body.document-page-view .preview > .zz-page-break > span { top:50%; }
-body.document-page-view.document-page-landscape #edit-split:not(.edit-md-only):not(.edit-preview-only),
-body.document-page-view.document-page-landscape .secondary-edit-split:not(.view-md):not(.view-preview) { grid-template-columns:minmax(0,1fr)!important;grid-template-rows:minmax(180px,1fr) 8px minmax(180px,1fr)!important; }
-body.document-page-view.document-page-landscape #edit-split:not(.edit-md-only):not(.edit-preview-only) .split-resizer,
-body.document-page-view.document-page-landscape .secondary-edit-split:not(.view-md):not(.view-preview) .secondary-split-resizer { width:auto;height:8px;margin:2px 0;cursor:row-resize; }
+body.document-page-view .document-pane.page-landscape #edit-split:not(.edit-md-only):not(.edit-preview-only),
+body.document-page-view .document-pane.page-landscape .secondary-edit-split:not(.view-md):not(.view-preview) { grid-template-columns:minmax(0,1fr)!important;grid-template-rows:minmax(180px,1fr) 8px minmax(180px,1fr)!important; }
+body.document-page-view .document-pane.page-landscape #edit-split:not(.edit-md-only):not(.edit-preview-only) .split-resizer,
+body.document-page-view .document-pane.page-landscape .secondary-edit-split:not(.view-md):not(.view-preview) .secondary-split-resizer { width:auto;height:8px;margin:2px 0;cursor:row-resize; }
 .preview > :first-child { margin-top:0; }
 .preview p { margin: 0 0 .85em; }
 .preview a { color: var(--t1); text-decoration: underline; text-underline-offset: 2px; }
@@ -7924,3 +7924,11 @@ body.custom-theme .edit-guide-focus { border-color:color-mix(in srgb,var(--t1) 7
 @keyframes busy-notice-spin { to { transform:rotate(360deg); } }
 @media(max-width:700px){.busy-notice{padding:18px}.busy-notice::before{height:102px}}
 @media(prefers-reduced-motion:reduce){.busy-notice-spinner{animation-duration:1.4s}}
+
+/* The document pane only lays out its header and panels. Glass surfaces belong
+   to those, otherwise a square sheet shows between and behind them. */
+body.glass-effect #primary-document-pane,
+body.glass-effect #secondary-document-pane { background:transparent!important;border-color:transparent!important;box-shadow:none!important; }
+.new-document-calendar-options:not([hidden]) { margin-top:4px;padding-top:14px;border-top:1px solid var(--b1); }
+.new-document-calendar-options > strong { grid-column:1 / -1;font-size:12px; }
+.new-document-location + label { margin-top:8px; }
