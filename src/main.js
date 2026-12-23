@@ -1513,7 +1513,7 @@ function fitDocumentPaper(preview){
   preview.style.setProperty('--paper-edge',`${edge}px`);
   // CSS percentages would include the scrollbar; the sheet is centred in the visible width.
   preview.style.setProperty('--pane-width',`${preview.clientWidth}px`);
-  drawPageGuides(preview);
+  schedulePagination(preview);
   preview.style.setProperty('--page-fit',fit.toFixed(4));
 }
 const documentPaperObserver=new ResizeObserver(entries=>entries.forEach(entry=>fitDocumentPaper(entry.target)));
@@ -1523,36 +1523,197 @@ const documentPaperObserver=new ResizeObserver(entries=>entries.forEach(entry=>f
 function documentPageSettings(file){
   return{orientation:file?.pageOrientation||documentPageOrientation,columns:Number(file?.pageColumns)||documentPageColumns};
 }
-// The lines sit on a layer beside the preview: above tables and images, and
-// never part of the editable content.
-const pageGuideFrames=new WeakMap();
-function drawPageGuides(preview){
-  if(!preview||pageGuideFrames.get(preview))return;
-  pageGuideFrames.set(preview,requestAnimationFrame(()=>{
-    pageGuideFrames.set(preview,0);
-    const box=preview.parentElement;if(!box)return;
-    let layer=box.querySelector(':scope > .page-guide-layer');
-    const active=document.body.classList.contains('document-page-view')&&document.body.classList.contains('document-page-guides')&&preview.clientWidth>0;
-    if(!active){layer?.remove();return}
-    if(!layer){layer=document.createElement('div');layer.className='page-guide-layer';layer.setAttribute('aria-hidden','true');box.appendChild(layer)}
-    const style=getComputedStyle(preview),number=(name,fallback)=>Number.parseFloat(style.getPropertyValue(name))||fallback;
-    const landscape=!!preview.closest('.document-pane.page-landscape');
-    const width=(landscape?1123:794)*number('--page-fit',1)*number('--document-zoom',1),height=width*(landscape?.7071:1.4142),edge=number('--paper-edge',24);
-    const view=preview.getBoundingClientRect(),frame=box.getBoundingClientRect();
-    const top=view.top-frame.top+box.scrollTop,left=view.left-frame.left+box.scrollLeft;
-    const paperLeft=Math.max(edge,(preview.clientWidth-width)/2)-preview.scrollLeft,paperTop=edge-preview.scrollTop;
-    Object.assign(layer.style,{top:`${top}px`,left:`${left}px`,width:`${preview.clientWidth}px`,height:`${preview.clientHeight}px`});
-    layer.style.setProperty('--guide-x',`${paperLeft}px`);layer.style.setProperty('--guide-y',`${paperTop}px`);
-    layer.style.setProperty('--guide-width',`${width}px`);layer.style.setProperty('--guide-height',`${height}px`);
-    layer.style.clipPath=`inset(${Math.max(0,paperTop+4)}px 0 0 0)`;
+// Sheets of a paged preview. Blocks and table rows that would cross the bottom
+// margin are pushed to the next sheet by rules in a stylesheet of our own, so
+// the editable content, its history and the saved Markdown never change.
+const PAGE_MARGIN_Y=96,PAGE_GAP=24;
+const pagedStyles=new WeakMap(),pagedLayouts=new WeakMap(),pagedFrames=new WeakMap(),pagedTimers=new WeakMap();
+function previewIsPaged(preview){
+  return !!preview?.clientWidth&&document.body.classList.contains('document-page-view')&&document.body.classList.contains('document-page-guides')&&!!preview.closest('.document-pane.page-columns-1');
+}
+function pagedPath(preview,element){
+  const steps=[];
+  for(let node=element;node&&node!==preview;node=node.parentElement){
+    let index=1;for(let sibling=node.previousElementSibling;sibling;sibling=sibling.previousElementSibling)index++;
+    steps.unshift(`:nth-child(${index})`);
+  }
+  return[`#${preview.id}`,...steps].join(' > ');
+}
+function pagedRowGroups(table){
+  // Rows joined by a rowspan stay together.
+  const groups=[],rows=[...table.rows];
+  for(let index=0;index<rows.length;index++){
+    let end=index;
+    for(let row=index;row<=end&&row<rows.length;row++)for(const cell of rows[row].cells)end=Math.min(rows.length-1,Math.max(end,row+(cell.rowSpan||1)-1));
+    groups.push(rows.slice(index,end+1));index=end;
+  }
+  // A header row is never left alone at the bottom of a sheet.
+  while(groups.length>1&&groups[0][0].parentElement.tagName==='THEAD'&&groups[1][0].parentElement.tagName==='THEAD')groups[0].push(...groups.splice(1,1)[0]);
+  if(groups.length>1&&groups[0][0].parentElement.tagName==='THEAD')groups[0].push(...groups.splice(1,1)[0]);
+  return groups;
+}
+function pagedTable(block){return block.matches('table')?block:block.matches('.sheet-table-scroll')?block.querySelector('table'):null}
+function pagedBlocks(root){
+  return[...root.children].flatMap(child=>child.matches('.document-fold-body')?child.hidden?[]:pagedBlocks(child):[child]);
+}
+function clearPagedStyle(preview){
+  const style=pagedStyles.get(preview);
+  if(!style?.textContent)return false;
+  style.textContent='';return true;
+}
+// Code that reads row heights must see the table without the space between sheets.
+function releasePagedRows(node){
+  const preview=node?.closest?.('.preview');
+  if(!preview||!pagedLayouts.has(preview))return;
+  const top=node.getBoundingClientRect().top;
+  if(!clearPagedStyle(preview))return;
+  preview.scrollTop+=node.getBoundingClientRect().top-top;
+  schedulePagination(preview);
+}
+function paginatePreview(preview){
+  if(!preview)return;
+  const paged=previewIsPaged(preview),pane=preview.closest('.document-pane');
+  if(!paged){pane?.classList.remove('is-paged');pagedLayouts.delete(preview);clearPagedStyle(preview);return}
+  if(!pane.classList.contains('is-paged'))pane.classList.add('is-paged');
+  let style=pagedStyles.get(preview);
+  if(!style){style=document.createElement('style');document.head.appendChild(style);pagedStyles.set(preview,style)}
+  const scrollTop=preview.scrollTop;
+  clearPagedStyle(preview);
+  const computed=getComputedStyle(preview),number=(name,fallback)=>Number.parseFloat(computed.getPropertyValue(name))||fallback;
+  const landscape=pane.classList.contains('page-landscape');
+  const scale=number('--page-fit',1)*number('--document-zoom',1),edge=number('--paper-edge',24);
+  const height=(landscape?1123*.7071:794*1.4142)*scale,margin=PAGE_MARGIN_Y*scale;
+  const box=preview.getBoundingClientRect(),offset=preview.scrollTop-box.top-preview.clientTop;
+  const measure=element=>{const rect=element.getBoundingClientRect();return{top:rect.top+offset,bottom:rect.bottom+offset}};
+  const blocks=pagedBlocks(preview);
+  const pages=[{top:edge,height,items:[]}],breaks=[];
+  let shift=0;
+  const page=()=>pages[pages.length-1];
+  const place=(top,bottom,forced=false)=>{
+    const current=page(),start=current.top+margin;
+    let moved=0;
+    if(forced||(bottom+shift>current.top+current.height-margin+1&&top+shift>start+1)){
+      const next={top:current.top+current.height+PAGE_GAP,height,items:[]};
+      pages.push(next);moved=next.top+margin-(top+shift);shift+=moved;
+    }
+    // Nothing is cut or hidden: a single block taller than a sheet gets a longer sheet.
+    const sheet=page();sheet.height=Math.max(sheet.height,bottom+shift+margin-sheet.top);
+    return moved;
+  };
+  const addBreak=(kind,element,previous,moved,natural)=>breaks.push({kind,element,previous,moved,target:natural.bottom+shift,extra:0});
+  let previous=null,forced=false;
+  blocks.forEach((block,blockIndex)=>{
+    if(block.matches('.zz-page-break')){
+      if(forced)place(0,0,true);
+      forced=true;previous=block;return;
+    }
+    const rect=measure(block);
+    if(rect.bottom-rect.top<.5&&!block.textContent.trim())return;
+    const table=pagedTable(block),list=block.matches('ul,ol')?[...block.children].filter(item=>item.matches('li')):null;
+    const parts=table?pagedRowGroups(table):list?.length>1?list.map(item=>[item]):null;
+    const partRects=parts?.map(part=>({top:measure(part[0]).top,bottom:measure(part[part.length-1]).bottom}));
+    const first=partRects?{top:rect.top,bottom:partRects[0].bottom}:rect;
+    // A heading moves together with the block it introduces.
+    const next=/^H[1-6]$/.test(block.tagName)?blocks[blockIndex+1]:null;
+    let lead=first.bottom;
+    if(next&&!next.matches('.zz-page-break')){
+      const nextTable=pagedTable(next),nextRect=measure(nextTable?.rows[0]||(next.matches('ul,ol')&&next.firstElementChild)||next);
+      if(nextRect.bottom-rect.top<height-margin*2)lead=nextRect.bottom;
+    }
+    const current=page(),startsPage=lead>first.bottom&&lead+shift>current.top+current.height-margin+1&&rect.top+shift>current.top+margin+1;
+    const moved=place(rect.top,first.bottom,forced||startsPage);
+    if(moved)addBreak('block',block,previous,moved,partRects?{bottom:partRects[0].bottom}:rect);
+    if(moved)breaks[breaks.length-1].check=parts?parts[0][parts[0].length-1]:block;
+    forced=false;previous=block;
+    if(!parts){page().items.push({block});return}
+    let from=0;
+    for(let index=1;index<parts.length;index++){
+      const partMoved=place(partRects[index].top,partRects[index].bottom);
+      if(!partMoved)continue;
+      pages[pages.length-2].items.push({block,table,from,to:index,parts});from=index;
+      addBreak(table?'row':'item',parts[index][0],parts[index-1][parts[index-1].length-1],partMoved,partRects[index]);
+      breaks[breaks.length-1].check=parts[index][parts[index].length-1];
+      breaks[breaks.length-1].table=table;
+    }
+    const tail=measure(block).bottom;
+    page().items.push({block,table,from,to:parts.length,parts});
+    page().height=Math.max(page().height,Math.min(tail+shift,page().top+page().height-margin)+margin-page().top);
+  });
+  if(forced)place(0,0,true);
+  const last=page(),lastBlock=blocks[blocks.length-1];
+  const px=value=>`${(value/scale).toFixed(3)}px`;
+  // Read everything that depends on layout before the first rule is written.
+  breaks.forEach(item=>{
+    if(item.kind==='row'){
+      item.rows=[item.element,item.previous].map(row=>pagedPath(preview,row));
+      const rows=[...item.table.rows],end=rows.indexOf(item.previous);
+      item.endCells=rows.slice(0,end).flatMap((row,index)=>[...row.cells].filter(cell=>cell.rowSpan>1&&index+cell.rowSpan-1===end)).map(cell=>pagedPath(preview,cell));
+      const cell=getComputedStyle(item.element.cells[0]||item.element);
+      item.border=Number.parseFloat(cell.borderTopWidth)||0;item.line=cell.borderTopColor;
+      item.surface=getComputedStyle(item.table).backgroundColor;item.tablePath=pagedPath(preview,item.table);
+      return;
+    }
+    item.path=pagedPath(preview,item.element);
+    const before=item.previous&&item.previous.getBoundingClientRect(),own=item.element.getBoundingClientRect();
+    item.gap=(before?own.top-before.bottom:Number.parseFloat(getComputedStyle(item.element).marginTop)*scale||0)+item.moved;
+  });
+  const fill=pages.flatMap((sheet,index)=>[
+    ...(index?[`transparent ${(sheet.top-edge-PAGE_GAP).toFixed(2)}px ${(sheet.top-edge).toFixed(2)}px`]:[]),
+    `var(--white) ${(sheet.top-edge).toFixed(2)}px ${(sheet.top-edge+sheet.height).toFixed(2)}px`
+  ]).join(',');
+  const total=last.top+last.height-edge;
+  const write=bottomPadding=>{
+    const rules=[`#${preview.id}{background-image:linear-gradient(to bottom,${fill})!important;background-size:var(--paper-w) ${total.toFixed(2)}px!important;padding-bottom:${Math.max(0,bottomPadding).toFixed(2)}px!important}`];
+    breaks.forEach(item=>{
+      if(item.kind!=='row'){rules.push(`${item.path}{margin-top:${px(item.gap+item.extra)}!important}`);return}
+      const line=`linear-gradient(${item.line},${item.line})`,[row,above]=item.rows;
+      const edgeLine=(selector,side)=>`${selector}{background-clip:padding-box!important;background-origin:padding-box!important;background-image:${line}!important;background-size:100% 1px!important;background-position:0 ${side}!important;background-repeat:no-repeat!important}`;
+      rules.push(edgeLine(`${row} > :is(td,th)`,'0'),edgeLine([`${above} > :is(td,th)`,...item.endCells].join(','),'100%'));
+      rules.push(`${row} > :is(td,th){border-top:${px(item.moved+item.border*scale+item.extra)} solid transparent!important}`);
+      if(item.surface!=='rgba(0, 0, 0, 0)')rules.push(`${item.tablePath}{background-color:transparent!important}`,`:where(${item.tablePath}) :where(td,th){background-color:${item.surface}}`);
+    });
+    style.textContent=rules.join('\n');
+  };
+  write(0);
+  // Margin collapsing and border rounding differ by block type, so measure the
+  // result once and correct what is off.
+  const now=element=>element.getBoundingClientRect().bottom-preview.getBoundingClientRect().top-preview.clientTop+preview.scrollTop;
+  let drift=0,adjusted=false;
+  breaks.forEach(item=>{const error=now(item.check||item.element)-item.target-drift;if(Math.abs(error)>.6){item.extra-=error;drift+=error;adjusted=true}});
+  if(adjusted)write(0);
+  const end=lastBlock?now(lastBlock)+(Number.parseFloat(getComputedStyle(lastBlock).marginBottom)||0)*scale:edge+margin;
+  write(last.top+last.height-end+edge);
+  if(preview.scrollTop!==scrollTop)preview.scrollTop=scrollTop;
+  pagedLayouts.set(preview,{pages,scale,landscape});
+  schedulePreviewLineNumbers();
+}
+function schedulePagination(preview,delay=0){
+  if(!preview)return;
+  if(delay){
+    clearTimeout(pagedTimers.get(preview));
+    pagedTimers.set(preview,setTimeout(()=>schedulePagination(preview),delay));return;
+  }
+  if(pagedFrames.get(preview))return;
+  pagedFrames.set(preview,requestAnimationFrame(()=>{
+    pagedFrames.set(preview,0);
+    if(tblResizeDrag&&preview.contains(tblResizeDrag.table)){schedulePagination(preview,120);return}
+    paginatePreview(preview);
   }));
 }
-function drawAllPageGuides(){[els.preview,els.secondaryPreview].forEach(drawPageGuides)}
+function paginateAllPreviews(){[els.preview,els.secondaryPreview].forEach(preview=>schedulePagination(preview))}
 [els.preview,els.secondaryPreview].forEach(preview=>{
   if(!preview)return;
-  preview.addEventListener('scroll',()=>drawPageGuides(preview),{passive:true});
-  preview.parentElement?.addEventListener('scroll',()=>drawPageGuides(preview),{passive:true});
+  // Added or removed blocks are laid out again before the next paint; typing
+  // inside a block waits for a short pause.
+  new MutationObserver(records=>{
+    if(!previewIsPaged(preview))return;
+    const structural=records.some(record=>record.type==='childList'&&[...record.addedNodes,...record.removedNodes].some(node=>node.nodeType===Node.ELEMENT_NODE&&!/-(?:handle|toggle|button)\b/.test(node.className||'')));
+    if(structural)schedulePagination(preview);
+    else if(records.some(record=>record.type==='characterData'||(record.type==='attributes'&&record.target!==preview)))schedulePagination(preview,140);
+  }).observe(preview,{childList:true,subtree:true,characterData:true,attributes:true,attributeFilter:['style','hidden','open','width','height','colspan','rowspan']});
+  preview.addEventListener('load',()=>{if(previewIsPaged(preview))schedulePagination(preview)},true);
 });
+document.fonts?.ready.then(paginateAllPreviews);
 function applyDocumentPageLayout(){
   const secondaryFile=documentSplitState.secondaryFile,primaryFile=state.files[state.active];
   [[els.primaryDocumentPane,primaryFile,els.preview],[els.secondaryDocumentPane,secondaryFile,els.secondaryPreview]].forEach(([pane,file,preview])=>{
@@ -1608,7 +1769,7 @@ function changeDocumentPaneZoom(pane,step){
   if(!file)return;
   file.documentZoom=Math.max(50,Math.min(200,documentZoomValue(file)+Number(step||0)));
   applyDocumentPaneZoom(pane);scheduleWorkspaceSave();
-  drawAllPageGuides();
+  paginateAllPreviews();
 }
 function resetDocumentPaneZoom(pane){
   const file=pane==='secondary'?documentSplitState.secondaryFile:state.files[state.active];
@@ -1694,10 +1855,11 @@ function renderSecondaryPreview({defer=false}={}){
     if(documentSplitState.secondaryFile!==file||documentSplitState.secondaryView==='md'||els.secondaryEditor.value!==text)return;
     if(els.secondaryPreview._zzRenderFile===file&&els.secondaryPreview._zzRenderText===text)return;
     try{
-      els.secondaryPreview.innerHTML=markdownHtml(text);
+      const {sources,changed}=replacePreviewBlocks(els.secondaryPreview,markdownHtml(text),els.secondaryPreview._zzRenderFile===file&&els.secondaryPreview._zzRenderText!==null);
       assignPreviewHeadingAnchors(els.secondaryPreview);
       applyDocumentFolding(els.secondaryPreview);
-      if(colorCorrectEnabled&&/color\s*:/i.test(text))fixSpanColors(els.secondaryPreview);
+      if(colorCorrectEnabled&&/color\s*:/i.test(text))(changed||[els.secondaryPreview]).forEach(fixSpanColors);
+      rememberPreviewBlocks(els.secondaryPreview,sources);
       addImageResize(els.secondaryPreview);
       els.secondaryPreview._zzRenderFile=file;
       els.secondaryPreview._zzRenderText=text;
@@ -4285,6 +4447,7 @@ function addTableResize(container){
       return widths;
     }
     function lockTableRows(){
+      releasePagedRows(table);
       const rows=Array.from(table.querySelectorAll('tr'));
       const heights=rows.map(row=>Math.max(28,row.offsetHeight));
       const tableHeight=table.offsetHeight;
@@ -4360,6 +4523,7 @@ function addTableResize(container){
         h.setPointerCapture?.(e.pointerId);
         document.body.classList.add('table-resizing');window.getSelection()?.removeAllRanges();clearClickMove();
         h.classList.add('dragging');
+        releasePagedRows(row);
         tblResizeDrag={type:'row',row,rowIdx,h,pointerId:e.pointerId,startY:e.clientY,startH:row.offsetHeight,startTableH:table.offsetHeight,table,lockTableRows,updateOuterHandles,started:false};
       });
       host.appendChild(h);
@@ -4372,6 +4536,7 @@ function addTableResize(container){
       corner.setPointerCapture?.(e.pointerId);
       document.body.classList.add('table-resizing');window.getSelection()?.removeAllRanges();clearClickMove();
       corner.classList.add('dragging');
+      releasePagedRows(corner);
       tblResizeDrag={type:'table',h:corner,pointerId:e.pointerId,startX:e.clientX,startY:e.clientY,startW:table.offsetWidth,startH:table.offsetHeight,table,updateOuterHandles,rowBaseHeights:Array.from(table.querySelectorAll('tr')).map(row=>row.offsetHeight),started:false};
     });
     const tableRows=Array.from(table.querySelectorAll('tr'));
@@ -4401,6 +4566,7 @@ function maintainEqualTableRows(table){
   if(indexes.length<2)return false;
   const rows=indexes.map(index=>table.rows[index]).filter(Boolean);
   if(rows.length<2)return false;
+  releasePagedRows(table);
   const savedTableHeight=table.style.height;
   const savedHeights=rows.map(row=>row.style.height);
   table.style.height='auto';
@@ -5343,6 +5509,7 @@ let selectPreviewTableForFormatting=()=>{};
       for(let insertion=0;insertion<insertCount;insertion++){
       const targetColumn=op==='col-left'?cStart:cEnd+1;
       insertedColumn=targetColumn;
+      releasePagedRows(table);
       preserveTableGeometry(table);
       const layoutBefore=tableLogicalLayout(table);
       const priorWidths=Array.from({length:layoutBefore.columnCount},(_,column)=>{
@@ -6340,13 +6507,19 @@ function normalizeTableCellInlineBlocks(root){
     cell.normalize();
   });
 }
+// Tables that did not change are not parsed again on every keystroke.
+const normalizedTableSources=new Map();
 function normalizeTableSourceForPreview(source){
   const text=String(source||'');
   if(!/<table\b/i.test(text))return text;
   return text.replace(/<table\b[\s\S]*?<\/table>/gi,tableSource=>{
+    if(normalizedTableSources.has(tableSource))return normalizedTableSources.get(tableSource);
     const holder=document.createElement('div');holder.innerHTML=tableSource;
     normalizeTableCellInlineBlocks(holder);
-    return holder.innerHTML||tableSource;
+    const normalized=holder.innerHTML||tableSource;
+    if(normalizedTableSources.size>=40)normalizedTableSources.delete(normalizedTableSources.keys().next().value);
+    normalizedTableSources.set(tableSource,normalized);
+    return normalized;
   });
 }
 function enhancePreviewRoots(roots,quoteOnly=false){
@@ -6544,7 +6717,32 @@ function releasePreviewInteractionReferences(){
   if(hadPreviewSelection)window.getSelection()?.removeAllRanges();
   scrollAnchorCache=null;
 }
-function renderMarkdown(text){
+// Source text of each top-level block as it was last rendered. Typing in the
+// Markdown pane replaces only the blocks whose rendering changed; any edit made
+// in the preview itself drops the record and forces a full render.
+const previewBlockSources=new WeakMap();
+function replacePreviewBlocks(root,html,reuse){
+  const template=document.createElement('template');template.innerHTML=html;
+  const nodes=[...template.content.childNodes],sources=nodes.map(node=>node.outerHTML??`#${node.nodeName}${node.data}`);
+  // The recorded elements must still be the ones on screen: switching documents
+  // swaps the whole preview without rendering.
+  const record=reuse?previewBlockSources.get(root):null,previous=record?.sources;
+  if(!record||record.nodes.length!==root.childNodes.length||record.nodes.some((node,index)=>node!==root.childNodes[index])){root.replaceChildren(template.content);return{sources,changed:null}}
+  const limit=Math.min(previous.length,sources.length);
+  let start=0,end=0;
+  while(start<limit&&previous[start]===sources[start])start++;
+  while(end<limit-start&&previous[previous.length-1-end]===sources[sources.length-1-end])end++;
+  const current=[...root.childNodes],anchor=current[current.length-end]||null;
+  current.slice(start,current.length-end).forEach(node=>node.remove());
+  const changed=nodes.slice(start,nodes.length-end);
+  anchor?anchor.before(...changed):root.append(...changed);
+  return{sources,changed:changed.filter(node=>node.nodeType===Node.ELEMENT_NODE)};
+}
+function rememberPreviewBlocks(root,sources){
+  if(root.childNodes.length===sources.length)previewBlockSources.set(root,{sources,nodes:[...root.childNodes]});else previewBlockSources.delete(root);
+}
+[els.preview,els.secondaryPreview].forEach(preview=>preview?.addEventListener('input',()=>previewBlockSources.delete(preview)));
+function renderMarkdown(text,{reuse=false}={}){
   if(state.editingPreview)return;
   releasePreviewInteractionReferences();
   lastRenderedMarkdownText=text;
@@ -6557,17 +6755,19 @@ function renderMarkdown(text){
   // Keep a stable editable block for an empty document. Moving the first text
   // node into a newly-created paragraph during input breaks desktop and mobile
   // native insertion/composition after the first character.
-  els.preview.innerHTML=html||'<p><br></p>';
-  scheduleMathDomRepair(els.preview);
-  normalizeTableCellInlineBlocks(els.preview);
+  const {sources,changed}=replacePreviewBlocks(els.preview,html||'<p><br></p>',reuse);
+  const roots=changed||[els.preview];
+  if(!changed||changed.some(root=>scopedElements(root,'.zz-math').length))scheduleMathDomRepair(els.preview);
+  roots.forEach(normalizeTableCellInlineBlocks);
   assignPreviewHeadingAnchors(els.preview);
   applyDocumentFolding(els.preview);
   // Readability is a visible document option, so colored text should not
   // remain unreadable until the deferred enhancement queue gets idle time.
-  if(colorCorrectEnabled&&/color\s*:/i.test(text))fixSpanColors(els.preview);
+  if(colorCorrectEnabled&&/color\s*:/i.test(text))roots.forEach(fixSpanColors);
   // Code blocks must look like code on the first painted frame. Syntax
   // highlighting can remain deferred, but the structural chrome is cheap.
-  decorateCodeBlocks(els.preview);
+  roots.forEach(decorateCodeBlocks);
+  rememberPreviewBlocks(els.preview,sources);
   schedulePostRenderEnhancements(text);
 }
 function htmlEsc(s){return String(s||'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
@@ -9048,7 +9248,7 @@ function pushHistory(force=false){
   force?commit():state.historyTimer=setTimeout(commit,650);
 }
 function markDirty(){state.dirty=els.editor.value!==state.savedText}
-let editorRenderTimer=null,lineNumberFrame=0,pendingEditorRender='';
+let editorRenderCost=0,editorRenderTimer=null,lineNumberFrame=0,pendingEditorRender='';
 function scheduleEditorRender(text){
   pendingEditorRender=text;
   clearTimeout(editorRenderTimer);
@@ -9058,10 +9258,12 @@ function scheduleEditorRender(text){
     // Source-only editing does not need a hidden duplicate DOM tree. Preview
     // is rebuilt on demand when the user makes it visible again.
     if(currentEditView()==='md')return;
-    renderMarkdown(pendingEditorRender);
-    // A large document takes long enough to rebuild that doing it between
-    // keystrokes is felt as typing lag, so wait for a real pause.
-  },String(text||'').length>60000?650:deferredEditorDelay(text,110,650));
+    const started=performance.now();
+    renderMarkdown(pendingEditorRender,{reuse:true});
+    editorRenderCost=performance.now()-started;
+    // A render that takes long is felt as typing lag when it lands between
+    // keystrokes, so the slower the last one was, the longer the pause we wait for.
+  },Math.min(650,Math.max(110,editorRenderCost*8)));
 }
 let lineNumberTimer=0;
 function scheduleLineNumbers(){
@@ -9349,6 +9551,7 @@ function syncFromPreview({throwOnError=false}={}){
     clearTimeout(editorRenderTimer);
     editorRenderTimer=null;
     pendingEditorRender=html;
+    previewBlockSources.delete(els.preview);
     els.editor.value=html;
     createDraftFromEditor();
     if(state.active>=0)state.files[state.active].text=html;
@@ -9368,6 +9571,7 @@ function syncFromPreview({throwOnError=false}={}){
   }
 }
 function scheduleSyncFromPreview(){
+  previewBlockSources.delete(els.preview);
   if(colorCorrectEnabled)fixSpanColors(els.preview);
   clearTimeout(previewSyncTimer);
   if(previewSyncIdle&&'cancelIdleCallback' in window)cancelIdleCallback(previewSyncIdle);
@@ -11737,7 +11941,8 @@ function printPagesPerSheetValue(value){
   const pages=Number(value);
   return pages===2?2:1;
 }
-function printSheetLayout(pages){
+function printSheetLayout(pages,landscape=false){
+  if(landscape)return pages===2?{cols:1,rows:2,scale:210/297,landscape:false}:{cols:1,rows:1,scale:1,landscape:true};
   return pages===2
     ?{cols:2,rows:1,scale:210/297,landscape:true}
     :pages===4
@@ -11794,7 +11999,7 @@ function decoratePrintPageNumber(page,index,total,settings={}){
   page.appendChild(label);
 }
 async function arrangePagedPrintPages(pages,pagesPerSheet,target,totalPages=pages.length,pageNumberSettings={}){
-  const layout=printSheetLayout(pagesPerSheet);
+  const layout=printSheetLayout(pagesPerSheet,pages[0]?.dataset.orientation==='landscape');
   const sheets=document.createElement('div');
   sheets.className='print-preview-sheets';
   sheets.dataset.pageCount=String(totalPages);
@@ -11836,6 +12041,82 @@ function makePrintFlowPage(recipe,index){
   slice.appendChild(clone);
   page.appendChild(slice);
   return page;
+}
+// Divides content taller than a page between its lines, never through one.
+function printCuts(lines,length,room){
+  const cuts=[];
+  for(let offset=0;offset<length-1;){
+    let cut=Math.min(length,offset+room);
+    if(cut<length)for(let crossing;(crossing=lines.find(([top,bottom])=>top<cut-.5&&bottom>cut+.5&&top>offset+1));)cut=crossing[0];
+    cuts.push([offset,cut]);offset=cut;
+  }
+  return cuts;
+}
+// A paged preview already shows the sheets, so the PDF is built from the same
+// breaks instead of being paginated a second time.
+async function buildScreenPrintPages(preview,shouldCancel=null){
+  paginatePreview(preview);
+  const{pages,scale,landscape}=pagedLayouts.get(preview);
+  const paper=landscape?{width:1123,height:794}:{width:794,height:1123},room=paper.height-PAGE_MARGIN_Y*2;
+  const result=[];
+  const clean=root=>{
+    root.querySelectorAll('.line-gutter,.tbl-resize-handle,.tbl-row-resize-handle,.tbl-table-resize-handle,.img-resize-handle,.object-resize-handle,.block-move-handle,.form-move-handle,.document-fold-toggle,.table-filter-button').forEach(node=>node.remove());
+    [root,...root.querySelectorAll('.img-selected,.table-selected,.move-selected')].forEach(node=>node.classList.remove('img-selected','table-selected','move-selected'));
+    root.removeAttribute('contenteditable');
+    return root;
+  };
+  const fragment=({block,table,parts,from,to})=>{
+    const clone=block.cloneNode(true);
+    if(!parts||(from===0&&to===parts.length))return clean(clone);
+    const kept=new Set(parts.slice(from,to).flat());
+    if(!table){
+      [...block.children].forEach((item,index)=>{if(!kept.has(item))clone.children[index].dataset.printDrop='1'});
+      if(clone.matches('ol'))clone.setAttribute('start',String((Number(block.getAttribute('start'))||1)+from));
+    }else{
+      const target=table===block?clone:clone.querySelector('table'),rows=[...target.rows];
+      // Column widths depend on every row, so a part keeps those of the whole table.
+      const edges=[...new Set([...table.rows].flatMap(row=>[...row.cells].flatMap(cell=>{const rect=cell.getBoundingClientRect();return[Math.round(rect.left),Math.round(rect.right)]})))].sort((a,b)=>a-b).filter((edge,index,list)=>!index||edge-list[index-1]>2);
+      const columns=document.createElement('colgroup');
+      edges.slice(1).forEach((edge,index)=>{const column=document.createElement('col');column.style.width=`${(edge-edges[index])/scale}px`;columns.appendChild(column)});
+      target.querySelectorAll('colgroup').forEach(group=>group.remove());
+      (target.caption||{after:node=>target.prepend(node)}).after(columns);
+      target.style.setProperty('table-layout','fixed','important');target.style.removeProperty('height');
+      if(from&&target.caption)target.caption.dataset.printDrop='1';
+      [...table.rows].forEach((row,index)=>{if(!kept.has(row))rows[index].dataset.printDrop='1'});
+    }
+    clone.querySelectorAll('[data-print-drop]').forEach(node=>node.remove());
+    return clean(clone);
+  };
+  const sheetElement=(items,offset,height)=>{
+    const page=document.createElement('div');
+    page.className='print-flow-page print-screen-page';
+    if(landscape)page.dataset.orientation='landscape';
+    const area=document.createElement('div');
+    area.className='print-screen-area';
+    area.style.width=`${paper.width-144}px`;
+    const body=document.createElement('article');
+    body.className='preview print-screen-body';
+    items.forEach(item=>body.appendChild(fragment(item)));
+    if(offset||height){area.style.height=`${height}px`;area.style.overflow='hidden';body.style.top=`${-offset}px`}
+    area.appendChild(body);page.appendChild(area);
+    return page;
+  };
+  for(const sheet of pages){
+    if(shouldCancel?.())return[];
+    const length=sheet.height/scale-PAGE_MARGIN_Y*2;
+    if(length<=room+3){if(sheet.items.length)result.push(sheetElement(sheet.items,0,0))}
+    else{
+      // A block taller than the paper: cut between lines, never through one.
+      const top=sheet.items[0].block.getBoundingClientRect().top;
+      const lines=sheet.items.flatMap(({block})=>{
+        const range=document.createRange();range.selectNodeContents(block);
+        return[...range.getClientRects()].map(rect=>[(rect.top-top)/scale,(rect.bottom-top)/scale]).filter(([a,b])=>b-a<room/2);
+      });
+      printCuts(lines,length,room).forEach(([offset,cut])=>result.push(sheetElement(sheet.items,offset,cut-offset)));
+    }
+    if(result.length%4===0)await yieldPrintRender();
+  }
+  return result;
 }
 async function buildBlockPrintPages(source,scale,shouldCancel=null){
   const factor=printScaleValue(scale)/100;
@@ -11885,19 +12166,28 @@ async function buildBlockPrintPages(source,scale,shouldCancel=null){
   const hasPrintableContent=body=>Boolean(body?.textContent.trim()||body?.querySelector('img,svg,canvas,video,table,pre,.code-block,.zz-math-block,.mermaid,.obsidian-callout'));
   const finalizePage=()=>{
     if(!measureBody?.children.length||!hasPrintableContent(measureBody))return;
-    const page=document.createElement('div');
-    page.className='print-flow-page print-block-page';
-    page.dataset.pageFlow='blocks';
-    const slice=document.createElement('div');
-    slice.className='print-flow-slice print-block-slice';
-    slice.style.height=`${pageHeight-marginTop-marginBottom}mm`;
-    const body=measureBody.cloneNode(true);
-    body.style.setProperty('width',`${logicalWidth}mm`,'important');
-    body.style.transform=`scale(${factor})`;
-    body.style.transformOrigin='top left';
-    slice.appendChild(body);
-    page.appendChild(slice);
-    pages.push(page);
+    const length=visualContentHeight(),limit=pageLimit();
+    let cuts=[[0,limit]];
+    if(length>limit+2){
+      const range=document.createRange(),top=measureBody.getBoundingClientRect().top;range.selectNodeContents(measureBody);
+      const lines=[...range.getClientRects()].map(rect=>[rect.top-top,rect.bottom-top]).filter(([start,end])=>end-start<limit/2);
+      cuts=printCuts(lines,length,limit);
+    }
+    cuts.forEach(([start,end])=>{
+      const page=document.createElement('div');
+      page.className='print-flow-page print-block-page';
+      page.dataset.pageFlow='blocks';
+      const slice=document.createElement('div');
+      slice.className='print-flow-slice print-block-slice';
+      slice.style.height=`${(pageHeight-marginTop-marginBottom)*Math.min(1,(end-start)/limit)}mm`;
+      const body=measureBody.cloneNode(true);
+      body.style.setProperty('width',`${logicalWidth}mm`,'important');
+      body.style.transform=`scale(${factor}) translateY(${-start}px)`;
+      body.style.transformOrigin='top left';
+      slice.appendChild(body);
+      page.appendChild(slice);
+      pages.push(page);
+    });
   };
   const startNextPage=()=>{finalizePage();newMeasurePage()};
   const appendAndMeasure=async node=>{
@@ -12035,7 +12325,8 @@ async function renderNupPrintSheets(source,scale,pagesPerSheet,target,pageCache=
     }
     return arrangePagedPrintPages(pages,pagesPerSheet,target,cachedTotal,pageNumberSettings);
   }
-  const blockPages=await buildBlockPrintPages(source,scale,shouldCancel);
+  const live=source?._pagedSource||source;
+  const blockPages=previewIsPaged(live)?await buildScreenPrintPages(live,shouldCancel):await buildBlockPrintPages(source,scale,shouldCancel);
   if(shouldCancel?.())return 0;
   if(pageCache){
     if(pageCache.size>=5)pageCache.delete(pageCache.keys().next().value);
@@ -12231,6 +12522,11 @@ function showPrintScaleDialog(source){
     // large documents while keeping the final PDF preparation unchanged.
     article.querySelectorAll('.lazy-doc-section').forEach(renderLazyPreviewSection);
     normalizePrintClone(article);
+    if(previewIsPaged(source)){
+      // The sheets on screen fix the size, so there is no separate PDF scale.
+      article._pagedSource=source;
+      wrap.querySelector('#print-scale-input').closest('.print-setting-row').style.display='none';
+    }
     const input=wrap.querySelector('#print-scale-input');
     const pagesSelect=wrap.querySelector('#print-pages-select');
     const pageNumberToggle=wrap.querySelector('[data-print-page-number]');
@@ -12245,7 +12541,7 @@ function showPrintScaleDialog(source){
     const formatPreview=wrap.querySelector('[data-print-page-format-preview]');
     const printButton=wrap.querySelector('[data-print-action="print"]');
     const viewerValue=wrap.querySelector('.print-viewer-value');
-    let viewerZoom=100;
+    let viewerZoom=previewIsPaged(source)&&source.closest('.document-pane.page-landscape')?80:100;
     const updateViewerZoom=()=>{
       viewerZoom=Math.max(40,Math.min(180,viewerZoom));
       surface.style.zoom=String(viewerZoom/100);
@@ -12366,7 +12662,7 @@ async function preparePrint(source=state.printSourceOverride||activePrintSource(
     const cached=preparedRecipe?new Map([[String(scale),preparedRecipe]]):null;
     await renderNupPrintSheets(source,scale,pagesPerSheet,root,cached,Infinity,null,state.printPageNumberSettings||{});
   }
-  const layout=printSheetLayout(pagesPerSheet);
+  const layout={landscape:!!root.querySelector('.print-nup-sheet.landscape')};
   let pageStyle=$('dynamic-print-page-style');
   if(!pageStyle){
     pageStyle=document.createElement('style');
@@ -12388,9 +12684,14 @@ function cleanupPrint(){
 async function printDocument(title,source){
   if(!requireSavableDocument())return false;
   const printSource=source||activePrintSource();
-  const settings=await showPrintScaleDialog(printSource);
-  if(settings===null)return false;
-  return printDocumentWithSettings(title,printSource,settings);
+  // Sheets can only be measured while the preview is on screen.
+  const sourceOnly=printSource===els.preview&&state.mode==='edit'&&currentEditView()==='md'&&document.body.classList.contains('document-page-view')&&document.body.classList.contains('document-page-guides');
+  if(sourceOnly)setEditView('preview',{persist:false});
+  try{
+    const settings=await showPrintScaleDialog(printSource);
+    if(settings===null)return false;
+    return await printDocumentWithSettings(title,printSource,settings);
+  }finally{if(sourceOnly)setEditView('md',{persist:false})}
 }
 async function printDocumentWithSettings(title,printSource,settings){
   if(!settings||!printSource)return false;
@@ -17402,6 +17703,73 @@ function insertPreviewHtmlAtContext(html,context,enhancement='all'){
   pushHistory(true);
   return true;
 }
+// Finds where a *** line has to go (or which one to remove) in the Markdown so
+// that only the page break changes and the rest of the source stays as written.
+function pageBreakSourceEdit(text,blockIndex,markIndex=-1){
+  const render=source=>{
+    const template=document.createElement('template');template.innerHTML=markdownHtml(normalizeTableSourceForPreview(source));
+    return[...template.content.children];
+  };
+  const isBreak=node=>node.classList.contains('zz-page-break'),signature=nodes=>nodes.map(node=>node.outerHTML).join('\n');
+  const apply=edit=>text.slice(0,edit.start)+edit.insert+text.slice(edit.end);
+  const original=render(text);
+  const accepts=(edit,index,removing)=>{
+    const next=render(apply(edit));
+    const longer=removing?original:next,shorter=removing?next:original;
+    return!!longer[index]&&isBreak(longer[index])&&signature(longer.filter((node,at)=>at!==index))===signature(shorter);
+  };
+  if(markIndex>=0){
+    const nth=original.slice(0,markIndex).filter(isBreak).length;
+    const line=[...text.matchAll(/^[ \t]*\*\*\*[ \t]*(?:\n[ \t]*\n|\n|$)/gm)][nth];
+    if(!line)return null;
+    const edit={start:line.index,end:line.index+line[0].length,insert:''};
+    return accepts(edit,markIndex,true)?edit:null;
+  }
+  const target=blockIndex+1,positions=[];
+  let fence='',inTable=false,offset=0;
+  for(const line of text.split('\n')){
+    if(!fence&&!inTable)positions.push(offset);
+    const mark=line.match(/^\s*(`{3,}|~{3,})/)?.[1];
+    if(mark&&(!fence||mark.startsWith(fence)))fence=fence?'':mark;
+    if(!fence){if(/<table\b/i.test(line))inTable=true;if(/<\/table>/i.test(line))inTable=false}
+    offset+=line.length+1;
+  }
+  positions.push(text.length);
+  const editAt=position=>{
+    const before=text.slice(0,position),after=text.slice(position);
+    const lead=!before||/\n[ \t]*\n$/.test(before)?'':before.endsWith('\n')?'\n':'\n\n';
+    return{start:position,end:position,insert:`${lead}***${after?(after.startsWith('\n')?'\n':'\n\n'):'\n'}`};
+  };
+  let low=0,high=positions.length-1,found=-1;
+  while(low<=high){
+    const middle=(low+high)>>1;let at=middle,index=-1;
+    const edit=editAt(positions[at]),next=render(apply(edit)),known=original.filter(isBreak).length;
+    if(next.filter(isBreak).length>known){
+      index=next.findIndex((node,position)=>isBreak(node)&&!(original[position]&&isBreak(original[position])));
+      if(index<0)index=next.length-1;
+    }else return null;
+    if(index<=target){found=at;low=middle+1}else high=middle-1;
+  }
+  if(found<0)return null;
+  const edit=editAt(positions[found]);
+  return accepts(edit,target,false)?edit:null;
+}
+function applyPageBreakToSource(preview,block,mark=null){
+  const secondary=preview===els.secondaryPreview,editor=secondary?els.secondaryEditor:els.editor;
+  const node=mark||block;
+  if(node?.parentElement!==preview)return false;
+  if(!secondary&&(state.editingPreview||previewSyncTimer||previewSyncIdle))syncFromPreview();
+  const children=[...preview.children];
+  let edit=null;
+  try{edit=pageBreakSourceEdit(editor.value,children.indexOf(block),mark?children.indexOf(mark):-1)}catch(error){console.error('Page break mapping failed',error)}
+  if(!edit)return false;
+  if(secondary)commitSecondaryHistory();else pushHistory(true);
+  const top=editor.scrollTop;
+  editor.setRangeText(edit.insert,edit.start,edit.end,'preserve');editor.scrollTop=top;
+  if(secondary){editor.dispatchEvent(new Event('input',{bubbles:true}));return true}
+  syncActive();renderMarkdown(editor.value,{reuse:true});pushHistory(true);
+  return true;
+}
 function insertPreviewBlockBelow(html){
   const range=previewRange();
   if(!range)return false;
@@ -17417,6 +17785,7 @@ function insertPreviewBlockBelow(html){
   template.innerHTML=html;
   const inserted=[...template.content.childNodes];
   if(!inserted.length)return false;
+  if(html===PAGE_BREAK_HTML&&anchor?.nodeType===Node.ELEMENT_NODE&&applyPageBreakToSource(els.preview,anchor))return true;
   pushHistory(true);
   if(anchor&&anchor.parentNode===els.preview)anchor.after(template.content);
   else els.preview.appendChild(template.content);
@@ -20472,9 +20841,10 @@ const acPanelHtml=`
 document.body.insertAdjacentHTML('beforeend',acPanelHtml);
 const pageLayoutPanelHtml=`
 <div id="page-layout-panel" class="page-layout-panel hidden" role="dialog" aria-label="페이지 설정">
-  <div class="page-layout-panel-head"><strong>페이지 설정</strong><small id="page-layout-target"></small><small>화면 표시 전용 · Markdown 저장 제외</small></div>
+  <div class="page-layout-panel-head"><strong>페이지 설정</strong><small id="page-layout-target"></small><small>Markdown 파일에는 저장되지 않습니다.</small></div>
   <label title="문서 내용을 종이 크기의 페이지로 보여줍니다."><span><b>페이지 보기</b><small>종이 크기와 여백을 표시합니다.</small></span><input type="checkbox" id="enable-document-page-view"></label>
-  <label><span><b>장 경계선</b><small>A4 높이 표시 · 인쇄 결과와 다를 수 있습니다.</small></span><input type="checkbox" id="enable-document-page-guides"></label>
+  <label><span><b>장 단위로 나누기</b><small>넘치는 내용을 다음 장으로 옮깁니다. PDF도 같게 나뉩니다. 1단에서 사용할 수 있습니다.</small></span><input type="checkbox" id="enable-document-page-guides"></label>
+  <label><span><b>문단 사이 장 나누기</b><small>문단 사이에 마우스를 올리면 버튼이 나타납니다.</small></span><input type="checkbox" id="enable-page-break-hover"></label>
   <label><span><b>용지 방향</b><small>가로에서는 분할 화면을 위아래로 배치합니다.</small></span><select id="document-page-orientation" aria-label="용지 방향"><option value="portrait">세로</option><option value="landscape">가로</option></select></label>
   <label><span><b>본문 단</b><small>페이지 안의 본문을 최대 네 단으로 나눕니다.</small></span><select id="document-page-columns" aria-label="본문 단 수"><option value="1">1단</option><option value="2">2단</option><option value="3">3단</option><option value="4">4단</option></select></label>
 </div>`;
@@ -20544,7 +20914,8 @@ function filterOptions(query=''){
 optionSearch.addEventListener('input',()=>filterOptions(optionSearch.value));
 const optionPreviewExamples={
   'enable-document-page-view':{title:'페이지 보기',body:'<div class="option-live-demo"><small>편집 내용은 그대로 두고 미리보기만 종이 문서처럼 표시합니다. MD로 저장하면 방향·여백·단 설정은 포함되지 않습니다.</small><div class="option-page-layout-demo"><i></i><section><b>문서 제목</b><span></span><span></span><span></span></section></div></div>'},
-  'enable-document-page-guides':{title:'장 경계선',body:'<div class="option-live-demo"><small>A4 높이마다 선을 표시합니다. PDF 저장은 장을 따로 나누므로 위치가 다를 수 있습니다.</small><div class="option-guides-demo"><section><div><span></span><span></span><span></span><span></span><b></b><span></span><span></span><span></span></div></section></div></div>'},
+  'enable-document-page-guides':{title:'장 단위로 나누기',body:'<div class="option-live-demo"><small>한 장에 다 들어가지 않는 문단, 이미지, 표의 행을 다음 장으로 옮깁니다.</small><div class="option-paged-demo"><section><span></span><span></span><span></span><b></b></section><section><b></b><span></span><span></span></section></div></div>'},
+  'enable-page-break-hover':{title:'문단 사이 장 나누기',body:'<div class="option-live-demo"><small>버튼을 누르면 그 아래 내용이 새 장에서 시작합니다. 나눈 자리에 다시 마우스를 올리면 해제할 수 있습니다.</small><div class="option-break-demo"><span></span><span></span><i>장 나누기</i><span></span><span></span></div></div>'},
   'document-page-orientation':{title:'용지 방향',body:'<div class="option-live-demo"><small>세로는 일반 문서, 가로는 표와 넓은 내용에 적합합니다. 가로 방향에서 분할 보기는 편집과 보기를 위아래로 놓습니다.</small><div class="option-orientation-demo"><section><span></span><span></span><span></span></section><div><b>세로</b><b>가로</b></div></div></div>'},
   'document-page-columns':{title:'본문 단',body:'<div class="option-live-demo"><small>페이지 본문을 1~4개의 세로 단으로 나눕니다. 숫자를 바꿔도 이 설정창은 닫히지 않습니다.</small><div class="option-columns-demo"><section><span></span><span></span><span></span><span></span></section><div><b>1단</b><b>2단</b><b>3단</b><b>4단</b></div></div></div>'},
   'enable-heading-fold':{title:'제목별 내용 접기',body:'<div class="option-live-demo"><small>제목 1~6 앞에 화살표가 생기며, 누르면 다음 같은 단계 제목 전까지의 내용이 접힙니다. 본문 문단은 접기 기준이 아닙니다.</small><div class="option-fold-demo"><b>⌄ 제목 1</b><p>제목 아래 내용</p><b>› 제목 2</b></div></div>'},
@@ -20731,14 +21102,75 @@ $('enable-color-correct').onchange=e=>{
 };
 $('enable-preview-heading-dividers').onchange=e=>setPreviewHeadingDividers(e.target.checked);
 $('enable-document-page-view').checked=documentPageViewEnabled;
-const setDocumentPageGuides=enabled=>{document.body.classList.toggle('document-page-guides',enabled);$('enable-document-page-guides').checked=enabled;drawAllPageGuides()};
+const setDocumentPageGuides=enabled=>{document.body.classList.toggle('document-page-guides',enabled);$('enable-document-page-guides').checked=enabled;paginateAllPreviews()};
 setDocumentPageGuides(savedOption('md-option-document-page-guides',false));
 $('enable-document-page-guides').onchange=e=>{setDocumentPageGuides(e.target.checked);localStorage.setItem('md-option-document-page-guides',e.target.checked?'1':'0')};
+let pageBreakHoverEnabled=savedOption('md-option-page-break-hover',false);
+$('enable-page-break-hover').checked=pageBreakHoverEnabled;
+$('enable-page-break-hover').onchange=e=>{pageBreakHoverEnabled=e.target.checked;localStorage.setItem('md-option-page-break-hover',pageBreakHoverEnabled?'1':'0');hidePageBreakHover()};
+const pageBreakHover=document.createElement('div');
+pageBreakHover.className='page-break-hover';pageBreakHover.hidden=true;
+pageBreakHover.innerHTML='<button type="button"></button>';
+document.body.appendChild(pageBreakHover);
+let pageBreakHoverTarget=null,pageBreakHoverFrame=0;
+function hidePageBreakHover(){pageBreakHover.hidden=true;pageBreakHoverTarget=null}
+function findPageBreakBoundary(preview,y){
+  const blocks=pagedBlocks(preview).filter(block=>block.matches('.zz-page-break')||block.getBoundingClientRect().height>.5);
+  let low=0,high=blocks.length;
+  while(low<high){const middle=(low+high)>>1;if(blocks[middle].getBoundingClientRect().bottom<y)low=middle+1;else high=middle}
+  for(const index of [low,low+1]){
+    let before=index-1,after=index;
+    const mark=[blocks[after],blocks[before]].find(block=>block?.matches('.zz-page-break'));
+    if(mark){before=blocks.indexOf(mark)-1;after=before+2}
+    if(before<0||(!mark&&after>=blocks.length))continue;
+    const top=blocks[before].getBoundingClientRect().bottom,bottom=blocks[after]?.getBoundingClientRect().top??mark.getBoundingClientRect().bottom+40;
+    if(y<top-5||y>bottom+5)continue;
+    return{preview,block:blocks[before],mark,y:mark||bottom-top<60?(top+bottom)/2:Math.min(bottom-14,Math.max(top+14,y))};
+  }
+  return null;
+}
+function showPageBreakHover(event){
+  if(!pageBreakHoverEnabled||event.buttons||event.pointerType==='touch'||!document.body.classList.contains('document-page-view')||tblResizeDrag)return hidePageBreakHover();
+  const preview=event.currentTarget,{clientY}=event;
+  if(pageBreakHoverFrame)return;
+  pageBreakHoverFrame=requestAnimationFrame(()=>{
+    pageBreakHoverFrame=0;
+    const found=findPageBreakBoundary(preview,clientY);
+    if(!found)return hidePageBreakHover();
+    const area=found.block.getBoundingClientRect(),view=preview.getBoundingClientRect();
+    const left=Math.max(view.left,area.left),right=Math.min(view.right,area.right);
+    pageBreakHoverTarget=found;
+    pageBreakHover.firstElementChild.textContent=uiLanguage==='en'?(found.mark?'Remove break':'Page break'):(found.mark?'나누기 해제':'장 나누기');
+    Object.assign(pageBreakHover.style,{left:`${left}px`,top:`${found.y}px`,width:`${Math.max(0,right-left)}px`});
+    pageBreakHover.hidden=false;
+  });
+}
+[els.preview,els.secondaryPreview].forEach(preview=>{
+  if(!preview)return;
+  preview.addEventListener('pointermove',showPageBreakHover,{passive:true});
+  preview.addEventListener('pointerleave',event=>{if(!pageBreakHover.contains(event.relatedTarget))hidePageBreakHover()});
+  preview.addEventListener('pointerdown',hidePageBreakHover);
+  preview.addEventListener('scroll',hidePageBreakHover,{passive:true});
+});
+document.addEventListener('keydown',hidePageBreakHover,true);
+pageBreakHover.addEventListener('pointerleave',hidePageBreakHover);
+pageBreakHover.firstElementChild.addEventListener('pointerdown',event=>event.preventDefault());
+pageBreakHover.firstElementChild.onclick=()=>{
+  const target=pageBreakHoverTarget;hidePageBreakHover();
+  if(!target?.block.isConnected)return;
+  if(applyPageBreakToSource(target.preview,target.block,target.mark))return;
+  const secondary=target.preview===els.secondaryPreview;
+  if(secondary)commitSecondaryHistory();else{syncFromPreview();pushHistory(true)}
+  if(target.mark)target.mark.remove();
+  else target.block.insertAdjacentHTML('afterend',PAGE_BREAK_HTML);
+  if(secondary)els.secondaryPreview.dispatchEvent(new Event('input',{bubbles:true}));
+  else{syncFromPreview();pushHistory(true)}
+};
 $('document-page-orientation').value=documentPageOrientation;
 $('document-page-columns').value=String(documentPageColumns);
 $('enable-heading-fold').checked=headingFoldEnabled;
 $('enable-divider-fold').checked=dividerFoldEnabled;
-$('enable-document-page-view').onchange=e=>{documentPageViewEnabled=e.target.checked;applyDocumentPageView();drawAllPageGuides()};
+$('enable-document-page-view').onchange=e=>{documentPageViewEnabled=e.target.checked;applyDocumentPageView();paginateAllPreviews()};
 $('document-page-orientation').onchange=e=>setActiveDocumentPageSetting('pageOrientation',e.target.value==='landscape'?'landscape':'portrait');
 $('document-page-columns').onchange=e=>setActiveDocumentPageSetting('pageColumns',Math.max(1,Math.min(4,Number(e.target.value)||1)));
 $('enable-heading-fold').onchange=e=>{headingFoldEnabled=e.target.checked;localStorage.setItem('md-option-heading-fold',headingFoldEnabled?'1':'0');renderMarkdown(els.editor.value);if(documentSplitState.secondaryFile){els.secondaryPreview._zzRenderText=null;renderSecondaryPreview({defer:true})}};
@@ -21146,7 +21578,7 @@ function closeGuideModal(wrap){
   wrap.remove();
 }
 const EN_TEXT={
-  '달력 설정':'Calendar','장 경계선':'Page lines','A4 높이마다 선을 표시합니다. PDF 저장은 장을 따로 나누므로 위치가 다를 수 있습니다.':'Draws a line at each A4 height. PDF export paginates on its own, so breaks may differ.','A4 높이 표시 · 인쇄 결과와 다를 수 있습니다.':'Marks A4 height · may differ from print.','페이지 보기 전환':'Toggle page view','종이 모양 페이지 보기를 켜거나 끄기':'Turn paper page view on or off','용지 방향 전환':'Toggle orientation','선택한 문서의 세로·가로 방향 바꾸기':'Switch the selected document between portrait and landscape','장 나누기':'Page break','편집 화면에서 현재 위치 아래에 장 나누기 삽입':'Insert a page break below the current line','페이지':'Page','페이지 보기와 장 나누기':'Page view and page breaks','구분선':'Dividers','한 문서':'Single document','두 문서':'Two documents',
+  '달력 설정':'Calendar','장 단위로 나누기':'Split into pages','넘치는 내용을 다음 장으로 옮깁니다. PDF도 같게 나뉩니다. 1단에서 사용할 수 있습니다.':'Moves overflowing content to the next page. The PDF breaks at the same places. Works with one column.','한 장에 다 들어가지 않는 문단, 이미지, 표의 행을 다음 장으로 옮깁니다.':'Moves paragraphs, images and table rows that do not fit to the next page.','문단 사이 장 나누기':'Break between paragraphs','문단 사이에 마우스를 올리면 버튼이 나타납니다.':'Shows a button when you point between paragraphs.','버튼을 누르면 그 아래 내용이 새 장에서 시작합니다. 나눈 자리에 다시 마우스를 올리면 해제할 수 있습니다.':'Click the button to start a new page there. Point at the break again to remove it.','나누기 해제':'Remove break','Markdown 파일에는 저장되지 않습니다.':'Not saved in the Markdown file.','페이지 보기 전환':'Toggle page view','종이 모양 페이지 보기를 켜거나 끄기':'Turn paper page view on or off','용지 방향 전환':'Toggle orientation','선택한 문서의 세로·가로 방향 바꾸기':'Switch the selected document between portrait and landscape','장 나누기':'Page break','편집 화면에서 현재 위치 아래에 장 나누기 삽입':'Insert a page break below the current line','페이지':'Page','페이지 보기와 장 나누기':'Page view and page breaks','구분선':'Dividers','한 문서':'Single document','두 문서':'Two documents',
   '데이터 앞의 빈 행·열까지 A1부터 보여줍니다. 삽입할 범위는 바뀌지 않습니다.':'Show empty rows and columns before the data, starting at A1. The inserted range does not change.','끔':'Off','켬':'On',
   '분할 및 병합':'Split & merge','분할 및 병합 작업':'Split and merge tasks','문서 분할':'Split document','문서 병합':'Merge documents','원본 문서':'Source document','분할할 문서':'Document to split','분할할 파일':'Files to split','분할 결과':'Split results','분할 지점을 추가하세요.':'Add split points.','분할 위치':'Split points','텍스트나 개체를 누르면 그 뒤에서 나뉩니다.':'Click text or an object to split after it.','이 개체 뒤에서 분할':'Split after this object','저장할 문서':'Documents to save','파일 형식':'File format','ZIP으로 묶어서 저장':'Save in a ZIP','끄면 문서를 각각 저장합니다.':'Turn off to save each document separately.','분할 문서 저장':'Save split documents','분할 저장':'Save split files','분할할 문서를 먼저 열어 주세요.':'Open a document to split first.','분할할 MD 파일이 없습니다.':'No Markdown files to split.','일치하는 문서가 없습니다.':'No matching documents.','분할 문서명 검색':'Search documents to split','분할 영역 너비 조절':'Resize split panels','열린 문서가 없습니다.':'No document is open.','분할할 문서의 내용을 확인해 주세요.':'Check the contents of the document to split.','분할 저장 설정':'Split export settings','잘린 문서의 파일 형식과 저장 방식을 정합니다.':'Choose the file format and save method for split documents.','편집 가능한 MD 파일로 저장합니다.':'Save as editable Markdown files.','같은 PDF 설정으로 문서마다 인쇄 창을 엽니다.':'Open a print dialog for each document using the same PDF settings.','PDF 저장 안내':'PDF export notice','브라우저 인쇄로 만드는 PDF는 ZIP에 바로 담을 수 없습니다. ZIP 선택을 끄고 PDF를 각각 저장해 주세요.':'PDFs created through browser printing cannot be placed directly in a ZIP. Turn off ZIP and save each PDF separately.',
   '설정 백업 파일 도움말':'Settings backup file help',
@@ -24586,7 +25018,7 @@ window.addEventListener('keydown',e=>{
   if(state.mode==='edit'&&shortcutMatches(e,'pageBreak')){
     consume();if(e.repeat)return;
     if(target===els.editor)insertBlockBelowSelection('***');
-    else if(els.preview.contains(target)){rememberPreviewRange();insertPreviewBlockBelow(PAGE_BREAK_HTML);syncFromPreview()}
+    else if(els.preview.contains(target)){rememberPreviewRange();insertPreviewBlockBelow(PAGE_BREAK_HTML)}
     return;
   }
   if(command==='pageView'){consume();if(!e.repeat&&state.mode==='edit')$('enable-document-page-view').click();return}
