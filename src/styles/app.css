@@ -7945,3 +7945,6 @@ body.document-page-view :is(#primary-document-pane,#secondary-document-pane):is(
    shadow would tint the gap between them. */
 body.glass-effect .document-split :is(.document-pane-head,.editor-box,.preview-box,.secondary-editor-box,.secondary-preview-box) { box-shadow:none!important; }
 body.document-page-view :is(#primary-document-pane,#secondary-document-pane).page-columns-1 :is(.preview-box,.secondary-preview-box) .preview > .zz-page-break { min-width:var(--paper); }
+/* The template list has no surface of its own, so a translucent dialog lets the
+   document behind it read through the cards. */
+body.glass-effect:not(.dark) .new-document-shell { background:linear-gradient(145deg,#fff,#f8fbfe 58%,#f5f9fd); }
