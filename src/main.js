@@ -2355,7 +2355,7 @@ function makeMoveHandle(title='드래그해서 위치 이동'){
   const handle=document.createElement('span');
   handle.className='block-move-handle';
   handle.textContent='⋮⋮';
-  handle.title=translatedUiText(title);
+  handle.title=previewUiText(title);
   handle.draggable=false;
   handle.tabIndex=0;
   handle.setAttribute('role','button');
@@ -2468,7 +2468,10 @@ function addMovableElements(root){
       return;
     }
     if(el.matches('code')&&el.closest('.zz-math'))return;
-    el.dataset.movable='1';
+    // 'guide' marks a title written here, so it is refreshed with the UI language
+    // and never saved into the document as if the user had typed it.
+    if(el.dataset.movable==='guide')el.removeAttribute('title');
+    el.dataset.movable=el.title||el.matches('a.zz-source-chip')?'1':'guide';
     // A one-pixel horizontal rule is primarily selected/context-clicked.
     // Native HTML dragging can swallow its click/contextmenu events.
     el.draggable=!el.matches('img,hr,.zz-form-control');
@@ -8105,14 +8108,14 @@ function duplicateSidebarFile(index){
   syncFileBeforeAction(index);
   const originalName=normalizedSidebarFileName(file.name||'새 문서.md')||'새 문서.md';
   const extension=originalName.match(/\.(?:md|markdown)$/i)?.[0]||'.md';
-  const stem=originalName.slice(0,-extension.length).replace(/\s+(?:\uBCF5\uC0AC\uBCF8|copy)(?:\s+\(\d+\))?$/i,'')||(uiLanguage!=='ko'?localized('New document'):'새 문서');
+  const copyLabel=uiLanguage!=='ko'?localized('copy'):'복사본';
+  const stem=originalName.slice(0,-extension.length).replace(new RegExp(`\\s+(?:\\uBCF5\\uC0AC\\uBCF8|copy|${copyLabel})(?:\\s+\\(\\d+\\))?$`,'i'),'')||(uiLanguage!=='ko'?localized('New document'):'새 문서');
   const dir=file.dir||'';
   const pathFor=name=>dir?`${dir}/${name}`:name;
   const pathExists=path=>{
     const normalized=String(path).replace(/\\/g,'/').toLowerCase();
     return state.files.some(entry=>String(entry.path||entry.name||'').replace(/\\/g,'/').toLowerCase()===normalized);
   };
-  const copyLabel=uiLanguage!=='ko'?localized('copy'):'복사본';
   let name=`${stem} ${copyLabel}${extension}`;
   let copyNumber=2;
   while(pathExists(pathFor(name)))name=`${stem} ${copyLabel} (${copyNumber++})${extension}`;
@@ -8687,7 +8690,8 @@ function updateConvertPreview(){
     disconnectLazyPreview(els.convertPreview);
     convertPreviewSnapshot=[];
     convertPreviewTheme=state.theme;
-    if(!els.convertPreview.querySelector('.convert-empty'))els.convertPreview.innerHTML=`<div class="convert-empty">${previewUiText(selectionRequiredMessage)}</div>`;
+    const message=previewUiText(selectionRequiredMessage);
+    if(els.convertPreview.querySelector('.convert-empty')?.textContent!==message)els.convertPreview.innerHTML=`<div class="convert-empty">${message}</div>`;
     return;
   }
   if(sameConvertPreview(files))return;
@@ -9160,7 +9164,7 @@ function setMode(mode,showHome=false){
     findReplaceButton.classList.toggle('hidden',showHome);
     findReplaceButton.hidden=showHome;
     const findOnly=mode!=='edit';
-    findReplaceButton.title=uiLanguage!=='ko'?(localized(findOnly?'Find':'Find and replace')):(findOnly?'찾기':'찾기 및 바꾸기');
+    findReplaceButton.title=findOnly?'찾기':'찾기 및 바꾸기';
     findReplaceButton.setAttribute('aria-label',findReplaceButton.title);
   }
   if(showHome||previousMode!==mode){
@@ -9312,6 +9316,17 @@ function syncActive(){
   scheduleLineNumbers();
   if(typeof scheduleWorkspaceSave==='function')scheduleWorkspaceSave();
 }
+// Earlier builds could save the drag hint into the document as a real title.
+const SAVED_MOVE_GUIDES=['드래그해서 위치 이동','Drag to move'];
+function clearMovableState(root){
+  root.querySelectorAll('[data-movable]').forEach(el=>{
+    if(el.dataset.movable==='guide'||SAVED_MOVE_GUIDES.includes(el.title))el.removeAttribute('title');
+    el.removeAttribute('data-movable');
+    el.removeAttribute('draggable');
+    el.classList.remove('move-selected','moving-element','move-drop-before','move-drop-after');
+    if(!el.className)el.removeAttribute('class');
+  });
+}
 function cleanPreviewHtml(root,{preserveMath=false}={}){
   resetTableFilterView(root);
   root.querySelectorAll('.document-fold-toggle').forEach(button=>button.remove());
@@ -9396,6 +9411,7 @@ function cleanPreviewHtml(root,{preserveMath=false}={}){
         if(key)key.remove();
       }
       copy.querySelectorAll('.block-move-handle,.form-move-handle').forEach(handle=>handle.remove());
+      clearMovableState(copy);
       const body=copy.innerHTML
         .replace(/\u200b/g,'')
         .replace(/\r?\n/g,' ')
@@ -9461,12 +9477,10 @@ function cleanPreviewHtml(root,{preserveMath=false}={}){
       if(!label.textContent.trim())label.textContent='항목';
     });
   });
-  root.querySelectorAll('[data-movable]').forEach(el=>{
-    el.removeAttribute('data-movable');
-    el.removeAttribute('draggable');
-    el.classList.remove('move-selected','moving-element','move-drop-before','move-drop-after');
-    if(!el.className)el.removeAttribute('class');
-    if(el.title==='드래그해서 위치 이동')el.removeAttribute('title');
+  clearMovableState(root);
+  root.querySelectorAll('tr[style*="position"],th[style*="position"],td[style*="position"]').forEach(part=>{
+    if(part.style.position==='relative')part.style.removeProperty('position');
+    if(!part.getAttribute('style'))part.removeAttribute('style');
   });
   root.querySelectorAll('[data-preview-exit-target]').forEach(el=>{
     el.removeAttribute('data-preview-exit-target');
@@ -10130,7 +10144,8 @@ function updateMergePreview(){
     disconnectLazyPreview(els.mergeResult);
     mergePreviewSnapshot=[];
     mergePreviewTheme=state.theme;
-    if(!els.mergeResult.querySelector('.convert-empty'))els.mergeResult.innerHTML=`<div class="convert-empty">${previewUiText(selectionRequiredMessage)}</div>`;
+    const message=previewUiText(selectionRequiredMessage);
+    if(els.mergeResult.querySelector('.convert-empty')?.textContent!==message)els.mergeResult.innerHTML=`<div class="convert-empty">${message}</div>`;
     return;
   }
   if(sameMergePreview(selected))return;
@@ -15019,6 +15034,7 @@ function rangeFragmentHtml(range){
     if(ancestor.matches?.(inlineSelector)){
       const wrapper=ancestor.cloneNode(false);
       wrapper.classList.remove('move-selected','moving-element');
+      if(wrapper.dataset.movable==='guide')wrapper.removeAttribute('title');
       wrapper.removeAttribute('data-movable');wrapper.removeAttribute('draggable');wrapper.removeAttribute('aria-selected');
       wrapper.appendChild(content);
       const next=document.createDocumentFragment();next.appendChild(wrapper);content=next;
@@ -15236,17 +15252,19 @@ function updatePreviewFontSize(){
   const input=$('fmt-size');
   if(sizes.some(size=>Math.abs(size-first)>.1)){
     input.value='';
+    input.dataset.mixed='true';
     input.placeholder=uiLanguage!=='ko'?localized('Mixed'):'혼합';
     input.title=uiLanguage!=='ko'?localized('The selected text uses different font sizes.'):'선택한 글씨 크기가 서로 다릅니다.';
     return;
   }
   const shown=String(Math.round(first));
   input.value=shown;
+  delete input.dataset.mixed;
   input.placeholder=uiLanguage!=='ko'?localized('Size'):'크기';
   input.title=uiLanguage!=='ko'?localized(`Selected font size: ${shown}px`):`선택 글씨 크기: ${shown}px`;
 }
 function localizeFontSizeControl(){
-  const input=$('fmt-size'),mixed=/^(?:혼합|Mixed)$/.test(input.placeholder);
+  const input=$('fmt-size'),mixed=input.dataset.mixed==='true';
   input.placeholder=uiLanguage!=='ko'?(localized(mixed?'Mixed':'Size')):(mixed?'혼합':'크기');
   const size=input.value||input.title.match(/(\d+(?:\.\d+)?)px/)?.[1];
   input.title=mixed?(uiLanguage!=='ko'?localized('The selected text uses different font sizes.'):'선택한 글씨 크기가 서로 다릅니다.'):(size?(uiLanguage!=='ko'?localized(`Selected font size: ${size}px`):`선택 글씨 크기: ${size}px`):(uiLanguage!=='ko'?localized('Font size (px)'):'글씨 크기(px)'));
@@ -22044,19 +22062,18 @@ function translateUi(root=document.body){
       const original=i18nOriginalText.get(node),next=uiLanguage==='ko'?original:translatedUiText(original);
       if(node.nodeValue!==next)node.nodeValue=next;
     });
-    const saved=i18nOriginalAttrs.get(element)||{};
+    const record=i18nOriginalAttrs.get(element)||{saved:{},written:{}},{saved,written}=record;
     ['title','aria-label','placeholder','data-tooltip'].forEach(attr=>{
       if(!element.hasAttribute(attr))return;
       const current=element.getAttribute(attr);
-      if(!(attr in saved))saved[attr]=current;
-      else{
-        const original=saved[attr],translated=translatedUiText(original);
-        if(current!==original&&current!==translated)saved[attr]=current;
-      }
+      // Compare with the text written last time, not with a new translation:
+      // right after a language change the attribute still holds the old one.
+      if(!(attr in saved)||(current!==saved[attr]&&current!==written[attr]))saved[attr]=current;
       const next=uiLanguage==='ko'?saved[attr]:translatedUiText(saved[attr]);
-      if(element.getAttribute(attr)!==next)element.setAttribute(attr,next);
+      written[attr]=next;
+      if(current!==next)element.setAttribute(attr,next);
     });
-    i18nOriginalAttrs.set(element,saved);
+    i18nOriginalAttrs.set(element,record);
   });
   document.documentElement.lang=uiLanguage;
   const tableInput=$('table-delimited-text');
@@ -22082,7 +22099,12 @@ async function setUiLanguage(language){
   // conversion rows, etc.) before translating the static shell. Elements
   // first created while English is active otherwise retain English as their
   // "original" title when switching back to Korean.
+  // Previews of the other modes are reused until their document changes, so
+  // drop them or they keep the handles and hints of the previous language.
+  convertPreviewSnapshot=[];mergePreviewSnapshot=[];lastRenderedMarkdownText=null;
+  if(els.secondaryPreview)els.secondaryPreview._zzRenderText=null;
   renderAll({forcePreview:true});
+  renderSecondaryPreview();
   renderSavedColorWindows();renderCustomFormatSavedWindow();
   if(customFormatPanel&&!customFormatPanel.hidden)renderCustomFormatPanel();
   translateUi();localizeFontSizeControl();refreshDocumentDefaultLineHeightUi();setLineHeightUi(Number($('fmt-line-height-custom')?.value)||defaultDocumentLineHeight);localizeRenderedZzTocs();updateDocumentPaneTitles();
