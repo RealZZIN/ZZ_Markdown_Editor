@@ -21040,6 +21040,7 @@ function closeGuideModal(wrap){
   wrap.remove();
 }
 const EN_TEXT={
+  '데이터 앞의 빈 행·열까지 A1부터 보여줍니다. 삽입할 범위는 바뀌지 않습니다.':'Show empty rows and columns before the data, starting at A1. The inserted range does not change.','끔':'Off','켬':'On',
   '분할 및 병합':'Split & merge','분할 및 병합 작업':'Split and merge tasks','문서 분할':'Split document','문서 병합':'Merge documents','원본 문서':'Source document','분할할 문서':'Document to split','분할할 파일':'Files to split','분할 결과':'Split results','분할 지점을 추가하세요.':'Add split points.','분할 위치':'Split points','텍스트나 개체를 누르면 그 뒤에서 나뉩니다.':'Click text or an object to split after it.','이 개체 뒤에서 분할':'Split after this object','저장할 문서':'Documents to save','파일 형식':'File format','ZIP으로 묶어서 저장':'Save in a ZIP','끄면 문서를 각각 저장합니다.':'Turn off to save each document separately.','분할 문서 저장':'Save split documents','분할 저장':'Save split files','분할할 문서를 먼저 열어 주세요.':'Open a document to split first.','분할할 MD 파일이 없습니다.':'No Markdown files to split.','일치하는 문서가 없습니다.':'No matching documents.','분할 문서명 검색':'Search documents to split','분할 영역 너비 조절':'Resize split panels','열린 문서가 없습니다.':'No document is open.','분할할 문서의 내용을 확인해 주세요.':'Check the contents of the document to split.','분할 저장 설정':'Split export settings','잘린 문서의 파일 형식과 저장 방식을 정합니다.':'Choose the file format and save method for split documents.','편집 가능한 MD 파일로 저장합니다.':'Save as editable Markdown files.','같은 PDF 설정으로 문서마다 인쇄 창을 엽니다.':'Open a print dialog for each document using the same PDF settings.','PDF 저장 안내':'PDF export notice','브라우저 인쇄로 만드는 PDF는 ZIP에 바로 담을 수 없습니다. ZIP 선택을 끄고 PDF를 각각 저장해 주세요.':'PDFs created through browser printing cannot be placed directly in a ZIP. Turn off ZIP and save each PDF separately.',
   '설정 백업 파일 도움말':'Settings backup file help',
   '``[표시 문구](링크) 형식으로 입력해 주세요.':'Use the ``[label](link) format.',
@@ -23978,14 +23979,21 @@ async function showSheetInsertDialog(file){
           :demoKind==='merged'
             ?'<i>A</i><i>B</i><i>C</i><i><span>서울</span></i><i><span class="demo-repeat">서울</span></i><i><span class="demo-repeat">서울</span></i>'
             :'<i>A</i><i>B</i><i>C</i><i>1</i><i>2</i><i>3</i>';
-      const originIndicator=demoKind==='origin'?'<span class="sheet-demo-origin-label"><b><small></small><em>B</em><em>2</em><strong>데이터</strong></b><i>→</i><b><small></small><em>A</em><em>1</em><strong>빈 시작 칸</strong></b></span>':'';
-      help.innerHTML=`<b>${htmlEsc(copy)}</b><span class="sheet-option-demo" data-sheet-demo="${demoKind}" aria-hidden="true">${demoCells}<em></em>${originIndicator}</span>`;
+      // Off and on are shown side by side: the same data, with or without the
+      // empty column A and row 1 in the picker.
+      const originSheet=(cols,rows)=>`<span class="sheet-origin-grid" style="--cols:${cols.length}"><i class="is-head"></i>${cols.map(col=>`<i class="is-head">${col}</i>`).join('')}${rows.map(row=>`<i class="is-head">${row}</i>${cols.map(col=>`<i${col!=='A'&&row>1?' class="is-data"':''}></i>`).join('')}`).join('')}</span>`;
+      const demo=demoKind==='origin'
+        ?`<span class="sheet-origin-compare" aria-hidden="true"><span><em>끔</em>${originSheet(['B','C'],[2,3])}</span><span><em>켬</em>${originSheet(['A','B','C'],[1,2,3])}</span></span>`
+        :`<span class="sheet-option-demo" data-sheet-demo="${demoKind}" aria-hidden="true">${demoCells}<em></em></span>`;
+      help.innerHTML=`<b>${htmlEsc(copy)}</b>${demo}`;
       option.classList.add('sheet-option-copy');option.replaceChildren(input,name,help);
       const positionHelp=()=>{
         help.style.left='0';help.style.top='0';
         requestAnimationFrame(()=>{
           const anchor=option.getBoundingClientRect(),box=help.getBoundingClientRect(),gap=10;
-          const left=Math.max(8,Math.min(innerWidth-box.width-8,anchor.right+gap));
+          // Flip to the other side instead of sliding back over the option.
+          const beside=anchor.right+gap+box.width<=innerWidth-8?anchor.right+gap:anchor.left-box.width-gap;
+          const left=Math.max(8,beside);
           const top=Math.max(8,Math.min(innerHeight-box.height-8,anchor.top+(anchor.height-box.height)/2));
           help.style.left=`${left}px`;help.style.top=`${top}px`;
         });
@@ -23995,7 +24003,7 @@ async function showSheetInsertDialog(file){
     };
     [
       ['zz-sheet-headers','첫 행을 표 머리글로 사용','선택 범위의 첫 번째 행을 일반 셀이 아닌 표 머리글 셀로 삽입합니다.'],
-      ['zz-sheet-origin','A열·1행부터 표시','켜면 데이터가 B2부터 시작해도 범위 선택 화면을 시트 바깥쪽 시작점인 A열·1행부터 보여줍니다. 표에 넣을 셀은 위의 범위 입력값으로 따로 정합니다.'],
+      ['zz-sheet-origin','A열·1행부터 표시','데이터 앞의 빈 행·열까지 A1부터 보여줍니다. 삽입할 범위는 바뀌지 않습니다.'],
       ['zz-sheet-trim','가장자리의 빈 행·열 제거','선택 범위의 바깥 테두리에 붙은 빈 행과 빈 열만 잘라냅니다. 데이터 사이에 있는 빈 행·열은 그대로 둡니다.'],
       ['zz-sheet-results','수식의 계산 결과 가져오기','켜면 셀에 계산되어 보이는 값(예: 3)을 넣고, 끄면 수식 자체(예: =A1+B1)를 넣습니다.'],
       ['zz-sheet-formats','표시 형식 유지','켜면 0.25를 25%처럼 화면에 보이는 형식으로 넣습니다. 끄면 가공되지 않은 원본 값으로 넣습니다.'],
