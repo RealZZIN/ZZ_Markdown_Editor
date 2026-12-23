@@ -20744,6 +20744,7 @@ function selectedTableDelimiters(text){
   if(kinds.includes('custom')&&$('table-custom-delimiter').value)values.push($('table-custom-delimiter').value);
   return{values:[...new Set(values)],detected};
 }
+function scoreSampleRows(){return previewUiText('이름, 점수\n민지, 95\n서준, 88','Name, Score\nJamie, 95\nAlex, 88').split('\n').map(line=>line.split(', '))}
 function updateDelimiterControls(){
   const custom=tableSizePanel.querySelector('.table-delimiter-options input[value="custom"]').checked;
   $('table-custom-delimiter-wrap').hidden=!custom;
@@ -20752,7 +20753,7 @@ function updateDelimiterControls(){
   $('table-delimiter-status').textContent=detected?`현재 감지: ${detected.label}`:text.trim()?'감지 결과 없음':'';
   const preview=$('table-data-preview');
   const demo=!text.trim();
-  const rows=demo?[['이름','점수'],['민지','95'],['서준','88']]:parseDelimitedRows(text);
+  const rows=demo?scoreSampleRows():parseDelimitedRows(text);
   preview.innerHTML=`<span class="table-data-preview-title">${demo?'입력 예시':'변환 미리보기'}</span>${rows.length?`<div class="table-data-preview-scroll"><table><thead><tr>${rows[0].map(value=>`<th>${htmlEsc(value)}</th>`).join('')}</tr></thead>${rows.length>1?`<tbody>${rows.slice(1,5).map(row=>`<tr>${row.map(value=>`<td>${htmlEsc(value)}</td>`).join('')}</tr>`).join('')}</tbody>`:''}</table></div>`:'<p>구분자를 확인하면 표 모양을 미리 볼 수 있습니다.</p>'}`;
 }
 function parseDelimitedRows(text,kinds,custom=''){
@@ -20984,7 +20985,7 @@ const optionPreviewExamples={
   'enable-autocorrect':{title:'기호 공백 보정',body:'<div class="option-live-demo"><small>Markdown 기호 안에 잘못 들어간 공백을 자동으로 정리합니다.</small><div class="option-space-animation"><div><span>**김밥</span><em>&nbsp;</em><span>**</span><b></b></div><i>공백 제거</i><strong>**김밥**</strong></div></div>'},
   'enable-color-correct':{title:'색상 가독성 보정',body:'<div class="option-live-demo"><small>테마와 비슷해 잘 보이지 않는 글자색을 읽기 쉽게 바꿉니다.</small><div class="option-color-animation"><div class="option-color-scene"><span>LIGHT</span><b>문서 내용</b></div><i>테마 전환</i><div class="option-color-status">글자색 자동 보정</div></div></div>'},
   'enable-preview-heading-dividers':{title:'제목 아래 구분선',body:'<div class="option-live-demo"><small>Preview의 제목 1과 제목 2 아래에 얇은 구분선을 표시합니다.</small><div class="option-heading-divider-demo"><b>문서 제목</b><span></span><p>본문 내용</p></div></div>'},
-  'enable-table-filter':{title:'표 필터·정렬',body:'<div class="option-live-demo"><small>머리글을 누른 뒤 필터 조건이나 정렬 순서를 선택합니다.</small><div class="option-table-animation"><div class="option-table-head"><b>이름</b><button type="button">점수 <i>▾</i></button></div><div class="option-table-menu"><span>높은 점수순</span><span>낮은 점수순</span></div><div class="option-table-rows"><span>서준</span><span>88</span><span>민지</span><span>95</span></div></div></div>'},
+  'enable-table-filter':{title:'표 필터·정렬',get body(){const [,first,second]=scoreSampleRows();return `<div class="option-live-demo"><small>머리글을 누른 뒤 필터 조건이나 정렬 순서를 선택합니다.</small><div class="option-table-animation"><div class="option-table-head"><b>이름</b><button type="button">점수 <i>▾</i></button></div><div class="option-table-menu"><span>높은 점수순</span><span>낮은 점수순</span></div><div class="option-table-rows"><span>${second[0]}</span><span>88</span><span>${first[0]}</span><span>95</span></div></div></div>`}},
   'enable-document-sync-scroll':{title:'분할 문서 스크롤 동기화',body:`<div class="option-live-demo"><small>한 문서를 내린 거리만큼 나란히 열린 다른 문서도 이동합니다.</small><div class="option-sync-playground option-document-sync-playground"><div><b>문서 A</b><section><div>${Array.from({length:10},(_,i)=>`<p>${i+1}. 왼쪽 문서 내용</p>`).join('')}</div></section></div><i>↔</i><div><b>문서 B</b><section><div>${Array.from({length:10},(_,i)=>`<p>${i+1}. 오른쪽 문서 내용</p>`).join('')}</div></section></div></div></div>`},
   'enable-split-preview-first':{title:'두 문서 내부 배치',body:'<div class="option-live-demo"><small>각 문서 안의 미리보기와 편집창이 위아래로 배치됩니다.</small><div class="option-dual-inner-layout"><div><b>문서 A</b><span>미리보기</span><span>편집</span></div><div><b>문서 B</b><span>미리보기</span><span>편집</span></div></div></div>'},
   'enable-split-preview-wrap':{title:'두 문서 미리보기 줄바꿈',body:'<div class="option-live-demo"><small>켜면 칸 너비에 맞춰 줄바꿈하고, 끄면 한 줄을 가로로 스크롤합니다.</small><div class="option-wrap-playground"><div><b>자동 줄바꿈</b><section><span>긴 문장을 미리보기 너비에 맞춰 자연스럽게 표시합니다.</span></section></div><div><b>가로 스크롤</b><section><span>긴 문장을 한 줄로 유지하여 가로 스크롤로 확인합니다.</span><i></i></section></div></div></div>'},
@@ -21822,7 +21823,7 @@ const EN_TEXT={
   '중요한 문장입니다.':'This is an important sentence.','마우스':'Pointer','**중요한 문장**입니다.':'**Important sentence**.','수정':'Edit','수정한 문장':'Edited sentence','입니다.':'.',
   'Markdown 기호 안에 잘못 들어간 공백을 자동으로 정리합니다.':'Automatically removes misplaced spaces inside Markdown syntax.','**김밥':'**Text','공백 제거':'Remove spaces','**김밥**':'**Text**',
   '테마와 비슷해 잘 보이지 않는 글자색을 읽기 쉽게 바꿉니다.':'Adjusts text colors that are hard to read against the current theme.','문서 내용':'Document content','테마 전환':'Switch theme','글자색 자동 보정':'Automatic text color adjustment',
-  '머리글을 누른 뒤 필터 조건이나 정렬 순서를 선택합니다.':'Select a filter or sort order after choosing a table header.','이름':'Name','점수':'Score','높은 점수순':'Highest score first','낮은 점수순':'Lowest score first','서준':'Alex','민지':'Jamie',
+  '머리글을 누른 뒤 필터 조건이나 정렬 순서를 선택합니다.':'Select a filter or sort order after choosing a table header.','이름':'Name','점수':'Score','높은 점수순':'Highest score first','낮은 점수순':'Lowest score first',
   '한쪽을 내리면 다른 쪽도 같은 위치로 이동합니다.':'Scrolling one pane moves the other pane to the same position.','문서 내용':'Document content',
   '한쪽에서 글자를 선택하고 지정 키를 누르면 반대쪽의 같은 내용이 강조됩니다.':'Select text in one pane and press the assigned key to highlight the same content in the other pane.','오늘 회의에서':'In today’s meeting, review the','출시 일정':'release schedule','을 확인합니다.':'.',
   '# 제목':'# Heading','본문 내용':'Body text','- 목록':'- List',
@@ -21936,7 +21937,7 @@ const EN_TEXT={
 const i18nOriginalText=new WeakMap(),i18nOriginalAttrs=new WeakMap();
 function uiTranslationExcluded(node){
   const element=node?.nodeType===Node.ELEMENT_NODE?node:node?.parentElement;
-  return !!element?.closest?.('.preview,#editor,#secondary-editor,.markdown-highlight,.outline-text,.tag-item,.custom-format-name,.custom-format-folder-name,[contenteditable="true"],#primary-document-title,#secondary-document-title,.merge-name,.merge-path');
+  return !!element?.closest?.('.preview,#editor,#secondary-editor,.markdown-highlight,.outline-text,.tag-item,.custom-format-name,.custom-format-folder-name,.table-data-preview-scroll,[contenteditable="true"],#primary-document-title,#secondary-document-title,.merge-name,.merge-path');
 }
 // Korean copy that carries a name or a number. Each rule returns the English
 // sentence; fragments that are UI terms themselves go back through the map.
