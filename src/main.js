@@ -1512,6 +1512,7 @@ function fitDocumentPaper(preview){
   preview.style.setProperty('--paper-edge',`${edge}px`);
   // CSS percentages would include the scrollbar; the sheet is centred in the visible width.
   preview.style.setProperty('--pane-width',`${preview.clientWidth}px`);
+  drawPageGuides(preview);
   preview.style.setProperty('--page-fit',fit.toFixed(4));
 }
 const documentPaperObserver=new ResizeObserver(entries=>entries.forEach(entry=>fitDocumentPaper(entry.target)));
@@ -1521,6 +1522,36 @@ const documentPaperObserver=new ResizeObserver(entries=>entries.forEach(entry=>f
 function documentPageSettings(file){
   return{orientation:file?.pageOrientation||documentPageOrientation,columns:Number(file?.pageColumns)||documentPageColumns};
 }
+// The lines sit on a layer beside the preview: above tables and images, and
+// never part of the editable content.
+const pageGuideFrames=new WeakMap();
+function drawPageGuides(preview){
+  if(!preview||pageGuideFrames.get(preview))return;
+  pageGuideFrames.set(preview,requestAnimationFrame(()=>{
+    pageGuideFrames.set(preview,0);
+    const box=preview.parentElement;if(!box)return;
+    let layer=box.querySelector(':scope > .page-guide-layer');
+    const active=document.body.classList.contains('document-page-view')&&document.body.classList.contains('document-page-guides')&&preview.clientWidth>0;
+    if(!active){layer?.remove();return}
+    if(!layer){layer=document.createElement('div');layer.className='page-guide-layer';layer.setAttribute('aria-hidden','true');box.appendChild(layer)}
+    const style=getComputedStyle(preview),number=(name,fallback)=>Number.parseFloat(style.getPropertyValue(name))||fallback;
+    const landscape=!!preview.closest('.document-pane.page-landscape');
+    const width=(landscape?1123:794)*number('--page-fit',1)*number('--document-zoom',1),height=width*(landscape?.7071:1.4142),edge=number('--paper-edge',24);
+    const view=preview.getBoundingClientRect(),frame=box.getBoundingClientRect();
+    const top=view.top-frame.top+box.scrollTop,left=view.left-frame.left+box.scrollLeft;
+    const paperLeft=Math.max(edge,(preview.clientWidth-width)/2)-preview.scrollLeft,paperTop=edge-preview.scrollTop;
+    Object.assign(layer.style,{top:`${top}px`,left:`${left}px`,width:`${preview.clientWidth}px`,height:`${preview.clientHeight}px`});
+    layer.style.setProperty('--guide-x',`${paperLeft}px`);layer.style.setProperty('--guide-y',`${paperTop}px`);
+    layer.style.setProperty('--guide-width',`${width}px`);layer.style.setProperty('--guide-height',`${height}px`);
+    layer.style.clipPath=`inset(${Math.max(0,paperTop+4)}px 0 0 0)`;
+  }));
+}
+function drawAllPageGuides(){[els.preview,els.secondaryPreview].forEach(drawPageGuides)}
+[els.preview,els.secondaryPreview].forEach(preview=>{
+  if(!preview)return;
+  preview.addEventListener('scroll',()=>drawPageGuides(preview),{passive:true});
+  preview.parentElement?.addEventListener('scroll',()=>drawPageGuides(preview),{passive:true});
+});
 function applyDocumentPageLayout(){
   const secondaryFile=documentSplitState.secondaryFile,primaryFile=state.files[state.active];
   [[els.primaryDocumentPane,primaryFile,els.preview],[els.secondaryDocumentPane,secondaryFile,els.secondaryPreview]].forEach(([pane,file,preview])=>{
@@ -1576,6 +1607,7 @@ function changeDocumentPaneZoom(pane,step){
   if(!file)return;
   file.documentZoom=Math.max(50,Math.min(200,documentZoomValue(file)+Number(step||0)));
   applyDocumentPaneZoom(pane);scheduleWorkspaceSave();
+  drawAllPageGuides();
 }
 function resetDocumentPaneZoom(pane){
   const file=pane==='secondary'?documentSplitState.secondaryFile:state.files[state.active];
@@ -1921,6 +1953,7 @@ function fixSpanColors(container){
     for(const color of layers.reverse())result={r:Math.round(color.r*color.a+result.r*(1-color.a)),g:Math.round(color.g*color.a+result.g*(1-color.a)),b:Math.round(color.b*color.a+result.b*(1-color.a)),a:1};
     return result;
   };
+  const corrections=[];
   scopedElements(container,'[style*="color"]').forEach(el=>{
     // Keep the authored color in the document, and apply the correction only
     // through --readable-color so disabling this option restores it exactly.
@@ -1929,9 +1962,10 @@ function fixSpanColors(container){
     const style=getComputedStyle(el),fontSize=Number.parseFloat(style.fontSize)||14,fontWeight=Number.parseFloat(style.fontWeight)||400,minContrast=fontSize>=18||(fontSize>=14&&fontWeight>=600)?3:4.5;
     if(contrast(luminance(ink),backgroundLuminance)>=minContrast)return;
     const adjusted=hexToRgb(ensureThemeTextContrast(rgbToHex(ink.r,ink.g,ink.b),rgbToHex(background.r,background.g,background.b),minContrast));if(!adjusted)return;
-    el.dataset.readableColor='1';
-    el.style.setProperty('--readable-color',`rgb(${adjusted.r},${adjusted.g},${adjusted.b})`);
+    corrections.push([el,`rgb(${adjusted.r},${adjusted.g},${adjusted.b})`]);
   });
+  // Applied after all measuring so styles are recalculated once.
+  corrections.forEach(([el,color])=>{el.dataset.readableColor='1';el.style.setProperty('--readable-color',color)});
 }
 let mermaidRuntimePromise=null;
 function loadMermaidRuntime(){
@@ -4210,10 +4244,13 @@ function addTableResize(container){
     if(!table.style.width)table.style.width='100%';
     if(!table.style.minWidth)table.style.minWidth='520px';
     const updateOuterHandles=()=>{
-      const tableRect=table.getBoundingClientRect();
-      table.querySelectorAll('.tbl-row-resize-handle').forEach(handle=>{const hostRect=handle.parentElement?.getBoundingClientRect();handle.style.left=`${hostRect?tableRect.left-hostRect.left:0}px`;handle.style.width=table.offsetWidth+'px'});
-      const corner=table.querySelector('.tbl-table-resize-handle'),hostRect=corner?.parentElement?.getBoundingClientRect();
-      if(corner&&hostRect){corner.style.right=`${hostRect.right-tableRect.right}px`;corner.style.bottom=`${hostRect.bottom-tableRect.bottom}px`}
+      // Read every box first and write afterwards: alternating the two forces a
+      // layout per row, which made large tables stall on each keystroke.
+      const tableRect=table.getBoundingClientRect(),width=table.offsetWidth+'px';
+      const rows=[...table.querySelectorAll('.tbl-row-resize-handle')].map(handle=>{const hostRect=handle.parentElement?.getBoundingClientRect();return[handle,hostRect?tableRect.left-hostRect.left:0]});
+      const corner=table.querySelector('.tbl-table-resize-handle'),cornerHost=corner?.parentElement?.getBoundingClientRect();
+      rows.forEach(([handle,left])=>{handle.style.left=`${left}px`;handle.style.width=width});
+      if(corner&&cornerHost){corner.style.right=`${cornerHost.right-tableRect.right}px`;corner.style.bottom=`${cornerHost.bottom-tableRect.bottom}px`}
     };
     // Handle offsets are measured in pixels, so follow every later change of the
     // table box (page view, columns, orientation, window and pane resizing).
@@ -9001,7 +9038,9 @@ function scheduleEditorRender(text){
     // is rebuilt on demand when the user makes it visible again.
     if(currentEditView()==='md')return;
     renderMarkdown(pendingEditorRender);
-  },deferredEditorDelay(text,110,650));
+    // A large document takes long enough to rebuild that doing it between
+    // keystrokes is felt as typing lag, so wait for a real pause.
+  },String(text||'').length>60000?650:deferredEditorDelay(text,110,650));
 }
 let lineNumberTimer=0;
 function scheduleLineNumbers(){
@@ -20671,14 +20710,14 @@ $('enable-color-correct').onchange=e=>{
 };
 $('enable-preview-heading-dividers').onchange=e=>setPreviewHeadingDividers(e.target.checked);
 $('enable-document-page-view').checked=documentPageViewEnabled;
-const setDocumentPageGuides=enabled=>{document.body.classList.toggle('document-page-guides',enabled);$('enable-document-page-guides').checked=enabled};
+const setDocumentPageGuides=enabled=>{document.body.classList.toggle('document-page-guides',enabled);$('enable-document-page-guides').checked=enabled;drawAllPageGuides()};
 setDocumentPageGuides(savedOption('md-option-document-page-guides',false));
 $('enable-document-page-guides').onchange=e=>{setDocumentPageGuides(e.target.checked);localStorage.setItem('md-option-document-page-guides',e.target.checked?'1':'0')};
 $('document-page-orientation').value=documentPageOrientation;
 $('document-page-columns').value=String(documentPageColumns);
 $('enable-heading-fold').checked=headingFoldEnabled;
 $('enable-divider-fold').checked=dividerFoldEnabled;
-$('enable-document-page-view').onchange=e=>{documentPageViewEnabled=e.target.checked;applyDocumentPageView()};
+$('enable-document-page-view').onchange=e=>{documentPageViewEnabled=e.target.checked;applyDocumentPageView();drawAllPageGuides()};
 $('document-page-orientation').onchange=e=>setActiveDocumentPageSetting('pageOrientation',e.target.value==='landscape'?'landscape':'portrait');
 $('document-page-columns').onchange=e=>setActiveDocumentPageSetting('pageColumns',Math.max(1,Math.min(4,Number(e.target.value)||1)));
 $('enable-heading-fold').onchange=e=>{headingFoldEnabled=e.target.checked;localStorage.setItem('md-option-heading-fold',headingFoldEnabled?'1':'0');renderMarkdown(els.editor.value);if(documentSplitState.secondaryFile){els.secondaryPreview._zzRenderText=null;renderSecondaryPreview({defer:true})}};

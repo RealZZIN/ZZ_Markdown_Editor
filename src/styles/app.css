@@ -2880,8 +2880,9 @@ body.document-page-view .secondary-preview-box .preview { --paper:794px;--page-r
 /* Zooming enlarges the sheet with its content, so lines never rewrap. */
 body.document-page-view :is(#primary-document-pane,#secondary-document-pane).page-columns-1 :is(.preview-box,.secondary-preview-box) .preview > :not(img,video,iframe,.zz-page-break) { min-width:calc(var(--paper) - 144px)!important; }
 body.document-page-view :is(#primary-document-pane,#secondary-document-pane):is(.page-columns-2,.page-columns-3,.page-columns-4) :is(.preview-box,.secondary-preview-box) .preview { min-width:calc(var(--paper-w) + var(--paper-edge,24px) * 2); }
-body.document-page-view.document-page-guides .preview-box .preview,
-body.document-page-view.document-page-guides .secondary-preview-box .preview { background:repeating-linear-gradient(to bottom,transparent 0 calc(var(--page-h) - 2px),color-mix(in srgb,var(--t3) 45%,transparent) calc(var(--page-h) - 2px) var(--page-h)) max(var(--paper-edge,24px),50%) var(--paper-edge,24px) / var(--paper-w) calc(100% - var(--paper-edge,24px) * 2) no-repeat local,linear-gradient(var(--white),var(--white)) max(var(--paper-edge,24px),50%) var(--paper-edge,24px) / var(--paper-w) calc(100% - var(--paper-edge,24px) * 2) no-repeat local; }
+.page-guide-layer { position:absolute;z-index:4;pointer-events:none;background:repeating-linear-gradient(to bottom,transparent 0 calc(var(--guide-height) - 1px),rgba(120,120,120,.75) calc(var(--guide-height) - 1px) var(--guide-height)) var(--guide-x) var(--guide-y) / var(--guide-width) var(--guide-height) repeat-y; }
+body.document-page-view .preview-box .box-body,
+body.document-page-view .secondary-preview-box .box-body { position:relative; }
 body.document-page-view .document-pane.page-landscape .preview-box .preview,
 body.document-page-view .document-pane.page-landscape .secondary-preview-box .preview { --paper:1123px;--page-ratio:.7071; }
 body.document-page-view #primary-document-pane .preview > *,
