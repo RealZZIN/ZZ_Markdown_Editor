@@ -1,6 +1,7 @@
 import fs from 'node:fs/promises';
 import JSZip from 'jszip';
 import {parseAst} from 'vite';
+import {interfaceStrings} from './ui-strings.mjs';
 import {createDocxBlob,createHwpxBlob} from '../src/document-export.js';
 
 function assert(condition,message){
@@ -65,13 +66,13 @@ async function auditTranslations(mainSource,indexSource){
 function auditRuntimeTranslations(mainSource){
   const start=mainSource.indexOf('const EN_TEXT={'),end=mainSource.indexOf('function translateUi(');
   assert(start>=0&&end>start,'Could not locate the runtime translator.');
-  const translate=new Function('uiLanguage',`${mainSource.slice(start,end)};return translatedUiText`)('en');
+  const translate=new Function('uiLanguage','uiLocale',`${mainSource.slice(start,end)};return englishUiText`)('en',()=>'en-US');
   const korean=/[가-힣]/,missing=new Set();
   // Localised in place: helpers that take both languages, and tables with an English twin.
   const bilingualCall=/^(?:previewUiText|label|\w*[lL]ocalText)$/;
   const bilingualTable=/^(?:EN_TEXT|EN_PATTERNS|MATH_TEMPLATES|insertExamplePreviewExamples)$/;
   const untranslated=new Set(['한국어','맑은 고딕','가나다라마바사 012345','한글 Aa 09','외','개','오전','오후','이름, 점수&#10;민지, 95&#10;서준, 88']);
-  const partial=/^(?:\u0001저장할 문서를 선택하세요\.|\u0001 형식으로|선택 문서 \u0001|\u0001 강조색|\u0001개의 서식을 \u0001할까요\?|사용자 지정 서식 \u0001개를 \u0001|하위 서식 \u0001|추가했습니다\.|불러왔습니다\.)$/;
+  const partial=/^(?:\u0001저장할 문서를 선택하세요\.|\u0001 형식으로|선택 문서 \u0001|\u0001 강조색|\u0001개의 서식을 \u0001할까요\?|사용자 지정 서식 \u0001개를 \u0001|하위 서식 \u0001|추가했습니다\.|불러왔습니다\.|\u0001쪽 변환 · 표 \u0001개 복원 .*|· 이미지로 보존한 페이지 \u0001쪽)$/;
   const check=text=>{
     const markup=/<[a-z][^>]*>/i.test(text);
     const parts=markup?[...text.matchAll(/(?:title|aria-label|placeholder|data-tooltip)="([^"]*)"/g)].map(match=>match[1]).concat(text.split(/<[^>]*>/)):[text];
@@ -101,8 +102,27 @@ function auditRuntimeTranslations(mainSource){
     Object.keys(node).forEach(key=>{if(key!=='type')visit(node[key])});
   };
   visit(parseAst(mainSource));
+  // The PDF summary has an optional middle part, so check both complete forms.
+  for(const images of ['',' · 이미지로 보존한 페이지 1쪽'])check(`3쪽 변환 · 표 2개 복원 · 원본 영역 이미지 1개${images}. 글씨는 본문 16px 기준으로 크기 비율을 유지했습니다. 이미지로 보존한 부분은 글자처럼 편집할 수 없습니다.`);
   assert(!missing.size,`English translations missing for: ${[...missing].join(' | ')}`);
   assert(mainSource.includes("closest?.('.preview,#editor,#secondary-editor,.markdown-highlight,.outline-text"),'Document content must never go through the interface translator.');
+}
+
+// Every other language must cover the whole interface, with its counts and names intact.
+async function auditLocales(mainSource,indexSource){
+  const localeSource=await fs.readFile(new URL('../src/ui-locale.js',import.meta.url),'utf8'),folder=new URL('../src/locales/',import.meta.url);
+  const strings=new Set(interfaceStrings(mainSource,indexSource));
+  const codes=[...localeSource.matchAll(/\{code:'([^']+)'/g)].map(match=>match[1]);
+  const files=(await fs.readdir(folder)).map(name=>name.replace(/\.json$/,''));
+  assert(codes.length>0&&codes.slice().sort().join()===files.sort().join(),'The language list and src/locales do not match.');
+  const placeholders=value=>[...new Set(value.match(/\{\d\}/g)||[])].sort().join();
+  for(const code of codes){
+    const dictionary=JSON.parse(await fs.readFile(new URL(`${code}.json`,folder),'utf8'));
+    const list=(label,values)=>assert(!values.length,`${code}: ${label}: ${values.slice(0,8).join(' | ')}`);
+    list('missing translations',[...strings].filter(value=>!dictionary[value]));
+    list('unused translations',Object.keys(dictionary).filter(value=>!strings.has(value)));
+    list('broken translations',Object.entries(dictionary).filter(([source,target])=>placeholders(source)!==placeholders(target)||(source.match(/\n/g)||[]).length!==(target.match(/\n/g)||[]).length||/[가-힣]|\(s\)/.test(target)).map(([source])=>source));
+  }
 }
 
 function auditSaveMenu(mainSource,indexSource){
@@ -201,12 +221,12 @@ function auditPerformanceGuards(mainSource){
   const outlineEnd=mainSource.indexOf('let hashtagContextMenu=',outlineStart);
   const outlineSource=mainSource.slice(outlineStart,outlineEnd);
   assert(outlineStart>=0&&outlineEnd>outlineStart&&!outlineSource.includes('translateUi(els.outline)'),'Document outline still retranslates its full DOM after rendering.');
-  assert(outlineSource.includes("const label=(korean,english)=>uiLanguage==='en'?english:korean"),'Document outline does not generate localized chrome directly.');
+  assert(outlineSource.includes("const label=(korean,english)=>uiLanguage!=='ko'?localized(english):korean"),'Document outline does not generate localized chrome directly.');
   assert(mainSource.includes('if(mutation.target===els.preview&&mutation.addedNodes.length){roots.add(els.preview);continue}'),'Preview mutation contrast work is not batched by root.');
   assert(!mainSource.includes("if(el.hasAttribute('data-zz-exact-color'))return;")&&mainSource.includes('for(const color of layers.reverse())result=')&&mainSource.includes('if(colorCorrectEnabled)fixSpanColors(els.preview);')&&mainSource.includes('function themeRgbToHsl')&&mainSource.includes('themeHslToHex({...source,l:lightness})')&&mainSource.includes('fontWeight>=600)?3:4.5'),'Readability correction can bypass explicit colors, ignore translucent surfaces, discard the original hue, or over-correct large bold text.');
   assert(styleSource.includes('body:not(.custom-theme) .menu > .tab[data-mode].active { background:var(--accent);color:var(--on-accent); }'),'Built-in theme accents do not color the main Convert/Edit/Merge tabs.');
   assert(mainSource.includes('function syncUiTranslationObserver()'),'The translation observer cannot be disabled outside English mode.');
-  assert(mainSource.includes("const shouldObserve=uiLanguage==='en'"),'Korean mode still records unnecessary translation mutations.');
+  assert(mainSource.includes("const shouldObserve=uiLanguage!=='ko'"),'Korean mode still records unnecessary translation mutations.');
   assert(!mainSource.includes('lastVersionSignature'),'Autosave still allocates a document-sized version signature.');
   assert(mainSource.includes("import('@e965/xlsx')")&&mainSource.includes("import('mermaid')")&&mainSource.includes("import('mathlive')")&&mainSource.includes("import('katex')")&&mainSource.includes("import('./syntax-highlight-runtime.js')"),'Large optional editor modules are no longer lazy-loaded.');
   assert(mainSource.includes("matchMedia('(max-width:860px)')")&&!mainSource.includes('installMobilePreviewScrollDrag(els.preview)'),'Desktop or compact mode still installs the retired duplicate preview scroll controls.');
@@ -249,7 +269,7 @@ function auditLifecycleStability(mainSource){
   assert(mainSource.includes("if(!element.matches?.('span,font,mark'))continue;"),'Text-color reset can still split a block-level quote or paragraph and inject line breaks.');
   assert((mainSource.match(/modal-backdrop export-preview-backdrop/g)||[]).length>=2&&styleSource.includes('.modal-backdrop.export-preview-backdrop {')&&styleSource.includes('z-index: 23000;'),'Save and PDF preview dialogs can still appear behind floating saved-style or saved-color windows.');
   assert(mainSource.includes('function decoratePrintPageNumber(')&&mainSource.includes('data-print-page-number')&&mainSource.includes('data-print-page-format')&&styleSource.includes('.print-page-number.is-top')&&styleSource.includes('.print-page-number.is-right'),'PDF page-number controls or printed page-number placement are missing.');
-  assert(mainSource.includes('if(expanded&&!pageNumberToggle.checked)pageNumberToggle.checked=true')&&mainSource.includes('data-print-page-format-preview')&&mainSource.includes('1/8 페이지')&&mainSource.includes("uiLanguage==='en'?`${current}/${total} page`")&&!mainSource.includes('<option value="fraction"')&&styleSource.includes('.print-page-number-details > .print-setting-label { display:block'),'Page-number details do not auto-enable, use the requested Korean/English spacing, or still expose the removed fraction-only format.');
+  assert(mainSource.includes('if(expanded&&!pageNumberToggle.checked)pageNumberToggle.checked=true')&&mainSource.includes('data-print-page-format-preview')&&mainSource.includes('1/8 페이지')&&mainSource.includes("uiLanguage!=='ko'?localized(`${current}/${total} page`)")&&!mainSource.includes('<option value="fraction"')&&styleSource.includes('.print-page-number-details > .print-setting-label { display:block'),'Page-number details do not auto-enable, use the requested Korean/English spacing, or still expose the removed fraction-only format.');
   assert(mainSource.includes('function requireSavableDocument()')&&mainSource.includes("showInfoNotice('저장할 문서 없음','먼저 문서를 만들거나 업로드해 주세요.')")&&(mainSource.match(/if\(!requireSavableDocument\(\)\)return/g)||[]).length>=6,'Save actions can still run before a document is created or uploaded.');
   assert(mainSource.includes("$('new-doc').onclick=showNewDocumentStudio")&&mainSource.includes('const NEW_DOCUMENT_TEMPLATES=[')&&mainSource.includes('calendarRangeMarkdown')&&mainSource.includes('data-calendar-mode="range"')&&mainSource.includes('data-template-upload>템플릿 업로드')&&mainSource.includes('type="checkbox" data-template-default')&&mainSource.includes('content.innerHTML=markdownHtml(body)')&&mainSource.includes('new-document-template-card-content')&&mainSource.includes('data-calendar-year-step')&&mainSource.includes("wrap.querySelector('[data-template-preview]')?.remove()")&&!mainSource.includes('preview.innerHTML=`<div class="new-document-preview-paper"')&&!mainSource.includes('<span>NEW DOCUMENT</span>')&&styleSource.includes('.new-document-calendar-options[hidden],.new-document-calendar-options [hidden] { display:none!important; }')&&!styleSource.includes('.new-document-template-thumb::after')&&!styleSource.includes('mask-image:linear-gradient(#000 78%,transparent)'),'The document-add studio is missing rendered card previews, custom year controls, or still contains the redundant large preview and decorative effects.');
   assert(mainSource.includes('<span>**김밥</span><em>&nbsp;</em><span>**</span>')&&!mainSource.includes('<span>**김밥 </span><em> </em>'),'The syntax-spacing guide still leaves a second uncorrected space in its preview.');
@@ -322,7 +342,7 @@ assert(styleSource.includes('.feature-guide-format-choice > div { display:flex;f
   assert(mainSource.includes("if(els.editor.value&&!els.markdownHighlight.textContent")&&mainSource.includes('requestAnimationFrame(syncMarkdownHighlightScroll)'),'The Markdown syntax layer can remain blank after synchronized split scrolling.');
   assert(styleSource.includes('font-family: var(--document-font) !important;')&&styleSource.includes('font-family:inherit!important;'),'Inline font remnants can still break blockquote typography.');
   assert(styleSource.includes('.find-replace-fields :is(textarea,input[type="text"])::placeholder { color:color-mix(in srgb,var(--t3) 66%,transparent);opacity:1; }'),'Find/replace placeholder text is still too visually prominent.');
-  assert(mainSource.includes("classList.toggle('external-file-drag',els.sidebar.contains(e.target))")&&mainSource.includes("'Drop to add files':'여기에 놓아 파일 추가'")&&styleSource.includes('.sidebar.external-file-drag .file-list::before'),'Dragging external files over the sidebar has no visible localized drop feedback.');
+  assert(mainSource.includes("classList.toggle('external-file-drag',els.sidebar.contains(e.target))")&&mainSource.includes("localized('Drop to add files'):'여기에 놓아 파일 추가'")&&styleSource.includes('.sidebar.external-file-drag .file-list::before'),'Dragging external files over the sidebar has no visible localized drop feedback.');
   assert(mainSource.includes('function modalKeyboardButtons(modal)')&&mainSource.includes("['ArrowLeft','ArrowUp','ArrowRight','ArrowDown'].includes(event.key)"),'Modal action buttons do not support arrow-key navigation and Enter activation.');
   assert(mainSource.includes('const root=common.nodeType===Node.TEXT_NODE?common.parentElement:common;')&&mainSource.includes('document.createTreeWalker(root,NodeFilter.SHOW_TEXT'),'Preview selection formatting still scans the entire document and can freeze long files.');
   assert(mainSource.includes("savedOption('md-option-preview-heading-dividers',true)")&&mainSource.includes('id="enable-preview-heading-dividers" checked')&&styleSource.includes('.hide-preview-heading-dividers .preview :is(h1,h2)'),'Preview heading dividers are not configurable or do not default to enabled.');
@@ -463,7 +483,7 @@ function auditPreviewLocalization(mainSource){
   assert(mainSource.includes("previewUiText('문서를 찾을 수 없음','Document not found')"),'Missing embedded documents are not localized.');
   assert(mainSource.includes("previewUiText('동기화','Sync')"),'Sync block chrome is not localized.');
   assert(mainSource.includes("previewUiText('관련 항목','Related items')"),'Multi-view block tabs are not localized.');
-  assert(mainSource.includes("if(uiLanguage==='en')return fallback==='분할 문서'?'Split document':'No document'"),'Document pane fallbacks ignore the selected UI language.');
+  assert(mainSource.includes("if(uiLanguage!=='ko')return localized(fallback==='분할 문서'?'Split document':'No document')"),'Document pane fallbacks ignore the selected UI language.');
   assert(mainSource.includes('renderAll({forcePreview:true});'),'Switching languages does not rebuild language-aware dynamic controls.');
 }
 
@@ -669,6 +689,7 @@ const [mainSource,indexSource,styleSource,lockSource]=await Promise.all([
 
 await auditTranslations(mainSource,indexSource);
 auditRuntimeTranslations(mainSource);
+await auditLocales(mainSource,indexSource);
 assert(mainSource.includes("node.style.removeProperty('position')"),'Document styles must lose only a fixed position, not the whole style.');
 assert(mainSource.includes('function replaceSelectionWithBlock(')&&mainSource.includes('if(inserted===sourceBefore)continue;'),'Inserted files must not split a line, and a cancelled insertion must not edit the document.');
 assert(styleSource.includes('.preview :is(.modal-backdrop,'),'Document HTML can imitate or cover the application interface.');

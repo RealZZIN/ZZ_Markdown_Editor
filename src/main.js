@@ -1,6 +1,7 @@
 import './vendor-runtime.js';
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import htmlFrameBridgeSource from './html-frame-bridge.js?raw';
+import {languageName,OTHER_LANGUAGES,browserLanguage,loadLanguage,localized,supportedLanguage} from './ui-locale.js';
 
 let documentExportModulePromise=null;
 function loadDocumentExportTools(){
@@ -18,7 +19,17 @@ const $=id=>{
 };
 const state={files:[],images:{},assets:new Map(),active:-1,mode:'convert',theme:localStorage.getItem('md-theme')||'light',lastInput:null,history:[],future:[],restoring:false,editingPreview:false,insertingImage:false,savedSelection:null,lastEditorSelection:{start:0,end:0},lastInsertionSurface:'editor',savedPreviewRange:null,pendingInsertionContext:null,historyTimer:null,dirty:false,savedText:'',collapsedSidebarGroups:{},collapsedMergeGroups:{},stayHomeAfterConvert:false,homeMergeNotice:'',printScale:100,sidebarView:'files'};
 const LANGUAGE_KEY='zz-ui-language-v1';
-let uiLanguage=localStorage.getItem(LANGUAGE_KEY)==='en'?'en':'ko';
+let uiLanguage=supportedLanguage(localStorage.getItem(LANGUAGE_KEY));
+if(!uiLanguage){
+  // Before languages were detected, everyone without a saved choice saw Korean.
+  const returning=Object.keys(localStorage).some(key=>/^(?:md|zz)-/.test(key));
+  uiLanguage=returning?'ko':browserLanguage();
+  localStorage.setItem(LANGUAGE_KEY,uiLanguage);
+}
+if(uiLanguage!=='ko'&&uiLanguage!=='en'){
+  try{await loadLanguage(uiLanguage)}catch{uiLanguage='en'}
+}
+function uiLocale(){return uiLanguage==='ko'?'ko-KR':uiLanguage==='en'?'en-US':uiLanguage}
 const GLASS_EFFECT_KEY='zz-glass-effect-enabled-v1';
 let glassEffectEnabled=localStorage.getItem(GLASS_EFFECT_KEY)==='1';
 function applyGlassEffect(){document.body.classList.toggle('glass-effect',glassEffectEnabled)}
@@ -639,7 +650,7 @@ async function addFiles(files,{insertIntoDocument=true}={}){
     convertUploadedPdfs=!!await showInsertDialog('PDF를 Markdown으로 변환',`<p><b>${countCopy}</b>을(를) 편집 가능한 Markdown 문서로 변환할까요?</p><p class="muted">원본 PDF는 파일 목록에 그대로 보관됩니다.</p>`,'변환');
   }
   const queuedPdfConversions=[];
-  const finishBusy=beginBusyNotice(uiLanguage==='en'?'Uploading files…':'파일을 불러오는 중…',{longLabel:uiLanguage==='en'?'There are many documents. They are being opened safely; this may take a little longer.':'문서가 많아 예상보다 오래 걸리고 있어요. 손상되지 않도록 안전하게 불러오는 중입니다.'});
+  const finishBusy=beginBusyNotice(uiLanguage!=='ko'?localized('Uploading files…'):'파일을 불러오는 중…',{longLabel:uiLanguage!=='ko'?localized('There are many documents. They are being opened safely; this may take a little longer.'):'문서가 많아 예상보다 오래 걸리고 있어요. 손상되지 않도록 안전하게 불러오는 중입니다.'});
   await waitForBusyNoticePaint();
   try{
   const jobs=[],skippedOpenFiles=[];
@@ -667,7 +678,7 @@ async function addFiles(files,{insertIntoDocument=true}={}){
   }
   if(skippedOpenFiles.length){
     const names=[...new Set(skippedOpenFiles)];
-    showInfoNotice(uiLanguage==='en'?'File already open':'이미 열려 있는 파일',uiLanguage==='en'?`${names.join(', ')} is already open. The existing document was not overwritten.`:`${names.join(', ')} 파일은 이미 열려 있습니다. 기존 문서는 덮어쓰지 않았습니다.`);
+    showInfoNotice(uiLanguage!=='ko'?localized('File already open'):'이미 열려 있는 파일',uiLanguage!=='ko'?localized(`${names.join(', ')} is already open. The existing document was not overwritten.`):`${names.join(', ')} 파일은 이미 열려 있습니다. 기존 문서는 덮어쓰지 않았습니다.`);
   }
   const settledJobs=[];
   for(let offset=0;offset<jobs.length;offset+=12){
@@ -678,7 +689,7 @@ async function addFiles(files,{insertIntoDocument=true}={}){
   const failedJobs=settledJobs.filter(result=>result.status==='rejected');
   if(failedJobs.length){
     console.error('Some selected files could not be opened',failedJobs.map(result=>result.reason));
-    showInfoNotice(uiLanguage==='en'?'Some files could not be opened':'일부 파일을 열지 못했습니다.',uiLanguage==='en'?`${failedJobs.length} selected file(s) could not be read. The other files were opened normally.`:`선택한 파일 중 ${failedJobs.length}개를 읽지 못했습니다. 나머지 파일은 정상적으로 열었습니다.`);
+    showInfoNotice(uiLanguage!=='ko'?localized('Some files could not be opened'):'일부 파일을 열지 못했습니다.',uiLanguage!=='ko'?localized(`${failedJobs.length} selected file(s) could not be read. The other files were opened normally.`):`선택한 파일 중 ${failedJobs.length}개를 읽지 못했습니다. 나머지 파일은 정상적으로 열었습니다.`);
   }
   state.files.sort((a,b)=>a.path.localeCompare(b.path,'ko'));
   if(activeFileBeforeSort)state.active=state.files.indexOf(activeFileBeforeSort);
@@ -730,7 +741,7 @@ function zzDecodePayload(value){
   }catch(_){return''}
 }
 function previewUiText(korean,english){
-  return uiLanguage==='en'?(english||translatedUiText(korean)):korean;
+  return uiLanguage==='ko'?korean:english?localized(english):translatedUiText(korean);
 }
 function extractReferenceSyntax(source,replacements){
   let text=String(source||'');
@@ -808,7 +819,7 @@ function renderEmbeddedSheet(attrsRaw,payload){
   if(headers)table+=`<thead><tr><th class="zz-row-head"></th>${Array.from({length:visibleCols},(_,i)=>`<th>${columnName(i)}</th>`).join('')}</tr></thead>`;
   table+='<tbody>'+visibleRows.map((row,rowIndex)=>`<tr>${headers?`<th class="zz-row-head">${rowIndex+1}</th>`:''}${Array.from({length:visibleCols},(_,col)=>`<td>${htmlEsc(row?.[col]??'')}</td>`).join('')}</tr>`).join('')+'</tbody></table>';
   const source=`<!-- zz:sheet${attrsRaw} -->\n${payload}\n<!-- /zz:sheet -->`;
-  const limit=truncated?`<div class="zz-sheet-limit">${uiLanguage==='en'?`This large sheet shows only ${visibleRowCount} rows × ${visibleCols} columns. Saved data is preserved.`:`큰 시트라 화면에는 ${visibleRowCount}행 × ${visibleCols}열만 표시합니다. 저장 데이터는 유지됩니다.`}</div>`:'';
+  const limit=truncated?`<div class="zz-sheet-limit">${uiLanguage!=='ko'?localized(`This large sheet shows only ${visibleRowCount} rows × ${visibleCols} columns. Saved data is preserved.`):`큰 시트라 화면에는 ${visibleRowCount}행 × ${visibleCols}열만 표시합니다. 저장 데이터는 유지됩니다.`}</div>`:'';
   return `<div class="zz-sheet" contenteditable="false" aria-readonly="true" tabindex="0" role="group" aria-label="${previewUiText('스프레드시트','Spreadsheet')}" data-freeze-row="${freezeRow?'1':'0'}" data-freeze-col="${freezeCol?'1':'0'}" data-embed-source="${htmlEsc(encodeURIComponent(source))}" style="width:${width}px;height:${height}px;${scroll?'':'overflow:hidden;'}--sheet-zoom:${zoom}"><div class="zz-embed-head"><span>${htmlEsc(attrs.name||previewUiText('스프레드시트','Spreadsheet'))}</span><span>${htmlEsc(attrs.sheet||'Sheet1')} · ${htmlEsc(attrs.range||previewUiText('전체','All'))}</span></div>${table}${limit}</div>`;
 }
 function renderEmbeddedNotebook(attrsRaw,payload){
@@ -1042,8 +1053,8 @@ function zzTocMarkdown(headings,numbered=true){
     return`${'  '.repeat(item.depth)}- [${label.replace(/[\[\]]/g,'\\$&')}](#${item.slug})`;
   }).join('\n');
 }
-function zzTocEmptyText(){return uiLanguage==='en'?'No headings are available to display in this document.':'문서에 표시할 제목이 없습니다.'}
-function zzTocTitleText(){return uiLanguage==='en'?'Table of contents':'목차'}
+function zzTocEmptyText(){return uiLanguage!=='ko'?localized('No headings are available to display in this document.'):'문서에 표시할 제목이 없습니다.'}
+function zzTocTitleText(){return uiLanguage!=='ko'?localized('Table of contents'):'목차'}
 function localizeRenderedZzTocs(root=els.preview){
   root?.querySelectorAll?.('.zz-toc').forEach(toc=>{
     toc.setAttribute('aria-label',zzTocTitleText());
@@ -1052,10 +1063,10 @@ function localizeRenderedZzTocs(root=els.preview){
     const empty=toc.querySelector('.zz-toc-link.muted');
     if(empty)empty.textContent=zzTocEmptyText();
     toc.querySelectorAll('.zz-toc-link[data-zz-toc-target]').forEach(link=>{
-      link.title=uiLanguage==='en'?'Click: navigate · Ctrl+drag: reorder contents':'클릭: 이동 · Ctrl+드래그: 목차 순서 변경';
+      link.title=uiLanguage!=='ko'?localized('Click: navigate · Ctrl+drag: reorder contents'):'클릭: 이동 · Ctrl+드래그: 목차 순서 변경';
     });
     const handle=toc.querySelector(':scope > .unique-block-move-handle');
-    if(handle)handle.title=uiLanguage==='en'?'Move table of contents':'문서 목차 위치 이동';
+    if(handle)handle.title=uiLanguage!=='ko'?localized('Move table of contents'):'문서 목차 위치 이동';
   });
 }
 function normalizeZzTocMarkers(source){
@@ -1123,7 +1134,7 @@ function renderZzToc(attrsRaw,source){
   const body=zzTocMarkdown(headings,numbered)||`- ${zzTocEmptyText()}`;
   const raw=`<!-- zz:toc${attrsRaw||''} -->\n${body}\n<!-- /zz:toc -->`;
   const items=entries.length
-    ?entries.map(item=>`<li class="zz-toc-item" data-zz-toc-item="${htmlEsc(item.slug)}" style="--toc-depth:${item.depth};--toc-indent:${item.depth*1.25}em;--toc-compact-indent:${item.depth*.72}em"><a class="zz-toc-link" href="#${htmlEsc(item.slug)}" data-zz-toc-target="${htmlEsc(item.slug)}" title="${uiLanguage==='en'?'Click: navigate · Ctrl+drag: reorder contents':'클릭: 이동 · Ctrl+드래그: 목차 순서 변경'}">${numbered?`<span class="zz-toc-number">${htmlEsc(item.number)}</span>`:''}<span class="zz-toc-text">${htmlEsc(item.text)}</span></a></li>`).join('')
+    ?entries.map(item=>`<li class="zz-toc-item" data-zz-toc-item="${htmlEsc(item.slug)}" style="--toc-depth:${item.depth};--toc-indent:${item.depth*1.25}em;--toc-compact-indent:${item.depth*.72}em"><a class="zz-toc-link" href="#${htmlEsc(item.slug)}" data-zz-toc-target="${htmlEsc(item.slug)}" title="${uiLanguage!=='ko'?localized('Click: navigate · Ctrl+drag: reorder contents'):'클릭: 이동 · Ctrl+드래그: 목차 순서 변경'}">${numbered?`<span class="zz-toc-number">${htmlEsc(item.number)}</span>`:''}<span class="zz-toc-text">${htmlEsc(item.text)}</span></a></li>`).join('')
     :`<li class="zz-toc-item"><span class="zz-toc-link muted">${zzTocEmptyText()}</span></li>`;
   return `<nav class="zz-toc" data-toc-style="${htmlEsc(style)}" data-toc-layout="${htmlEsc(layout)}" data-toc-numbered="${numbered}" data-toc-source="${htmlEsc(encodeURIComponent(raw))}" aria-label="${zzTocTitleText()}" contenteditable="false"><div class="zz-toc-title">${zzTocTitleText()}</div><ol class="zz-toc-list">${items}</ol></nav>`;
 }
@@ -1218,8 +1229,8 @@ function renderZzLens(attrsRaw,content){
     ...[...String(content).matchAll(/(?:^|\s)#([A-Za-z가-힣][\w가-힣/-]*)/g)].map(match=>match[1])
   ])].slice(0,16);
   const note=markdownHtml(content);
-  const modeLabel=uiLanguage==='en'
-    ?type==='quiz'?'Q&A':type==='timeline'?'Timeline':type==='compare'?'Compare':'Key summary'
+  const modeLabel=uiLanguage!=='ko'
+    ?localized(type==='quiz'?'Q&A':type==='timeline'?'Timeline':type==='compare'?'Compare':'Key summary')
     :type==='quiz'?'문답':type==='timeline'?'시간순':type==='compare'?'비교':'핵심 요약';
   const summaryHtml=zzLensModeView(type,content,summary);
   const relationHtml=relations.length
@@ -1249,8 +1260,8 @@ function extractObsidianCallouts(source,replacements){
     const body=[];
     while(i+1<lines.length&&/^>/.test(lines[i+1]))body.push(lines[++i].replace(/^>\s?/,''));
     const type=first[1].toLowerCase();
-    const defaults=uiLanguage==='en'
-      ?{note:'Note',abstract:'Abstract',info:'Info',todo:'Todo',tip:'Tip',success:'Success',question:'Question',warning:'Warning',caution:'Caution',failure:'Failure',danger:'Danger',bug:'Bug',example:'Example',quote:'Quote',important:'Important'}
+    const defaults=uiLanguage!=='ko'
+      ?localized({note:'Note',abstract:'Abstract',info:'Info',todo:'Todo',tip:'Tip',success:'Success',question:'Question',warning:'Warning',caution:'Caution',failure:'Failure',danger:'Danger',bug:'Bug',example:'Example',quote:'Quote',important:'Important'})
       :{note:'노트',abstract:'요약',info:'정보',todo:'할 일',tip:'팁',success:'성공',question:'질문',warning:'주의',caution:'주의',failure:'실패',danger:'위험',bug:'버그',example:'예시',quote:'인용',important:'중요'};
     const title=first[3]||defaults[type]||first[1];
     const token=markdownToken('CALLOUT',true);
@@ -1494,12 +1505,12 @@ function markdownHtml(text){
 }
 function documentPaneFileName(file,fallback='문서 없음'){
   if(file)return file.convertedFromPdf?(file.name||file.path||fallback):(file.displayName||file.name||file.path||fallback);
-  if(uiLanguage==='en')return fallback==='분할 문서'?'Split document':'No document';
+  if(uiLanguage!=='ko')return localized(fallback==='분할 문서'?'Split document':'No document');
   return fallback;
 }
 function documentLocationLabel(file){
-  const english=uiLanguage==='en';
-  const root=file?.source==='local'?(english?'Local':'로컬'):(english?'Uploaded files':'업로드된 파일');
+  const english=uiLanguage!=='ko';
+  const root=file?.source==='local'?(english?localized('Local'):'로컬'):(english?localized('Uploaded files'):'업로드된 파일');
   const path=String(file?.path||'').replace(/\\/g,'/').replace(/^\/+|\/+$/g,'');
   const parent=path.split('/').slice(0,-1).filter(Boolean).join(' / ');
   return parent?`${root} / ${parent}`:root;
@@ -1788,25 +1799,25 @@ function resetDocumentPaneZoom(pane){
 }
 function updateDocumentPaneControls(){
   const canMaximize=!!documentSplitState.secondaryFile;
-  const english=document.documentElement.lang==='en';
+  const english=uiLanguage!=='ko';
   document.querySelectorAll('.document-pane-head').forEach(head=>{
     head.draggable=canMaximize;
     head.setAttribute('aria-grabbed','false');
-    head.title=canMaximize?(english?'Drag to swap document positions':'끌어서 문서 위치 바꾸기'):'';
+    head.title=canMaximize?(english?localized('Drag to swap document positions'):'끌어서 문서 위치 바꾸기'):'';
   });
   document.querySelectorAll('[data-pane-maximize]').forEach(button=>{
     const pane=button.dataset.paneMaximize,pressed=documentSplitState.maximizedPane===pane;
     button.disabled=!canMaximize;button.setAttribute('aria-pressed',String(pressed));
     const side=english?(pane==='primary'?'Left':'Right'):(pane==='primary'?'왼쪽':'오른쪽');
     const action=english?(pressed?'Return to split view':'Maximize'):(pressed?'분할 보기로 복귀':'크게 보기');
-    button.title=action;
-    button.setAttribute('aria-label',english?`${action} ${side.toLowerCase()} document`:`${side} 문서 ${action}`);
+    button.title=localized(action);
+    button.setAttribute('aria-label',english?localized(`${action} ${side.toLowerCase()} document`):`${side} 문서 ${action}`);
   });
   document.querySelectorAll('[data-pane-close]').forEach(button=>{
     const pane=button.dataset.paneClose,side=english?(pane==='primary'?'Left':'Right'):(pane==='primary'?'왼쪽':'오른쪽');
     const label=canMaximize
-      ?(english?`Close split view and keep the ${side.toLowerCase()} document`:`분할 보기 닫기 · ${side} 문서 자동 보관`)
-      :(english?'Close document':'문서 닫기');
+      ?(english?localized(`Close split view and keep the ${side.toLowerCase()} document`):`분할 보기 닫기 · ${side} 문서 자동 보관`)
+      :(english?localized('Close document'):'문서 닫기');
     button.title=label;button.setAttribute('aria-label',label);
   });
 }
@@ -2445,7 +2456,7 @@ function addMovableElements(root){
     if(block.querySelector(':scope > .unique-block-move-handle'))return;
     const label=block.matches('.zz-lens')?'다중 보기':block.matches('.zz-sync-block')?'동기화 블록':block.matches('.zz-toc')?'문서 목차':block.matches('.obsidian-callout')?'콜아웃':block.matches('.reference-list')?'각주·참고문헌':'임베드';
     const englishMoveTitle=block.matches('.zz-lens')?'Move multiple views':block.matches('.zz-sync-block')?'Move sync block':block.matches('.zz-toc')?'Move table of contents':block.matches('.obsidian-callout')?'Move callout':block.matches('.reference-list')?'Move footnotes and bibliography':'Move embed';
-    const handle=makeMoveHandle(uiLanguage==='en'?englishMoveTitle:`${label} 위치 이동`);
+    const handle=makeMoveHandle(uiLanguage!=='ko'?localized(englishMoveTitle):`${label} 위치 이동`);
     handle.classList.add('unique-block-move-handle');
     block.appendChild(handle);
     if(block.matches('.zz-sheet,.zz-html-embed,.zz-notebook,.zz-doc-embed'))addObjectResizeHandle(block);
@@ -2812,7 +2823,7 @@ function ensureUniqueBlockContextMenu(){
       clickMoveElement=block;
       block.classList.add('move-selected');
       block.setAttribute('aria-selected','true');
-      setStatus(uiLanguage==='en'?'Click where you want to move the selected block.':'선택한 블록을 옮길 위치를 클릭하세요.');
+      setStatus(uiLanguage!=='ko'?localized('Click where you want to move the selected block.'):'선택한 블록을 옮길 위치를 클릭하세요.');
     }
     else if(action==='copy')await copyUniqueBlock(block);
     else if(action==='cut'){
@@ -2963,10 +2974,10 @@ function ensureHorizontalRuleContextMenu(){
   horizontalRuleContextMenu.className='file-context-menu';
   horizontalRuleContextMenu.hidden=true;
   horizontalRuleContextMenu.innerHTML=`
-    <button type="button" data-horizontal-rule-action="cut">${uiLanguage==='en'?'Cut':'잘라내기'}</button>
-    <button type="button" data-horizontal-rule-action="copy">${uiLanguage==='en'?'Copy':'복사'}</button>
+    <button type="button" data-horizontal-rule-action="cut">${uiLanguage!=='ko'?localized('Cut'):'잘라내기'}</button>
+    <button type="button" data-horizontal-rule-action="copy">${uiLanguage!=='ko'?localized('Copy'):'복사'}</button>
     <hr>
-    <button type="button" class="danger" data-horizontal-rule-action="remove">${uiLanguage==='en'?'Delete':'삭제'}</button>`;
+    <button type="button" class="danger" data-horizontal-rule-action="remove">${uiLanguage!=='ko'?localized('Delete'):'삭제'}</button>`;
   horizontalRuleContextMenu.addEventListener('mousedown',event=>event.preventDefault());
   horizontalRuleContextMenu.addEventListener('click',async event=>{
     const action=event.target.closest('[data-horizontal-rule-action]')?.dataset.horizontalRuleAction;
@@ -3128,7 +3139,7 @@ function resolveBlockDrop(y){
   if(anchor)return{kind:'block',anchor,before:true,label:anchor===blocks[0]?'문서 맨 위에 배치':'이 블록 위에 배치'};
   return{kind:'block',anchor:blocks[blocks.length-1],before:false,label:'문서 맨 아래에 배치'};
 }
-function localizedMoveGuideLabel(label){return uiLanguage==='en'?translatedUiText(label):label}
+function localizedMoveGuideLabel(label){return uiLanguage!=='ko'?translatedUiText(label):label}
 function showMoveGuide(block,before,label){
   const blockRect=block.getBoundingClientRect();
   const previewRect=els.preview.getBoundingClientRect();
@@ -4297,7 +4308,7 @@ function installTableFilters(){
     let column=0;
     for(const cell of model.rows[0].cells){
       const index=column;column+=cell.colSpan;
-      const button=document.createElement('button');button.type='button';button.className='table-filter-button';button.dataset.filterColumn=String(index);button.textContent='▾';button.title=uiLanguage==='en'?'Filter and sort this column':'이 열 필터 및 정렬';button.contentEditable='false';button.setAttribute('aria-pressed','false');
+      const button=document.createElement('button');button.type='button';button.className='table-filter-button';button.dataset.filterColumn=String(index);button.textContent='▾';button.title=uiLanguage!=='ko'?localized('Filter and sort this column'):'이 열 필터 및 정렬';button.contentEditable='false';button.setAttribute('aria-pressed','false');
       button.style.setProperty('right','4px','important');button.style.setProperty('left','auto','important');
       button.onmousedown=event=>{event.preventDefault();event.stopPropagation()};
       button.onclick=event=>{event.preventDefault();event.stopPropagation();showTableFilterMenu(table,index,button)};cell.appendChild(button);
@@ -4315,7 +4326,7 @@ function applyTableFilterView(table){
   const scrollSnapshot=captureTableFormatScroll(table);
   const state=tableFilterStates.get(table);if(!state)return;
   const groups=[...state.groups],filters=[...state.filters],formatFilters=[...state.formatFilters],colorFilters=[...(state.formatColorFilters||new Map())];
-  if(state.sort)groups.sort((a,b)=>String(a.values[0]?.[state.sort.column]||'').localeCompare(String(b.values[0]?.[state.sort.column]||''),uiLanguage==='en'?'en':'ko',{numeric:true,sensitivity:'base'})*state.sort.direction);
+  if(state.sort)groups.sort((a,b)=>String(a.values[0]?.[state.sort.column]||'').localeCompare(String(b.values[0]?.[state.sort.column]||''),uiLanguage,{numeric:true,sensitivity:'base'})*state.sort.direction);
   const reordered=new Map();
   groups.forEach(group=>{
     const visible=group.values.some((values,rowIndex)=>filters.every(([column,allowed])=>allowed.has(values[column]||''))&&formatFilters.every(([column,required])=>[...required].every(trait=>trait==='none'?!group.formats[rowIndex]?.[column]?.size:group.formats[rowIndex]?.[column]?.has(trait)))&&colorFilters.every(([column,required])=>Object.entries(required).every(([trait,colors])=>{const selected=Array.isArray(colors)?colors:colors?[colors]:[];return !selected.length||selected.some(color=>group.formatColors[rowIndex]?.[column]?.[trait]?.has(color))})));
@@ -4335,14 +4346,14 @@ function updateTableFilterIndicators(table){
     const total=new Set(state.groups.flatMap(group=>group.values.map(row=>row[column]||''))).size;
     const active=!!allowed&&allowed.size<total||!!formats?.size;
     button.classList.toggle('filter-active',active);button.setAttribute('aria-pressed',String(active));
-    button.title=active?(uiLanguage==='en'?`Filter active${allowed?` · showing ${allowed.size} of ${total} values`:''}${formats?.size?` · ${formats.size} formatting filter${formats.size===1?'':'s'}`:''}`:`필터 적용됨${allowed?` · ${allowed.size}/${total}개 값 표시`:''}${formats?.size?` · 서식 ${formats.size}개`:''}`):(uiLanguage==='en'?'Filter and sort this column':'이 열 필터 및 정렬');
+    button.title=active?(uiLanguage!=='ko'?localized(`Filter active${allowed?` · showing ${allowed.size} of ${total} values`:''}${formats?.size?` · ${formats.size} formatting filter${formats.size===1?'':'s'}`:''}`):`필터 적용됨${allowed?` · ${allowed.size}/${total}개 값 표시`:''}${formats?.size?` · 서식 ${formats.size}개`:''}`):(uiLanguage!=='ko'?localized('Filter and sort this column'):'이 열 필터 및 정렬');
   });
 }
 function showTableFilterMenu(table,column,button){
   document.querySelector('.table-filter-popup')?.remove();
   Object.assign(tableFilterStates.get(table),tableFilterModel(table));
-  const label=(ko,en)=>uiLanguage==='en'?en:ko;
-  const state=tableFilterStates.get(table),values=[...new Set(state.groups.flatMap(group=>group.values.map(row=>row[column]||'')))].sort((a,b)=>a.localeCompare(b,uiLanguage==='en'?'en':'ko',{numeric:true}));
+  const label=(ko,en)=>uiLanguage!=='ko'?localized(en):ko;
+  const state=tableFilterStates.get(table),values=[...new Set(state.groups.flatMap(group=>group.values.map(row=>row[column]||'')))].sort((a,b)=>a.localeCompare(b,uiLanguage,{numeric:true}));
   state.formatFilters||=new Map();state.formatColorFilters||=new Map();
   const selected=new Set(state.filters.get(column)||values),selectedFormats=new Set(state.formatFilters.get(column)||[]),menu=document.createElement('div');menu.className='file-context-menu table-filter-popup';menu.contentEditable='false';
   let positionFrame=0;
@@ -6362,8 +6373,8 @@ function ensureImageResizeHandle(img){
     imageResizeHandle.setAttribute('role','button');
     imageResizeHandle.contentEditable='false';
   }
-  imageResizeHandle.setAttribute('aria-label',uiLanguage==='en'?'Resize image':'이미지 크기 조절');
-  imageResizeHandle.title=uiLanguage==='en'?'Drag to resize image':'드래그해서 이미지 크기 조절';
+  imageResizeHandle.setAttribute('aria-label',uiLanguage!=='ko'?localized('Resize image'):'이미지 크기 조절');
+  imageResizeHandle.title=uiLanguage!=='ko'?localized('Drag to resize image'):'드래그해서 이미지 크기 조절';
   if(imageResizeHandle.previousElementSibling!==img)img.after(imageResizeHandle);
   return imageResizeHandle;
 }
@@ -6853,14 +6864,14 @@ function showSidebarExtensionFilter(event,node,rootName){
   const extensions=uploadedSidebarExtensions(node),filters=sidebarExtensionFilters(rootName),menu=document.createElement('div');
   menu.className='file-context-menu sidebar-extension-filter-popup';
   const sort=sidebarSortMode(rootName);
-  menu.innerHTML=`<div class="sidebar-extension-filter-head"><strong>${uiLanguage==='en'?'Filter and sort':'필터 및 정렬'}</strong><div class="sidebar-extension-filter-actions"><button type="button" data-extension-filter-toggle>${filters.size?(uiLanguage==='en'?'Clear all':'모두 해제'):(uiLanguage==='en'?'Select all':'모두 선택')}</button></div></div><label class="sidebar-sort-control"><span>${uiLanguage==='en'?'Order':'정렬 기준'}</span><select data-sidebar-sort><option value="manual" ${sort==='manual'?'selected':''}>${uiLanguage==='en'?'Custom order':'사용자 순서'}</option><option value="name" ${sort==='name'?'selected':''}>${uiLanguage==='en'?'Name':'이름순'}</option><option value="modified" ${sort==='modified'?'selected':''}>${uiLanguage==='en'?'Recently edited':'최근 수정순'}</option><option value="type" ${sort==='type'?'selected':''}>${uiLanguage==='en'?'File type':'파일 유형순'}</option></select></label><div class="sidebar-filter-subtitle">${uiLanguage==='en'?'File extensions':'파일 확장자'}</div><div class="sidebar-extension-filter-options"></div>`;
+  menu.innerHTML=`<div class="sidebar-extension-filter-head"><strong>${uiLanguage!=='ko'?localized('Filter and sort'):'필터 및 정렬'}</strong><div class="sidebar-extension-filter-actions"><button type="button" data-extension-filter-toggle>${filters.size?(uiLanguage!=='ko'?localized('Clear all'):'모두 해제'):(uiLanguage!=='ko'?localized('Select all'):'모두 선택')}</button></div></div><label class="sidebar-sort-control"><span>${uiLanguage!=='ko'?localized('Order'):'정렬 기준'}</span><select data-sidebar-sort><option value="manual" ${sort==='manual'?'selected':''}>${uiLanguage!=='ko'?localized('Custom order'):'사용자 순서'}</option><option value="name" ${sort==='name'?'selected':''}>${uiLanguage!=='ko'?localized('Name'):'이름순'}</option><option value="modified" ${sort==='modified'?'selected':''}>${uiLanguage!=='ko'?localized('Recently edited'):'최근 수정순'}</option><option value="type" ${sort==='type'?'selected':''}>${uiLanguage!=='ko'?localized('File type'):'파일 유형순'}</option></select></label><div class="sidebar-filter-subtitle">${uiLanguage!=='ko'?localized('File extensions'):'파일 확장자'}</div><div class="sidebar-extension-filter-options"></div>`;
   const options=menu.querySelector('.sidebar-extension-filter-options');
   extensions.forEach(([extension,count])=>{
     const label=document.createElement('label');
-    label.innerHTML=`<input type="checkbox" value="${htmlEsc(extension)}" ${filters.has(extension)?'checked':''}><span>${htmlEsc(extension==='(없음)'?(uiLanguage==='en'?'No extension':'확장자 없음'):extension)}</span><small>${count}</small>`;
+    label.innerHTML=`<input type="checkbox" value="${htmlEsc(extension)}" ${filters.has(extension)?'checked':''}><span>${htmlEsc(extension==='(없음)'?(uiLanguage!=='ko'?localized('No extension'):'확장자 없음'):extension)}</span><small>${count}</small>`;
     label.querySelector('input').onchange=inputEvent=>{
       inputEvent.currentTarget.checked?filters.add(extension):filters.delete(extension);
-      menu.querySelector('[data-extension-filter-toggle]').textContent=filters.size?(uiLanguage==='en'?'Clear all':'모두 해제'):(uiLanguage==='en'?'Select all':'모두 선택');
+      menu.querySelector('[data-extension-filter-toggle]').textContent=filters.size?(uiLanguage!=='ko'?localized('Clear all'):'모두 해제'):(uiLanguage!=='ko'?localized('Select all'):'모두 선택');
       saveSidebarExtensionFilters(rootName);renderList();
     };
     options.appendChild(label);
@@ -6868,7 +6879,7 @@ function showSidebarExtensionFilter(event,node,rootName){
   menu.querySelector('[data-extension-filter-toggle]').onclick=event=>{
     const selectAll=!filters.size;filters.clear();if(selectAll)extensions.forEach(([extension])=>filters.add(extension));
     options.querySelectorAll('input').forEach(input=>input.checked=selectAll);
-    event.currentTarget.textContent=selectAll?(uiLanguage==='en'?'Clear all':'모두 해제'):(uiLanguage==='en'?'Select all':'모두 선택');
+    event.currentTarget.textContent=selectAll?(uiLanguage!=='ko'?localized('Clear all'):'모두 해제'):(uiLanguage!=='ko'?localized('Select all'):'모두 선택');
     saveSidebarExtensionFilters(rootName);renderList();
   };
   menu.querySelector('[data-sidebar-sort]').onchange=event=>setSidebarSortMode(rootName,event.currentTarget.value);
@@ -7085,14 +7096,14 @@ function renderSidebarNode(parent,node,pathKey,isRoot=false,depth=0){
   if(isRoot&&(pathKey==='로컬'||pathKey==='업로드된 파일'||pathKey==='기타 파일')){
     const addFolderButton=document.createElement('button');
     addFolderButton.type='button';addFolderButton.className='sidebar-add-folder-button';
-    addFolderButton.title=uiLanguage==='en'?'Add folder':'새 폴더 추가';addFolderButton.setAttribute('aria-label',addFolderButton.title);
+    addFolderButton.title=uiLanguage!=='ko'?localized('Add folder'):'새 폴더 추가';addFolderButton.setAttribute('aria-label',addFolderButton.title);
     addFolderButton.innerHTML='<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2.5 5.5h5l1.6 1.8h8.4v8.2h-15zM10 9.3v4.4M7.8 11.5h4.4"/></svg>';
     addFolderButton.onclick=event=>{event.preventDefault();event.stopPropagation();addSidebarSubfolder(node,pathKey)};
     folderTitle.appendChild(addFolderButton);
     const bookmarkButton=document.createElement('button');
     const bookmarksOnly=sidebarBookmarksOnly(pathKey);
     bookmarkButton.type='button';bookmarkButton.className='sidebar-bookmark-filter-button'+(bookmarksOnly?' active':'');
-    bookmarkButton.title=uiLanguage==='en'?'Show starred files only':'중요 파일만 보기';
+    bookmarkButton.title=uiLanguage!=='ko'?localized('Show starred files only'):'중요 파일만 보기';
     bookmarkButton.setAttribute('aria-label',bookmarkButton.title);bookmarkButton.setAttribute('aria-pressed',String(bookmarksOnly));
     bookmarkButton.textContent=bookmarksOnly?'★':'☆';
     bookmarkButton.onclick=event=>{event.preventDefault();event.stopPropagation();toggleSidebarBookmarksOnly(pathKey)};
@@ -7100,7 +7111,7 @@ function renderSidebarNode(parent,node,pathKey,isRoot=false,depth=0){
     const filters=sidebarExtensionFilters(pathKey);
     const filterButton=document.createElement('button');
     filterButton.type='button';filterButton.className='sidebar-extension-filter-button'+(filters.size?' active':'');
-    filterButton.title=uiLanguage==='en'?'Filter by extension':'확장자 필터';
+    filterButton.title=uiLanguage!=='ko'?localized('Filter by extension'):'확장자 필터';
     filterButton.setAttribute('aria-label',filterButton.title);
     filterButton.innerHTML='<span aria-hidden="true"></span>'+(filters.size?`<b>${filters.size}</b>`:'');
     filterButton.onclick=event=>showSidebarExtensionFilter(event,node._unfilteredNode||node,pathKey);
@@ -7195,9 +7206,9 @@ function renderSidebarContents(parent,node,pathKey,depth=0){
     const conversionType=file.convertedFromCode?'CODE':'',sidebarName=file.convertedFromPdf?(file.name||name):file.convertedFromCode?(file.originalName||name):(file.displayName||name);
     const secondaryActive=file===documentSplitState.secondaryFile;
     btn.className='file-item'+(index===state.active?' active':'')+(secondaryActive?' secondary-active':'')+(missing.length?' has-missing-images':'')+(pdfNotice?' has-pdf-conversion-notice':'')+(conversionType?' has-conversion-type':'');
-    const conversionTitle=file.convertedFromCode?(uiLanguage==='en'?'Converted to a code block':'코드블록으로 변환됨'):(uiLanguage==='en'?'Converted to Markdown':'Markdown으로 변환됨');
-    const missingLabel=uiLanguage==='en'?'Missing images':'누락된 이미지';
-    const pdfNoticeLabel=uiLanguage==='en'?'Converted PDF':'PDF 변환 문서',pdfNoticeCopy=uiLanguage==='en'?'Converted from PDF to an editable Markdown document.':'PDF에서 편집 가능한 Markdown 문서로 변환된 파일입니다.';
+    const conversionTitle=file.convertedFromCode?(uiLanguage!=='ko'?localized('Converted to a code block'):'코드블록으로 변환됨'):(uiLanguage!=='ko'?localized('Converted to Markdown'):'Markdown으로 변환됨');
+    const missingLabel=uiLanguage!=='ko'?localized('Missing images'):'누락된 이미지';
+    const pdfNoticeLabel=uiLanguage!=='ko'?localized('Converted PDF'):'PDF 변환 문서',pdfNoticeCopy=uiLanguage!=='ko'?localized('Converted from PDF to an editable Markdown document.'):'PDF에서 편집 가능한 Markdown 문서로 변환된 파일입니다.';
     btn.title=pdfNotice||missing.length?'':file.path;btn.innerHTML=`<div class="file-name">${htmlEsc(sidebarName)}</div>${conversionType?`<span class="sidebar-conversion-type" title="${conversionTitle}">${conversionType}</span>`:''}<span class="sidebar-bookmark${file.bookmarked?' active':''}" role="button" tabindex="0" aria-label="${file.bookmarked?'중요 해제':'중요'}" title="${file.bookmarked?'중요 해제':'중요'}">${file.bookmarked?'★':'☆'}</span>${pdfNotice?`<span class="pdf-conversion-warning file-status-warning" tabindex="0" aria-label="${pdfNoticeLabel}"><span class="missing-image-popover"><strong>${pdfNoticeLabel}</strong><span>${htmlEsc(pdfNoticeCopy)}</span></span></span>`:''}${missing.length?`<span class="missing-image-warning file-status-warning" tabindex="0" aria-label="${missingLabel}: ${htmlEsc(missing.join(', '))}"><span class="missing-image-popover"><strong>${missingLabel}</strong><span>${htmlEsc(missing.join('\n'))}</span></span></span>`:''}`;btn.dataset.sidebarKey=pathKey+'/'+name;
     const bookmark=btn.querySelector('.sidebar-bookmark');
     const toggleBookmark=event=>{event.preventDefault();event.stopPropagation();file.bookmarked=!file.bookmarked;renderList();scheduleWorkspaceSave()};
@@ -7864,7 +7875,7 @@ function renderDocumentOutline(){
   // every keystroke wastes DOM work; opening the Document tab renders the
   // latest outline on demand in setSidebarView().
   if(state.sidebarView!=='outline')return;
-  const label=(korean,english)=>uiLanguage==='en'?english:korean;
+  const label=(korean,english)=>uiLanguage!=='ko'?localized(english):korean;
   const headings=[...els.preview.querySelectorAll('h1,h2,h3,h4,h5,h6')];
   headings.forEach((heading,index)=>{if(!heading.id)heading.id=`zz-heading-${index}`});
   if(state.active<0&&!els.editor.value.trim()){
@@ -8094,14 +8105,14 @@ function duplicateSidebarFile(index){
   syncFileBeforeAction(index);
   const originalName=normalizedSidebarFileName(file.name||'새 문서.md')||'새 문서.md';
   const extension=originalName.match(/\.(?:md|markdown)$/i)?.[0]||'.md';
-  const stem=originalName.slice(0,-extension.length).replace(/\s+(?:\uBCF5\uC0AC\uBCF8|copy)(?:\s+\(\d+\))?$/i,'')||(uiLanguage==='en'?'New document':'새 문서');
+  const stem=originalName.slice(0,-extension.length).replace(/\s+(?:\uBCF5\uC0AC\uBCF8|copy)(?:\s+\(\d+\))?$/i,'')||(uiLanguage!=='ko'?localized('New document'):'새 문서');
   const dir=file.dir||'';
   const pathFor=name=>dir?`${dir}/${name}`:name;
   const pathExists=path=>{
     const normalized=String(path).replace(/\\/g,'/').toLowerCase();
     return state.files.some(entry=>String(entry.path||entry.name||'').replace(/\\/g,'/').toLowerCase()===normalized);
   };
-  const copyLabel=uiLanguage==='en'?'copy':'복사본';
+  const copyLabel=uiLanguage!=='ko'?localized('copy'):'복사본';
   let name=`${stem} ${copyLabel}${extension}`;
   let copyNumber=2;
   while(pathExists(pathFor(name)))name=`${stem} ${copyLabel} (${copyNumber++})${extension}`;
@@ -8519,13 +8530,13 @@ function commitMergeListOrder(){
 function renderMergeOrderList(){
   reconcileMergeSelection();
   const selected=orderedMergeFiles().filter(file=>mergeSelectedKeys.has(mergeOrderKey(file)));
-  els.mergeOrderCount.textContent=uiLanguage==='en'?`${selected.length} selected`:`${selected.length}개 선택`;
+  els.mergeOrderCount.textContent=uiLanguage!=='ko'?localized(`${selected.length} selected`):`${selected.length}개 선택`;
   els.mergeOrderList.innerHTML='';
-  if(!selected.length){els.mergeOrderList.innerHTML=`<div class="merge-order-empty">${uiLanguage==='en'?'Select documents below.':'아래 목록에서 병합할 문서를 선택하세요.'}</div>`;return}
+  if(!selected.length){els.mergeOrderList.innerHTML=`<div class="merge-order-empty">${uiLanguage!=='ko'?localized('Select documents below.'):'아래 목록에서 병합할 문서를 선택하세요.'}</div>`;return}
   selected.forEach((file,orderIndex)=>{
     const row=document.createElement('div'),key=mergeOrderKey(file);
     row.className='merge-order-row';row.dataset.mergeKey=key;
-    row.innerHTML=`<span class="merge-order-grip" draggable="true" role="button" tabindex="0" title="${uiLanguage==='en'?'Drag to change merge order':'드래그해서 병합 순서 변경'}" aria-label="${uiLanguage==='en'?'Drag to change merge order':'드래그해서 병합 순서 변경'}">⋮⋮</span><span class="merge-order-number">${orderIndex+1}</span><span class="merge-order-name" title="${htmlEsc(file.path||file.name)}">${htmlEsc(mergeDisplayName(file))}</span><span class="merge-order-actions"><button type="button" data-merge-shift="-1" aria-label="${uiLanguage==='en'?'Move up':'위로 이동'}" ${orderIndex===0?'disabled':''}>↑</button><button type="button" data-merge-shift="1" aria-label="${uiLanguage==='en'?'Move down':'아래로 이동'}" ${orderIndex===selected.length-1?'disabled':''}>↓</button><button type="button" data-merge-remove aria-label="${uiLanguage==='en'?'Remove from merge':'병합에서 제외'}">×</button></span>`;
+    row.innerHTML=`<span class="merge-order-grip" draggable="true" role="button" tabindex="0" title="${uiLanguage!=='ko'?localized('Drag to change merge order'):'드래그해서 병합 순서 변경'}" aria-label="${uiLanguage!=='ko'?localized('Drag to change merge order'):'드래그해서 병합 순서 변경'}">⋮⋮</span><span class="merge-order-number">${orderIndex+1}</span><span class="merge-order-name" title="${htmlEsc(file.path||file.name)}">${htmlEsc(mergeDisplayName(file))}</span><span class="merge-order-actions"><button type="button" data-merge-shift="-1" aria-label="${uiLanguage!=='ko'?localized('Move up'):'위로 이동'}" ${orderIndex===0?'disabled':''}>↑</button><button type="button" data-merge-shift="1" aria-label="${uiLanguage!=='ko'?localized('Move down'):'아래로 이동'}" ${orderIndex===selected.length-1?'disabled':''}>↓</button><button type="button" data-merge-remove aria-label="${uiLanguage!=='ko'?localized('Remove from merge'):'병합에서 제외'}">×</button></span>`;
     const grip=row.querySelector('.merge-order-grip');
     grip.addEventListener('dragstart',event=>{draggedMergeRow=row;row.classList.add('is-dragging');event.dataTransfer.effectAllowed='move';event.dataTransfer.setData('text/plain',key)});
     row.addEventListener('dragover',event=>{
@@ -8567,7 +8578,7 @@ function renderMergeList(skipPreview=false){
       });
       row.addEventListener('mouseenter',showMergePreview);row.addEventListener('mouseleave',scheduleHideMergePreview);box.appendChild(row);
     },true);
-  }else els.mergeList.innerHTML=`<div class="muted merge-search-empty">${uiLanguage==='en'?'No matching documents.':'일치하는 문서가 없습니다.'}</div>`;
+  }else els.mergeList.innerHTML=`<div class="muted merge-search-empty">${uiLanguage!=='ko'?localized('No matching documents.'):'일치하는 문서가 없습니다.'}</div>`;
   updateMergeToggleAll();if(!skipPreview)updateMergePreview();
 }
 let mergeSearchTimer=0;
@@ -9015,7 +9026,7 @@ function setSplitPanePreviewFirst(on){
   els.documentSplit?.classList.toggle('split-inner-preview-first',splitPanePreviewFirstEnabled);
 }
 function nextUntitledName(){
-  const base=uiLanguage==='en'?'New document':'새 문서';
+  const base=uiLanguage!=='ko'?localized('New document'):'새 문서';
   let n=1,name=`${base}.md`;
   while(state.files.some(f=>f.path===name)){n++;name=`${base} ${n}.md`}
   return name;
@@ -9149,7 +9160,7 @@ function setMode(mode,showHome=false){
     findReplaceButton.classList.toggle('hidden',showHome);
     findReplaceButton.hidden=showHome;
     const findOnly=mode!=='edit';
-    findReplaceButton.title=uiLanguage==='en'?(findOnly?'Find':'Find and replace'):(findOnly?'찾기':'찾기 및 바꾸기');
+    findReplaceButton.title=uiLanguage!=='ko'?(localized(findOnly?'Find':'Find and replace')):(findOnly?'찾기':'찾기 및 바꾸기');
     findReplaceButton.setAttribute('aria-label',findReplaceButton.title);
   }
   if(showHome||previousMode!==mode){
@@ -9573,7 +9584,7 @@ function syncFromPreview({throwOnError=false}={}){
   }catch(error){
     if(throwOnError)throw error;
     console.error('Preview sync failed',error);
-    setStatus(uiLanguage==='en'?'Could not sync the preview. Your source was preserved.':'미리보기를 원문에 반영하지 못했습니다. 기존 원문은 보존되었습니다.');
+    setStatus(uiLanguage!=='ko'?localized('Could not sync the preview. Your source was preserved.'):'미리보기를 원문에 반영하지 못했습니다. 기존 원문은 보존되었습니다.');
     return false;
   }finally{
     state.editingPreview=false;
@@ -10081,7 +10092,7 @@ async function extractPdfWithLayout(file){
     renderAll();updateHomeConvert();
     (state.stayHomeAfterConvert||state.mode==='convert')?setMode(state.mode,!els.home.classList.contains('hidden')):setMode('edit');
     syncActive();pushHistory(true);
-    showInfoNotice('PDF 변환 완료',previewUiText(`${doc.numPages}쪽 변환 · 표 ${tableCount}개 복원 · 원본 영역 이미지 ${preservedCount}개${imageOnly?` · 이미지로 보존한 페이지 ${imageOnly}쪽`:''}. 글씨는 본문 16px 기준으로 크기 비율을 유지했습니다. 이미지로 보존한 부분은 글자처럼 편집할 수 없습니다.`,`Converted ${doc.numPages} page${doc.numPages===1?'':'s'} · ${tableCount} table${tableCount===1?'':'s'} restored · ${preservedCount} original area image${preservedCount===1?'':'s'}${imageOnly?` · ${imageOnly} page${imageOnly===1?'':'s'} kept as images`:''}. Text size ratios are kept relative to a 16px body. Parts kept as images cannot be edited as text.`));
+    showInfoNotice('PDF 변환 완료',`${doc.numPages}쪽 변환 · 표 ${tableCount}개 복원 · 원본 영역 이미지 ${preservedCount}개${imageOnly?` · 이미지로 보존한 페이지 ${imageOnly}쪽`:''}. 글씨는 본문 16px 기준으로 크기 비율을 유지했습니다. 이미지로 보존한 부분은 글자처럼 편집할 수 없습니다.`);
   }catch(error){
     console.error('PDF conversion failed',error);
     const message=error?.name==='PasswordException'?'암호가 설정된 PDF입니다. 암호를 해제한 파일을 열어 주세요.':error?.name==='InvalidPDFException'?'PDF 파일이 손상되었거나 올바른 PDF 형식이 아닙니다.':`PDF 변환을 완료하지 못했습니다: ${error?.message||'파일과 네트워크 연결을 확인해 주세요.'}`;
@@ -10585,7 +10596,7 @@ function showFindReplaceDialog(){
     <div class="find-replace-options">
       <label class="find-option-toggle"><input type="checkbox" data-find-case><span>대소문자 구분</span></label>
       <label class="find-option-toggle"><input type="checkbox" data-find-whole><span>단어 단위</span></label>
-      <label class="find-option-toggle"><input type="checkbox" data-find-spaces checked><span>${uiLanguage==='en'?'Include spaces':'공백 포함'}</span></label>
+      <label class="find-option-toggle"><input type="checkbox" data-find-spaces checked><span>${uiLanguage!=='ko'?localized('Include spaces'):'공백 포함'}</span></label>
       <span class="find-replace-status"></span>
     </div>
     <div class="find-replace-actions">
@@ -11248,13 +11259,16 @@ async function confirmDirtySave(actionLabel){
   if(format==='pdf')return saveCurrentAsPdf();
   return false;
 }
-function newDocumentTemplateText(template,key){return uiLanguage==='en'?template[`${key}En`]||template[key]:template[key]}
+function newDocumentTemplateText(template,key){return uiLanguage!=='ko'?localized(template[`${key}En`]||template[key]):template[key]}
 function monthlyCalendarMarkdown(year,month){
   const first=new Date(year,month-1,1),last=new Date(year,month,0).getDate(),offset=(first.getDay()+6)%7;
   const cells=[...Array(offset).fill(''),...Array.from({length:last},(_,index)=>String(index+1))];
   while(cells.length%7)cells.push('');
   const rows=[];for(let index=0;index<cells.length;index+=7)rows.push(`| ${cells.slice(index,index+7).join(' | ')} |`);
-  if(uiLanguage==='en')return `# ${new Date(year,month-1,1).toLocaleString('en-US',{month:'long',year:'numeric'})}\n\n| Mon | Tue | Wed | Thu | Fri | Sat | Sun |\n| --- | --- | --- | --- | --- | --- | --- |\n${rows.join('\n')}\n\n## Goals for this month\n\n- [ ] \n\n## Notes\n\n`;
+  if(uiLanguage!=='ko'){
+    const locale=uiLocale(),days=Array.from({length:7},(_,index)=>new Date(2024,0,index+1).toLocaleDateString(locale,{weekday:'short'}));
+    return `# ${first.toLocaleDateString(locale,{month:'long',year:'numeric'})}\n\n| ${days.join(' | ')} |\n| --- | --- | --- | --- | --- | --- | --- |\n${rows.join('\n')}\n\n## ${localized('Goals for this month')}\n\n- [ ] \n\n## ${localized('Notes')}\n\n`;
+  }
   return `# ${year}년 ${month}월\n\n| 월 | 화 | 수 | 목 | 금 | 토 | 일 |\n| --- | --- | --- | --- | --- | --- | --- |\n${rows.join('\n')}\n\n## 이번 달 목표\n\n- [ ] \n\n## 메모\n\n`;
 }
 function calendarRangeMarkdown(options){
@@ -12005,7 +12019,7 @@ async function yieldPrintRender(){
 }
 function printPageNumberText(index,total,format='dash'){
   const current=index+1;
-  if(format==='fraction-page')return uiLanguage==='en'?`${current}/${total} page`:`${current}/${total} 페이지`;
+  if(format==='fraction-page')return uiLanguage!=='ko'?localized(`${current}/${total} page`):`${current}/${total} 페이지`;
   return `- ${current} -`;
 }
 function decoratePrintPageNumber(page,index,total,settings={}){
@@ -12893,7 +12907,7 @@ function setupSourcePane(gridId,toggleId,storagePrefix){
 document.addEventListener('dragover',e=>{
   if(![...(e.dataTransfer?.types||[])].includes('Files'))return;
   e.preventDefault();e.dataTransfer.dropEffect='copy';
-  els.list.dataset.dropLabel=uiLanguage==='en'?'Drop to add files':'여기에 놓아 파일 추가';
+  els.list.dataset.dropLabel=uiLanguage!=='ko'?localized('Drop to add files'):'여기에 놓아 파일 추가';
   els.sidebar.classList.toggle('external-file-drag',els.sidebar.contains(e.target));
 },true);
 document.addEventListener('dragleave',e=>{
@@ -13291,7 +13305,7 @@ function filterConvertList(){
   let empty=els.convertList.querySelector(':scope > .convert-search-empty');
   if(!visible&&state.files.length){
     if(!empty){empty=document.createElement('div');empty.className='muted merge-search-empty convert-search-empty';els.convertList.appendChild(empty)}
-    empty.textContent=uiLanguage==='en'?'No matching documents.':'일치하는 문서가 없습니다.';
+    empty.textContent=uiLanguage!=='ko'?localized('No matching documents.'):'일치하는 문서가 없습니다.';
   }else empty?.remove();
 }
 let convertSearchFrame=0;
@@ -14806,13 +14820,13 @@ function resolveLineHeightTargetPane(){
 }
 function lineHeightPresetLabel(value){
   const numeric=Number(value),formatted=Number.isInteger(numeric)?numeric.toFixed(1):numeric.toFixed(2).replace(/0+$/,'').replace(/\.$/,'');
-  return Math.abs(numeric-defaultDocumentLineHeight)<.01?(uiLanguage==='en'?`${formatted} (Default)`:`${formatted}(기본)`):formatted;
+  return Math.abs(numeric-defaultDocumentLineHeight)<.01?(uiLanguage!=='ko'?localized(`${formatted} (Default)`):`${formatted}(기본)`):formatted;
 }
 function refreshDocumentDefaultLineHeightUi(){
   const menu=$('fmt-line-height-menu');if(!menu)return;
   menu.querySelectorAll('[data-line-height]').forEach(button=>{
     button.querySelector('small')?.remove();
-    if(Math.abs(Number(button.dataset.lineHeight)-defaultDocumentLineHeight)<.01){const small=document.createElement('small');small.textContent=uiLanguage==='en'?'Default':'기본';button.appendChild(small)}
+    if(Math.abs(Number(button.dataset.lineHeight)-defaultDocumentLineHeight)<.01){const small=document.createElement('small');small.textContent=uiLanguage!=='ko'?localized('Default'):'기본';button.appendChild(small)}
   });
 }
 function previewLineHeightBlocks(range){
@@ -14872,7 +14886,7 @@ function showFieldValidation(input,message){
 function validCustomLineHeight(input){
   const value=Number(input.value),valid=Number.isFinite(value)&&value>=.8&&value<=4;
   input.setCustomValidity('');
-  if(!valid)showFieldValidation(input,uiLanguage==='en'?'Enter a value from 0.8 to 4.':'0.8부터 4 사이의 값을 입력하세요.');
+  if(!valid)showFieldValidation(input,uiLanguage!=='ko'?localized('Enter a value from 0.8 to 4.'):'0.8부터 4 사이의 값을 입력하세요.');
   return valid;
 }
 $('fmt-line-height-apply').onclick=()=>{const input=$('fmt-line-height-custom');if(!validCustomLineHeight(input))return;applyLineHeight(input.value);hideFieldValidation();hideLineHeightMenu()};
@@ -15222,20 +15236,20 @@ function updatePreviewFontSize(){
   const input=$('fmt-size');
   if(sizes.some(size=>Math.abs(size-first)>.1)){
     input.value='';
-    input.placeholder=uiLanguage==='en'?'Mixed':'혼합';
-    input.title=uiLanguage==='en'?'The selected text uses different font sizes.':'선택한 글씨 크기가 서로 다릅니다.';
+    input.placeholder=uiLanguage!=='ko'?localized('Mixed'):'혼합';
+    input.title=uiLanguage!=='ko'?localized('The selected text uses different font sizes.'):'선택한 글씨 크기가 서로 다릅니다.';
     return;
   }
   const shown=String(Math.round(first));
   input.value=shown;
-  input.placeholder=uiLanguage==='en'?'Size':'크기';
-  input.title=uiLanguage==='en'?`Selected font size: ${shown}px`:`선택 글씨 크기: ${shown}px`;
+  input.placeholder=uiLanguage!=='ko'?localized('Size'):'크기';
+  input.title=uiLanguage!=='ko'?localized(`Selected font size: ${shown}px`):`선택 글씨 크기: ${shown}px`;
 }
 function localizeFontSizeControl(){
   const input=$('fmt-size'),mixed=/^(?:혼합|Mixed)$/.test(input.placeholder);
-  input.placeholder=uiLanguage==='en'?(mixed?'Mixed':'Size'):(mixed?'혼합':'크기');
+  input.placeholder=uiLanguage!=='ko'?(localized(mixed?'Mixed':'Size')):(mixed?'혼합':'크기');
   const size=input.value||input.title.match(/(\d+(?:\.\d+)?)px/)?.[1];
-  input.title=mixed?(uiLanguage==='en'?'The selected text uses different font sizes.':'선택한 글씨 크기가 서로 다릅니다.'):(size?(uiLanguage==='en'?`Selected font size: ${size}px`:`선택 글씨 크기: ${size}px`):(uiLanguage==='en'?'Font size (px)':'글씨 크기(px)'));
+  input.title=mixed?(uiLanguage!=='ko'?localized('The selected text uses different font sizes.'):'선택한 글씨 크기가 서로 다릅니다.'):(size?(uiLanguage!=='ko'?localized(`Selected font size: ${size}px`):`선택 글씨 크기: ${size}px`):(uiLanguage!=='ko'?localized('Font size (px)'):'글씨 크기(px)'));
 }
 let rememberPreviewPointFrame=0;
 function rememberPreviewPoint(e){
@@ -16793,7 +16807,7 @@ function renderCustomFormatPanel(){
       item.className='custom-format-item'+(selectedCustomFormatIds.has(preset.id)?' is-selected':'');
       item.dataset.presetId=preset.id;
       item.draggable=true;
-      item.innerHTML=`<button class="custom-format-apply" type="button" data-custom-format-action="apply"><span class="custom-format-name">${htmlEsc(preset.name)}${preset.shortcut?`<kbd>${htmlEsc(preset.shortcut)}</kbd>`:''}</span><span class="custom-format-sample" style="${htmlEsc(customFormatInlineStyle(preset))}">${htmlEsc(preset.previewText||(uiLanguage==='en'?'Preview text':'미리보기 텍스트'))}</span></button><div class="custom-format-item-actions"><button type="button" data-custom-format-action="edit" title="서식 수정" aria-label="서식 수정">⚙</button><button type="button" data-custom-format-action="duplicate" title="복제" aria-label="복제"><svg class="custom-format-duplicate-icon" width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><rect x="2" y="2" width="7" height="7" rx=".8"></rect><rect x="5" y="5" width="7" height="7" rx=".8"></rect></svg></button><button type="button" data-custom-format-action="delete" title="삭제" aria-label="삭제">×</button></div>`;
+      item.innerHTML=`<button class="custom-format-apply" type="button" data-custom-format-action="apply"><span class="custom-format-name">${htmlEsc(preset.name)}${preset.shortcut?`<kbd>${htmlEsc(preset.shortcut)}</kbd>`:''}</span><span class="custom-format-sample" style="${htmlEsc(customFormatInlineStyle(preset))}">${htmlEsc(preset.previewText||(uiLanguage!=='ko'?localized('Preview text'):'미리보기 텍스트'))}</span></button><div class="custom-format-item-actions"><button type="button" data-custom-format-action="edit" title="서식 수정" aria-label="서식 수정">⚙</button><button type="button" data-custom-format-action="duplicate" title="복제" aria-label="복제"><svg class="custom-format-duplicate-icon" width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><rect x="2" y="2" width="7" height="7" rx=".8"></rect><rect x="5" y="5" width="7" height="7" rx=".8"></rect></svg></button><button type="button" data-custom-format-action="delete" title="삭제" aria-label="삭제">×</button></div>`;
       items.appendChild(item);
     });
     if(!presets.length&&!query){
@@ -16922,15 +16936,15 @@ function toggleCustomFormatPanel(force){
 }
 function renderCustomFormatSavedWindow(){
   if(!customFormatSavedWindow)return;
-  customFormatSavedWindow.querySelector('header strong').textContent=uiLanguage==='en'?'Saved custom styles':'저장된 사용자 지정 서식';
-  customFormatSavedWindow.querySelector('[data-saved-custom-format-close]').setAttribute('aria-label',uiLanguage==='en'?'Close':'닫기');
-  customFormatSavedWindow.querySelector('[data-saved-custom-format-reset="text"]').textContent=uiLanguage==='en'?'Reset text color':'글자색 초기화';
-  customFormatSavedWindow.querySelector('[data-saved-custom-format-reset="bg"]').textContent=uiLanguage==='en'?'Reset background':'배경색 초기화';
+  customFormatSavedWindow.querySelector('header strong').textContent=uiLanguage!=='ko'?localized('Saved custom styles'):'저장된 사용자 지정 서식';
+  customFormatSavedWindow.querySelector('[data-saved-custom-format-close]').setAttribute('aria-label',uiLanguage!=='ko'?localized('Close'):'닫기');
+  customFormatSavedWindow.querySelector('[data-saved-custom-format-reset="text"]').textContent=uiLanguage!=='ko'?localized('Reset text color'):'글자색 초기화';
+  customFormatSavedWindow.querySelector('[data-saved-custom-format-reset="bg"]').textContent=uiLanguage!=='ko'?localized('Reset background'):'배경색 초기화';
   const store=loadCustomFormats(),list=customFormatSavedWindow.querySelector('[data-saved-custom-format-list]');
   list.replaceChildren();
   if(!store.presets.length){
     const empty=document.createElement('div');empty.className='custom-format-empty';
-    empty.textContent=uiLanguage==='en'?'No saved styles':'저장된 서식이 없습니다.';list.appendChild(empty);return;
+    empty.textContent=uiLanguage!=='ko'?localized('No saved styles'):'저장된 서식이 없습니다.';list.appendChild(empty);return;
   }
   const grouped=[...store.folders.map(folder=>({name:folder.name,presets:store.presets.filter(preset=>preset.folderId===folder.id)})),{name:'',presets:store.presets.filter(preset=>!store.folders.some(folder=>folder.id===preset.folderId))}].filter(group=>group.presets.length);
   grouped.forEach(({presets,name})=>{
@@ -16938,7 +16952,7 @@ function renderCustomFormatSavedWindow(){
     if(name){const title=document.createElement('strong');title.textContent=`${name} [${presets.length}]`;group.appendChild(title)}
     presets.forEach(preset=>{
       const button=document.createElement('button');button.type='button';button.className='saved-custom-format-apply';
-      button.innerHTML=`<span>${htmlEsc(preset.name)}${preset.shortcut?`<kbd>${htmlEsc(preset.shortcut)}</kbd>`:''}</span><em style="${htmlEsc(customFormatInlineStyle(preset))}">${htmlEsc(preset.previewText||(uiLanguage==='en'?'Preview text':'미리보기 텍스트'))}</em>`;
+      button.innerHTML=`<span>${htmlEsc(preset.name)}${preset.shortcut?`<kbd>${htmlEsc(preset.shortcut)}</kbd>`:''}</span><em style="${htmlEsc(customFormatInlineStyle(preset))}">${htmlEsc(preset.previewText||(uiLanguage!=='ko'?localized('Preview text'):'미리보기 텍스트'))}</em>`;
       button.addEventListener('mousedown',event=>event.preventDefault());
       button.addEventListener('click',event=>{event.stopPropagation();applyCustomFormatPreset(preset)});
       group.appendChild(button);
@@ -16956,7 +16970,7 @@ function openCustomFormatSavedWindow(anchor){
   if(customFormatSavedWindow){customFormatSavedWindow.style.zIndex=String(++savedColorWindowZ);renderCustomFormatSavedWindow();return true}
   const panel=document.createElement('section');panel.className='saved-custom-format-window';
   panel.setAttribute('role','dialog');panel.setAttribute('aria-modal','false');
-  panel.innerHTML=`<header><strong>${uiLanguage==='en'?'Saved custom styles':'저장된 사용자 지정 서식'}</strong><button type="button" data-saved-custom-format-close aria-label="${uiLanguage==='en'?'Close':'닫기'}">×</button></header><div class="saved-custom-format-resets"><button type="button" data-saved-custom-format-reset="text" aria-label="${uiLanguage==='en'?'Reset text color':'글자색 초기화'}">${uiLanguage==='en'?'Reset text color':'글자색 초기화'}</button><button type="button" data-saved-custom-format-reset="bg" aria-label="${uiLanguage==='en'?'Reset background':'배경색 초기화'}">${uiLanguage==='en'?'Reset background':'배경색 초기화'}</button></div><div data-saved-custom-format-list></div>`;
+  panel.innerHTML=`<header><strong>${uiLanguage!=='ko'?localized('Saved custom styles'):'저장된 사용자 지정 서식'}</strong><button type="button" data-saved-custom-format-close aria-label="${uiLanguage!=='ko'?localized('Close'):'닫기'}">×</button></header><div class="saved-custom-format-resets"><button type="button" data-saved-custom-format-reset="text" aria-label="${uiLanguage!=='ko'?localized('Reset text color'):'글자색 초기화'}">${uiLanguage!=='ko'?localized('Reset text color'):'글자색 초기화'}</button><button type="button" data-saved-custom-format-reset="bg" aria-label="${uiLanguage!=='ko'?localized('Reset background'):'배경색 초기화'}">${uiLanguage!=='ko'?localized('Reset background'):'배경색 초기화'}</button></div><div data-saved-custom-format-list></div>`;
   panel.querySelector('[data-saved-custom-format-close]').onclick=event=>{event.stopPropagation();closeCustomFormatSavedWindow()};
   panel.querySelectorAll('[data-saved-custom-format-reset]').forEach(button=>{
     button.addEventListener('mousedown',event=>event.preventDefault());
@@ -16989,9 +17003,9 @@ function requestCustomFormatName(title,value='',label='이름'){
 function customFormatEditor(preset=null,source=null){
   const store=loadCustomFormats();
   const initial={
-    name:preset?.name||(uiLanguage==='en'?'New style':'새 서식'),
+    name:preset?.name||(uiLanguage!=='ko'?localized('New style'):'새 서식'),
     folderId:preset?.folderId||'',
-    previewText:uiLanguage==='en'&&preset?.previewText==='미리보기 텍스트'?'Preview text':preset?.previewText||source?.previewText||(uiLanguage==='en'?'Preview text':'미리보기 텍스트'),
+    previewText:uiLanguage!=='ko'&&preset?.previewText==='미리보기 텍스트'?localized('Preview text'):preset?.previewText||source?.previewText||(uiLanguage!=='ko'?localized('Preview text'):'미리보기 텍스트'),
     shortcut:preset?.shortcut||'',
     fields:preset?.fields||(source?CUSTOM_FORMAT_FIELDS.filter(field=>source.available[field]):['blockTag','fontSize','color']),
     blockTag:preset?.blockTag||source?.values.blockTag||'p',
@@ -17081,7 +17095,7 @@ function customFormatEditor(preset=null,source=null){
     preview.textContent=initial.previewText;
     const shortcutButton=wrap.querySelector('[data-custom-shortcut-record]');
     const shortcutHelp=wrap.querySelector('.custom-format-shortcut-help');
-    const shortcutLabel=()=>shortcut||(uiLanguage==='en'?'Not set':'설정 안 함');
+    const shortcutLabel=()=>shortcut||(uiLanguage!=='ko'?localized('Not set'):'설정 안 함');
     let recordingShortcut=false;
     const stopShortcutRecording=()=>{
       recordingShortcut=false;
@@ -17094,28 +17108,28 @@ function customFormatEditor(preset=null,source=null){
       event.preventDefault();event.stopImmediatePropagation();
       if(event.key==='Escape'){stopShortcutRecording();return}
       if(event.key==='Backspace'||event.key==='Delete'){
-        shortcut='';shortcutHelp.textContent=uiLanguage==='en'?'No shortcut assigned.':'단축키가 해제되었습니다.';stopShortcutRecording();return;
+        shortcut='';shortcutHelp.textContent=uiLanguage!=='ko'?localized('No shortcut assigned.'):'단축키가 해제되었습니다.';stopShortcutRecording();return;
       }
       if(['Control','Meta','Alt','Shift'].includes(event.key))return;
       const value=shortcutFromEvent(event);
       if(!event.ctrlKey&&!event.metaKey&&!event.altKey&&!/^F(?:[1-9]|1[0-2])$/.test(value)){
         shortcutButton.classList.remove('is-recording');shortcutButton.classList.add('is-error');
-        shortcutButton.textContent=uiLanguage==='en'?'Add Ctrl or Alt':'Ctrl 또는 Alt 필요';
-        shortcutHelp.textContent=uiLanguage==='en'?'Use Ctrl or Alt with another key.':'Ctrl 또는 Alt와 다른 키를 함께 입력하세요.';
+        shortcutButton.textContent=uiLanguage!=='ko'?localized('Add Ctrl or Alt'):'Ctrl 또는 Alt 필요';
+        shortcutHelp.textContent=uiLanguage!=='ko'?localized('Use Ctrl or Alt with another key.'):'Ctrl 또는 Alt와 다른 키를 함께 입력하세요.';
         recordingShortcut=false;window.removeEventListener('keydown',recordShortcut,true);return;
       }
       const commandConflict=SHORTCUT_DEFINITIONS.find(item=>shortcutSettings[item.id]===value);
       const presetConflict=store.presets.find(item=>item.id!==preset?.id&&item.shortcut===value);
       const rawConflictName=commandConflict?.name||presetConflict?.name;
-      const conflictName=uiLanguage==='en'&&commandConflict?translatedUiText(rawConflictName):rawConflictName;
+      const conflictName=uiLanguage!=='ko'&&commandConflict?translatedUiText(rawConflictName):rawConflictName;
       if(conflictName){
         shortcutButton.classList.remove('is-recording');shortcutButton.classList.add('is-error');
-        shortcutButton.textContent=uiLanguage==='en'?'Already in use':'이미 사용 중';
-        shortcutHelp.textContent=uiLanguage==='en'?`Used by: ${conflictName}`:`${conflictName}에서 사용 중입니다.`;
+        shortcutButton.textContent=uiLanguage!=='ko'?localized('Already in use'):'이미 사용 중';
+        shortcutHelp.textContent=uiLanguage!=='ko'?localized(`Used by: ${conflictName}`):`${conflictName}에서 사용 중입니다.`;
         recordingShortcut=false;window.removeEventListener('keydown',recordShortcut,true);return;
       }
       shortcut=value;
-      shortcutHelp.textContent=uiLanguage==='en'?'Click to change it. Press Delete to clear.':'변경하려면 다시 누르세요. Delete를 누르면 해제됩니다.';
+      shortcutHelp.textContent=uiLanguage!=='ko'?localized('Click to change it. Press Delete to clear.'):'변경하려면 다시 누르세요. Delete를 누르면 해제됩니다.';
       stopShortcutRecording();
     };
     shortcutButton.textContent=shortcutLabel();
@@ -17124,8 +17138,8 @@ function customFormatEditor(preset=null,source=null){
       event.preventDefault();
       if(recordingShortcut){stopShortcutRecording();return}
       recordingShortcut=true;shortcutButton.classList.remove('is-error');shortcutButton.classList.add('is-recording');
-      shortcutButton.textContent=uiLanguage==='en'?'Press keys…':'키 조합을 누르세요…';
-      shortcutHelp.textContent=uiLanguage==='en'?'Esc cancels; Delete clears the shortcut.':'Esc는 취소, Delete는 단축키 해제입니다.';
+      shortcutButton.textContent=uiLanguage!=='ko'?localized('Press keys…'):'키 조합을 누르세요…';
+      shortcutHelp.textContent=uiLanguage!=='ko'?localized('Esc cancels; Delete clears the shortcut.'):'Esc는 취소, Delete는 단축키 해제입니다.';
       window.addEventListener('keydown',recordShortcut,true);
     });
     const fieldInput=name=>wrap.querySelector(`[data-custom-field="${name}"]`);
@@ -17399,7 +17413,7 @@ function customFormatEditor(preset=null,source=null){
         id:preset?.id||customFormatId(),
         ...values,
         name,folderId:meta('folder').value,
-        previewText:preview.textContent.trim()||(uiLanguage==='en'?'Preview text':'미리보기 텍스트'),
+        previewText:preview.textContent.trim()||(uiLanguage!=='ko'?localized('Preview text'):'미리보기 텍스트'),
         shortcut,
         fields
       });
@@ -17981,8 +17995,8 @@ function previewQuoteMarker(text){
 function confirmPreviewQuoteFormatLoss(){
   return new Promise(resolve=>{
     const wrap=document.createElement('div');wrap.className='modal-backdrop quote-format-confirm';
-    const english=uiLanguage==='en';
-    wrap.innerHTML=`<div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="quote-loss-title"><h3 id="quote-loss-title">${english?'Quote formatting':'인용문 서식'}</h3><p>${english?'Choose whether to keep the current colors and emphasis.':'현재 색상과 굵기를 유지할지 선택하세요.'}</p><div class="modal-actions"><button class="tool" type="button" data-quote-loss="cancel">${english?'Cancel':'취소'}</button><button class="tool" type="button" data-quote-loss="remove">${english?'Remove formatting':'서식 제거'}</button><button class="tool primary" type="button" data-quote-loss="keep">${english?'Keep formatting':'서식 유지'}</button></div></div>`;
+    const english=uiLanguage!=='ko';
+    wrap.innerHTML=`<div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="quote-loss-title"><h3 id="quote-loss-title">${english?localized('Quote formatting'):'인용문 서식'}</h3><p>${english?localized('Choose whether to keep the current colors and emphasis.'):'현재 색상과 굵기를 유지할지 선택하세요.'}</p><div class="modal-actions"><button class="tool" type="button" data-quote-loss="cancel">${english?localized('Cancel'):'취소'}</button><button class="tool" type="button" data-quote-loss="remove">${english?localized('Remove formatting'):'서식 제거'}</button><button class="tool primary" type="button" data-quote-loss="keep">${english?localized('Keep formatting'):'서식 유지'}</button></div></div>`;
     const finish=value=>{document.removeEventListener('keydown',onKey);wrap.remove();resolve(value)};
     const onKey=event=>{if(event.key==='Escape')finish(null)};
     wrap.onclick=event=>{const action=event.target.closest('[data-quote-loss]')?.dataset.quoteLoss;if(action)finish(action==='cancel'?null:action)};
@@ -17992,8 +18006,8 @@ function confirmPreviewQuoteFormatLoss(){
 function confirmPreviewListFormatLoss(){
   return new Promise(resolve=>{
     const wrap=document.createElement('div');wrap.className='modal-backdrop list-format-confirm';
-    const english=uiLanguage==='en';
-    wrap.innerHTML=`<div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="list-format-title"><h3 id="list-format-title">${english?'List formatting':'목록 서식'}</h3><p>${english?'Converting this line to a list can remove its current colors and emphasis.':'이 줄을 목록으로 바꾸면 현재 색상과 강조 서식이 제거될 수 있습니다.'}</p><div class="list-format-footer"><label class="list-format-remember"><input type="checkbox" data-list-format-remember><span>${english?'Do not show again':'다시 보지 않기'}</span></label><div class="modal-actions"><button class="tool" type="button" data-list-format="cancel">${english?'Cancel':'취소'}</button><button class="tool" type="button" data-list-format="remove">${english?'Remove formatting':'서식 제거'}</button><button class="tool primary" type="button" data-list-format="keep">${english?'Keep formatting':'서식 유지'}</button></div></div></div>`;
+    const english=uiLanguage!=='ko';
+    wrap.innerHTML=`<div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="list-format-title"><h3 id="list-format-title">${english?localized('List formatting'):'목록 서식'}</h3><p>${english?localized('Converting this line to a list can remove its current colors and emphasis.'):'이 줄을 목록으로 바꾸면 현재 색상과 강조 서식이 제거될 수 있습니다.'}</p><div class="list-format-footer"><label class="list-format-remember"><input type="checkbox" data-list-format-remember><span>${english?localized('Do not show again'):'다시 보지 않기'}</span></label><div class="modal-actions"><button class="tool" type="button" data-list-format="cancel">${english?localized('Cancel'):'취소'}</button><button class="tool" type="button" data-list-format="remove">${english?localized('Remove formatting'):'서식 제거'}</button><button class="tool primary" type="button" data-list-format="keep">${english?localized('Keep formatting'):'서식 유지'}</button></div></div></div>`;
     const finish=value=>{document.removeEventListener('keydown',onKey);wrap.remove();resolve(value)};
     const onKey=event=>{if(event.key==='Escape')finish(null)};
     wrap.onclick=event=>{const action=event.target.closest('[data-list-format]')?.dataset.listFormat;if(action)finish(action==='cancel'?null:{action,remember:wrap.querySelector('[data-list-format-remember]').checked})};
@@ -19490,8 +19504,8 @@ const MATH_TEMPLATES=[
 ];
 const MATH_TEMPLATE_LABELS_EN={'power':'Power','fraction':'Fraction','small-fraction':'Small fraction','mixed-fraction':'Mixed fraction','sqrt':'Square root','nth-root':'nth root','subscript':'Subscript','both-script':'Superscript and subscript','overline':'Overline','hat':'Hat','sum':'Sum','product':'Product','coproduct':'Coproduct','integral':'Definite integral','indefinite-integral':'Indefinite integral','double-integral':'Double integral','contour-integral':'Contour integral','limit':'Limit','limit-infinity':'Limit at infinity','derivative':'Derivative','partial-derivative':'Partial derivative','matrix2':'2×2 matrix','matrix3':'3×3 matrix','determinant':'Determinant','cases':'Cases','parentheses':'Parentheses','square-brackets':'Square brackets','braces':'Braces','absolute':'Absolute value','norm':'Norm','equal':'Equal','not-equal':'Not equal','less-equal':'Less than or equal','greater-equal':'Greater than or equal','approx':'Approximately equal','plus-minus':'Plus-minus','times':'Times','dot':'Dot product','infinity':'Infinity','vector':'Vector','right-arrow':'Right arrow','left-arrow':'Left arrow','double-arrow':'Double arrow','implies':'Implies','mapsto':'Maps to','in-set':'Element of','not-in-set':'Not an element of','subset':'Subset','subset-equal':'Subset or equal','union':'Union','intersection':'Intersection','empty-set':'Empty set','forall':'For all','exists':'There exists','not':'Not','and':'And','or':'Or','therefore':'Therefore','because':'Because','accent-vector':'Vector arrow','accent-hat':'Hat','accent-bar':'Overline','accent-dot':'Dot','accent-ddot':'Double dot','accent-tilde':'Tilde'};
 function mathTemplateLabel(template){
-  if(uiLanguage!=='en')return template.label;
-  return MATH_TEMPLATE_LABELS_EN[template.id]||template.id.replace(/^greek-(?:lower|upper)-/,'');
+  if(uiLanguage==='ko')return template.label;
+  return localized(MATH_TEMPLATE_LABELS_EN[template.id]||template.id.replace(/^greek-(?:lower|upper)-/,''));
 }
 function mathStoredIds(key){try{const value=JSON.parse(localStorage.getItem(key)||'[]');return Array.isArray(value)?value:[]}catch{return[]}}
 function loadMathLiveRuntime(){
@@ -19528,7 +19542,7 @@ async function showMathDialog(initialLatex='',initialDisplay='inline'){
     const host=wrap.querySelector('[data-math-field-wrap]');
     const MathfieldElementClass=window.MathfieldElement||customElements.get('math-field');
     const useMathLive=!!customElements.get('math-field');
-    if(useMathLive&&MathfieldElementClass)MathfieldElementClass.locale=document.documentElement.lang==='en'?'en':'ko';
+    if(useMathLive&&MathfieldElementClass)MathfieldElementClass.locale=uiLanguage;
     const field=document.createElement(useMathLive?'math-field':'textarea');
     if(!useMathLive)field.className='math-latex-input';
     field.value=initialLatex;
@@ -19797,11 +19811,11 @@ document.addEventListener('keydown',event=>{
 function tableInsertHtml(rows=2,cols=3){
   const safeRows=Math.max(1,Math.min(100,Number(rows)||2));
   const safeCols=Math.max(1,Math.min(100,Number(cols)||3));
-  const isEnglish=document.documentElement.lang==='en';
+  const isEnglish=uiLanguage!=='ko';
   const columnWidth=`${(100/safeCols).toFixed(4)}%`;
   const cellStyle=`width:${columnWidth};min-width:0`;
-  const headings=Array.from({length:safeCols},(_,i)=>`<th style="${cellStyle}">${isEnglish?'Heading':'제목'} ${i+1}</th>`).join('');
-  const bodyRows=Array.from({length:Math.max(0,safeRows-1)},()=>`<tr>${Array.from({length:safeCols},()=>`<td style="${cellStyle}">${isEnglish?'Content':'내용'}</td>`).join('')}</tr>`).join('');
+  const headings=Array.from({length:safeCols},(_,i)=>`<th style="${cellStyle}">${isEnglish?localized('Heading'):'제목'} ${i+1}</th>`).join('');
+  const bodyRows=Array.from({length:Math.max(0,safeRows-1)},()=>`<tr>${Array.from({length:safeCols},()=>`<td style="${cellStyle}">${isEnglish?localized('Content'):'내용'}</td>`).join('')}</tr>`).join('');
   // Give the browser the final geometry before the table enters the document.
   // Auto layout otherwise starts from the first parsed cell and visibly grows
   // as the remaining cells participate in layout on large/slow documents.
@@ -20123,20 +20137,20 @@ function desktopSavedColorWindowEnabled(){
 }
 function savedColorWindowValues(type){return type==='text'?cs.tSave:cs.bSave}
 function savedColorWindowLabel(type){
-  if(uiLanguage==='en')return type==='text'?'Saved text colors':'Saved background colors';
+  if(uiLanguage!=='ko')return localized(type==='text'?'Saved text colors':'Saved background colors');
   return type==='text'?'저장된 글자색':'저장된 배경색';
 }
 function renderSavedColorWindow(type){
   const panel=savedColorWindows.get(type);
   if(!panel)return;
   panel.querySelector('[data-saved-color-title]').textContent=savedColorWindowLabel(type);
-  panel.querySelector('[data-saved-color-close]').setAttribute('aria-label',uiLanguage==='en'?'Close':'닫기');
-  panel.querySelector(':scope > small').textContent=uiLanguage==='en'?'Right-click a color to remove it.':'색을 우클릭하면 저장 목록에서 삭제됩니다.';
+  panel.querySelector('[data-saved-color-close]').setAttribute('aria-label',uiLanguage!=='ko'?localized('Close'):'닫기');
+  panel.querySelector(':scope > small').textContent=uiLanguage!=='ko'?localized('Right-click a color to remove it.'):'색을 우클릭하면 저장 목록에서 삭제됩니다.';
   const colors=savedColorWindowValues(type),swatches=panel.querySelector('[data-saved-color-swatches]');
   swatches.replaceChildren();
   if(!colors.length){
     const empty=document.createElement('span');empty.className='cp-empty';
-    empty.textContent=uiLanguage==='en'?'No saved colors':'저장된 색 없음';swatches.appendChild(empty);return;
+    empty.textContent=uiLanguage!=='ko'?localized('No saved colors'):'저장된 색 없음';swatches.appendChild(empty);return;
   }
   colors.forEach(color=>{
     const button=document.createElement('button');button.type='button';button.className='cp-swatch saved';
@@ -20207,7 +20221,7 @@ function openSavedColorWindow(type,anchor){
   if(panel){panel.style.zIndex=String(10021+[...savedColorWindows.keys()].indexOf(type));renderSavedColorWindow(type);return true}
   panel=document.createElement('section');panel.className='saved-color-window';panel.dataset.savedColorWindow=type;
   panel.setAttribute('role','dialog');panel.setAttribute('aria-modal','false');
-  panel.innerHTML=`<header><strong data-saved-color-title></strong><button type="button" data-saved-color-close aria-label="${uiLanguage==='en'?'Close':'닫기'}">×</button></header><div class="cp-swatches" data-saved-color-swatches></div><small>${uiLanguage==='en'?'Right-click a color to remove it.':'색을 우클릭하면 저장 목록에서 삭제됩니다.'}</small>`;
+  panel.innerHTML=`<header><strong data-saved-color-title></strong><button type="button" data-saved-color-close aria-label="${uiLanguage!=='ko'?localized('Close'):'닫기'}">×</button></header><div class="cp-swatches" data-saved-color-swatches></div><small>${uiLanguage!=='ko'?localized('Right-click a color to remove it.'):'색을 우클릭하면 저장 목록에서 삭제됩니다.'}</small>`;
   panel.querySelector('[data-saved-color-close]').onclick=event=>{event.stopPropagation();closeSavedColorWindow(type)};
   panel.addEventListener('click',event=>event.stopPropagation());
   document.body.appendChild(panel);savedColorWindows.set(type,panel);enableSavedColorWindowDrag(panel);renderSavedColorWindow(type);
@@ -20317,10 +20331,10 @@ function insertRequestedTable(rows,cols){
   if(insertPreviewHtml(tableInsertHtml(safeRows,safeCols))){
     restoreTableInsertScroll(scrollSnapshot);tableInsertionContext=null;tableScrollSnapshot=null;return;
   }
-  const isEnglish=document.documentElement.lang==='en';
-  const header=`| ${Array.from({length:safeCols},(_,i)=>`${isEnglish?'Heading':'제목'} ${i+1}`).join(' | ')} |`;
+  const isEnglish=uiLanguage!=='ko';
+  const header=`| ${Array.from({length:safeCols},(_,i)=>`${isEnglish?localized('Heading'):'제목'} ${i+1}`).join(' | ')} |`;
   const divider=`| ${Array(safeCols).fill('---').join(' | ')} |`;
-  const body=Array.from({length:Math.max(0,safeRows-1)},()=>`| ${Array(safeCols).fill(isEnglish?'Content':'내용').join(' | ')} |`).join('\n');
+  const body=Array.from({length:Math.max(0,safeRows-1)},()=>`| ${Array(safeCols).fill(isEnglish?localized('Content'):'내용').join(' | ')} |`).join('\n');
   insertBlock([header,divider,body].filter(Boolean).join('\n'));
   restoreTableInsertScroll(scrollSnapshot);tableInsertionContext=null;tableScrollSnapshot=null;
 }
@@ -20401,11 +20415,11 @@ function ensureQuoteColorTabs(){
   const panel=$('text-color-panel');if(!panel||panel.querySelector('.quote-color-tabs'))return;
   const tabs=document.createElement('div');tabs.className='quote-color-tabs';
   [['background','배경색'],['border','인용선']].forEach(([kind,label])=>{
-    const button=document.createElement('button');button.type='button';button.dataset.quoteColorKind=kind;button.textContent=uiLanguage==='en'?translatedUiText(label):label;
+    const button=document.createElement('button');button.type='button';button.dataset.quoteColorKind=kind;button.textContent=uiLanguage!=='ko'?translatedUiText(label):label;
     button.onclick=event=>{event.stopPropagation();setQuoteColorKind(button.dataset.quoteColorKind)};tabs.appendChild(button);
   });
   const opacity=document.createElement('label');opacity.className='quote-color-opacity';
-  opacity.innerHTML=`<span>${uiLanguage==='en'?'Opacity':'투명도'}</span><input type="range" min="0" max="100" value="100" step="1" data-quote-opacity><span class="opacity-value"><input class="opacity-number" type="number" min="0" max="100" value="100" step="1" data-quote-opacity-number aria-label="${uiLanguage==='en'?'Opacity percent':'투명도 퍼센트'}"><i>%</i><span class="size-stepper opacity-stepper" aria-label="${uiLanguage==='en'?'Adjust opacity':'투명도 조절'}"><button class="size-up" type="button" data-opacity-step="1" aria-label="${uiLanguage==='en'?'Increase opacity':'투명도 높이기'}"></button><button class="size-down" type="button" data-opacity-step="-1" aria-label="${uiLanguage==='en'?'Decrease opacity':'투명도 낮추기'}"></button></span></span>`;
+  opacity.innerHTML=`<span>${uiLanguage!=='ko'?localized('Opacity'):'투명도'}</span><input type="range" min="0" max="100" value="100" step="1" data-quote-opacity><span class="opacity-value"><input class="opacity-number" type="number" min="0" max="100" value="100" step="1" data-quote-opacity-number aria-label="${uiLanguage!=='ko'?localized('Opacity percent'):'투명도 퍼센트'}"><i>%</i><span class="size-stepper opacity-stepper" aria-label="${uiLanguage!=='ko'?localized('Adjust opacity'):'투명도 조절'}"><button class="size-up" type="button" data-opacity-step="1" aria-label="${uiLanguage!=='ko'?localized('Increase opacity'):'투명도 높이기'}"></button><button class="size-down" type="button" data-opacity-step="-1" aria-label="${uiLanguage!=='ko'?localized('Decrease opacity'):'투명도 낮추기'}"></button></span></span>`;
   const slider=opacity.querySelector('[data-quote-opacity]'),number=opacity.querySelector('[data-quote-opacity-number]'),output=opacity.querySelector('output');
   slider.onpointerdown=()=>beginQuoteColorInteraction();
   const updateOpacity=value=>{const next=Math.max(0,Math.min(100,Number(value)||0));slider.value=number.value=String(next);if(output)output.textContent=`${next}%`;previewQuoteColorValue(getHexInputValue($('fmt-color')),next)};
@@ -20419,7 +20433,7 @@ function configureQuoteColorTabs(type){
   const tabs=$('text-color-panel')?.querySelector('.quote-color-tabs');if(!tabs)return;
   const definitions=type==='list'?[['background','배경색'],['marker','목록 기호']]:[['background','배경색'],['border','인용선']];
   [...tabs.querySelectorAll('button')].forEach((button,index)=>{
-    const [kind,label]=definitions[index];button.dataset.quoteColorKind=kind;button.textContent=uiLanguage==='en'?translatedUiText(label):label;
+    const [kind,label]=definitions[index];button.dataset.quoteColorKind=kind;button.textContent=uiLanguage!=='ko'?translatedUiText(label):label;
   });
 }
 function quoteColorProperty(kind,css=false){
@@ -20599,7 +20613,7 @@ function showQuoteColorContextMenu(event){
   event.preventDefault();event.stopImmediatePropagation();
   document.querySelector('.quote-color-context-menu')?.remove();
   const menu=document.createElement('div');menu.className='file-context-menu quote-color-context-menu';menu.hidden=false;
-  const label=text=>uiLanguage==='en'?translatedUiText(text):text;
+  const label=text=>uiLanguage!=='ko'?translatedUiText(text):text;
   const copy=document.createElement('button'),paste=document.createElement('button'),separator=document.createElement('hr'),unify=document.createElement('button'),reset=document.createElement('button');
   copy.type=paste.type=unify.type=reset.type='button';
   copy.textContent=label('인용문 디자인 복사');paste.textContent=label('인용문 디자인 붙여넣기');paste.disabled=!quoteDesignClipboard;
@@ -20909,12 +20923,12 @@ function restoreOptionsPanelPosition(){
 }
 enableOptionsPanelDrag();
 function filterOptions(query=''){
-  const normalized=query.trim().toLocaleLowerCase(uiLanguage==='en'?'en':'ko');
+  const normalized=query.trim().toLocaleLowerCase(uiLanguage);
   let visibleTotal=0;
   optionGroups.forEach(group=>{
     let visibleInGroup=0;
     group.querySelectorAll('.ac-group-body > label,.ac-option-block,.ac-dependent-options > label').forEach(row=>{
-      const visible=!normalized||row.textContent.toLocaleLowerCase(uiLanguage==='en'?'en':'ko').includes(normalized);
+      const visible=!normalized||row.textContent.toLocaleLowerCase(uiLanguage).includes(normalized);
       row.hidden=!visible;
       if(visible)visibleInGroup++;
     });
@@ -20996,7 +21010,7 @@ function showOptionPreview(label,id){
   optionPreviewTimer=setTimeout(()=>{
     optionPreview.innerHTML=`<div class="option-example-head"><strong>${example.title}</strong><button type="button" aria-label="가이드 닫기">×</button></div><div>${example.body}</div>`;
     optionPreview.classList.toggle('page-adjacent',Boolean(label.closest('#page-layout-panel')));
-    if(uiLanguage==='en')translateUi(optionPreview);
+    if(uiLanguage!=='ko')translateUi(optionPreview);
     optionPreview.querySelector('.option-example-head button').onclick=event=>{event.stopPropagation();hideOptionPreview(true)};
     optionPreview.hidden=false;
     activeOptionPreviewLabel=label;
@@ -21164,7 +21178,7 @@ function showPageBreakHover(event){
     const area=found.block.getBoundingClientRect(),view=preview.getBoundingClientRect();
     const left=Math.max(view.left,area.left),right=Math.min(view.right,area.right);
     pageBreakHoverTarget=found;
-    pageBreakHover.firstElementChild.textContent=uiLanguage==='en'?(found.mark?'Remove break':'Page break'):(found.mark?'나누기 해제':'장 나누기');
+    pageBreakHover.firstElementChild.textContent=uiLanguage!=='ko'?(localized(found.mark?'Remove break':'Page break')):(found.mark?'나누기 해제':'장 나누기');
     Object.assign(pageBreakHover.style,{left:`${left}px`,top:`${found.y}px`,width:`${Math.max(0,right-left)}px`});
     pageBreakHover.hidden=false;
   });
@@ -21282,10 +21296,10 @@ function positionInsertExamplePreview(button){
   card.style.left=`${Math.max(8,left)}px`;card.style.top=`${top}px`;
 }
 function showInsertExamplePreview(button){
-  const example=(uiLanguage==='en'?insertExamplePreviewExamplesEn:insertExamplePreviewExamples)[button.id];if(!example)return;
+  const example=(uiLanguage!=='ko'?insertExamplePreviewExamplesEn:insertExamplePreviewExamples)[button.id];if(!example)return;
   clearTimeout(insertExamplePreviewTimer);
   const card=ensureInsertExamplePreview();
-  card.innerHTML=`<strong>${example[0]} ${uiLanguage==='en'?'example':'\uC608\uC2DC'}</strong><div class="insert-example-grid"><div><small>${uiLanguage==='en'?'Syntax':'\uBB38\uBC95'}</small><code>${example[1]}</code></div><div><small>${uiLanguage==='en'?'Preview':'\uBBF8\uB9AC\uBCF4\uAE30'}</small><section>${example[2]}</section></div></div>`;
+  card.innerHTML=`<strong>${example[0]} ${uiLanguage!=='ko'?localized('example'):'\uC608\uC2DC'}</strong><div class="insert-example-grid"><div><small>${uiLanguage!=='ko'?localized('Syntax'):'\uBB38\uBC95'}</small><code>${example[1]}</code></div><div><small>${uiLanguage!=='ko'?localized('Preview'):'\uBBF8\uB9AC\uBCF4\uAE30'}</small><section>${example[2]}</section></div></div>`;
   positionInsertExamplePreview(button);
 }
 function hideInsertExamplePreview(immediate=false){
@@ -21874,7 +21888,7 @@ const EN_TEXT={
   '쪽 나누기':'Page break','문서 보기':'Document view','페이지 ▾':'Page ▾','페이지 설정':'Page settings','화면 표시 전용 · Markdown 저장 제외':'Display only · excluded from Markdown saves','용지 방향과 단, 내용 접기를 설정합니다':'Set page orientation, columns, and content folding','페이지 보기':'Page view','문서 내용을 종이 크기의 페이지로 보여줍니다.':'Show the document as paper-sized pages.','종이 크기와 여백을 표시합니다.':'Show paper size and margins.','한글 문서처럼 종이 크기와 여백 표시 · MD 저장 제외':'Show paper size and margins like a word processor · excluded from MD saves','용지 방향':'Page orientation','가로에서는 분할 화면을 위아래로 배치합니다.':'In landscape mode, Split stacks Edit and Preview vertically.','가로 모드의 분할 화면은 세로로 두 칸 배치':'In landscape mode, Split stacks Edit and Preview vertically','본문 단':'Text columns','페이지 안의 본문을 한 단 또는 두 단으로 나눕니다.':'Arrange page content in one or two columns.','페이지 안의 본문을 최대 네 단으로 나눕니다.':'Arrange page content in up to four columns.','페이지 안에서 내용을 1단 또는 2단으로 배치':'Arrange page content in one or two columns','1단':'One column','2단':'Two columns','3단':'Three columns','4단':'Four columns','제목별 내용 접기':'Fold by heading','제목 1~6을 기준으로 아래 내용을 접거나 펼칩니다.':'Fold or expand content under Headings 1–6.','제목 1~6을 기준으로 다음 같은 단계 제목 전까지를 접거나 펼칩니다.':'Fold or expand until the next heading of the same level.','제목 아래 내용을 다음 같은 단계 제목까지 접기':'Fold heading content until the next heading of the same level','본문 문단은 접기 기준에서 제외합니다.':'Body paragraphs are not used as fold boundaries.','제목 1~6을 기준으로 아래 내용 접기·펼치기':'Fold or expand content under Headings 1–6','구분선별 내용 접기':'Fold by divider','구분선 다음부터 다음 구분선 또는 제목 전까지 접거나 펼칩니다.':'Fold from a divider to the next divider or heading.','구분선부터 다음 구분선 또는 문서 끝까지를 접거나 펼칩니다.':'Fold from a divider to the next divider or the end of the document.','구분선부터 다음 구분선·문서 끝까지 접기':'Fold from a divider to the next divider or document end','구분선(---) 다음 영역을 접거나 펼칩니다.':'Fold or expand the area after a divider (---).','구분선 다음 영역을 접기·펼치기':'Fold or expand the area after a divider','페이지 본문을 1~4개의 세로 단으로 나눕니다. 숫자를 바꿔도 이 설정창은 닫히지 않습니다.':'Split page content into one to four columns. This panel stays open when changed.','구분선 A부터 다음 구분선 B 직전까지 접습니다. 다음 구분선이 없으면 문서 끝까지 접습니다.':'Fold from divider A to just before divider B, or to the document end.','A와 B 사이의 내용':'Content between A and B','데이터':'Data','빈 시작 칸':'Empty starting cell',
   '편집 내용은 그대로 두고 미리보기만 종이 문서처럼 표시합니다. MD로 저장하면 방향·여백·단 설정은 포함되지 않습니다.':'Keeps editing content unchanged and presents Preview like a paper document. Orientation, margins, and columns are not included in MD saves.','세로는 일반 문서, 가로는 표와 넓은 내용에 적합합니다. 가로 방향에서 분할 보기는 편집과 보기를 위아래로 놓습니다.':'Portrait suits regular documents; landscape suits tables and wide content. In landscape, Split stacks Edit and Preview vertically.','한 페이지 안의 본문 흐름을 1단 또는 2단으로 나눕니다. 쪽 나누기(***)는 다음 페이지를 시작합니다.':'Flows the page body through one or two columns. A page break (***) starts the next page.','제목 1~6 앞에 화살표가 생기며, 누르면 다음 같은 단계 제목 전까지의 내용이 접힙니다. 본문 문단은 접기 기준이 아닙니다.':'Adds an arrow before Headings 1–6. Selecting it folds content until the next heading of the same level. Body paragraphs are not fold boundaries.','⌄ 제목 1':'⌄ Heading 1','제목 아래 내용':'Content under the heading','› 제목 2':'› Heading 2','구분선(---)부터 다음 구분선이나 제목 전까지를 하나의 영역으로 접고 펼칩니다. 쪽 나누기(***)와는 별개입니다.':'Folds the area after a divider (---) until the next divider or heading. This is separate from a page break (***).','구분선 다음 내용':'Content after the divider','날짜':'Date','금액':'Amount','서울':'Seoul','B2부터 보기':'Show from B2','A1부터 보기':'Show from A1',
   '문서 내용을 종이 크기의 페이지로 보여줍니다. 화면 표시만 바뀌며 Markdown 파일에는 저장되지 않습니다.':'Shows document content on a paper-sized page. Only the display changes; this is not saved in Markdown.','세로는 일반 문서, 가로는 넓은 문서에 적합합니다. 가로에서 분할 보기를 사용하면 편집과 보기를 위아래로 배치합니다.':'Portrait suits regular documents and landscape suits wide documents. In landscape Split view, Edit and Preview are stacked vertically.','한 페이지 안의 본문을 한 단 또는 두 단으로 나눕니다. Markdown 원문은 바뀌지 않습니다.':'Divides the page body into one or two columns without changing the Markdown source.','본문 단 수':'Number of text columns','제목 1~6 앞의 화살표로 해당 제목 아래 내용을 접거나 펼칩니다. 본문 문단은 접기 기준에서 제외됩니다.':'Use the arrow before Headings 1–6 to fold or expand their content. Body paragraphs are excluded as fold boundaries.','구분선(---) 옆의 화살표로 다음 구분선 또는 제목 전까지의 내용을 접거나 펼칩니다.':'Use the arrow beside a divider (---) to fold or expand content until the next divider or heading.','읽기':'Read','수정을 잠그고 문서를 읽기만 합니다':'Lock editing and read the document only',
-  '기타 파일':'Other files','파이프':'Pipe','지원하지 않는 파일':'Unsupported files','숫자':'Number','이름, 점수\n민지, 95\n서준, 88':'Name, Score\nJamie, 95\nAlex, 88','읽기 종료':'Exit reading','읽기 모드를 종료하고 편집으로 돌아갑니다':'Exit reading mode and return to editing','읽기 모드: 문서 수정이 잠겼습니다.':'Reading mode: editing is locked.',
+  '기타 파일':'Other files','파이프':'Pipe','지원하지 않는 파일':'Unsupported files','숫자':'Number','다른 언어':'Other languages','언어 또는 나라 검색':'Search by language or country','일치하는 언어가 없습니다.':'No matching languages.','언어 변경':'Change language','언어 파일을 불러오지 못했습니다. 인터넷 연결을 확인해 주세요.':'Could not load the language file. Check your internet connection.','이름, 점수\n민지, 95\n서준, 88':'Name, Score\nJamie, 95\nAlex, 88','읽기 종료':'Exit reading','읽기 모드를 종료하고 편집으로 돌아갑니다':'Exit reading mode and return to editing','읽기 모드: 문서 수정이 잠겼습니다.':'Reading mode: editing is locked.',
   '읽기 모드를 종료했습니다.':'Reading mode is off.','얇은 테두리와 단정한 머리글':'Thin borders and a simple header','줄무늬':'Striped','행을 번갈아 구분합니다.':'Alternates the row background.','가로선':'Horizontal lines','세로선 없이 행만 구분합니다.':'Separates rows without vertical lines.',
   '강조 머리글':'Bold header','첫 행을 강하게 표시합니다.':'Emphasizes the first row.','컴팩트':'Compact','정보가 많은 표에 적합합니다.':'Suits tables with a lot of data.','카드형':'Separated cells','셀 사이를 분리해 보여줍니다.':'Shows cells with gaps between them.',
   '테마 기본':'Theme default','현재 테마의 표면색과 글자색을 사용합니다.':'Uses the surface and text colors of the current theme.','테마 줄무늬':'Theme striped','현재 테마에 맞춘 교차 행을 사용합니다.':'Uses alternating rows matched to the current theme.','테마 강조':'Theme accent','현재 테마의 강조색으로 머리글을 표시합니다.':'Shows the header in the accent color of the current theme.',
@@ -21910,48 +21924,48 @@ function uiTranslationExcluded(node){
 // sentence; fragments that are UI terms themselves go back through the map.
 const EN_PATTERNS=[
   [/^(.+) → 코드블록$/,m=>`${m[1]} → Code block`],
-  [/^감지됨: (.+)$/,m=>`Detected: ${translatedUiText(m[1])}`],
-  [/^현재 감지: (.+)$/,m=>`Detected: ${translatedUiText(m[1])}`],
+  [/^감지됨: (.+)$/,m=>`Detected: ${englishUiText(m[1])}`],
+  [/^현재 감지: (.+)$/,m=>`Detected: ${englishUiText(m[1])}`],
   [/^(\d+)개 PDF 파일$/,m=>`${enCount(m[1],'PDF file')}`],
-  [/^(.+) 조절$/,m=>`Adjust ${translatedUiText(m[1]).toLowerCase()}`],
-  [/^(.+) 늘리기$/,m=>`Increase ${translatedUiText(m[1]).toLowerCase()}`],
-  [/^(.+) 줄이기$/,m=>`Decrease ${translatedUiText(m[1]).toLowerCase()}`],
+  [/^(.+) 조절$/,m=>`Adjust ${englishUiText(m[1]).toLowerCase()}`],
+  [/^(.+) 늘리기$/,m=>`Increase ${englishUiText(m[1]).toLowerCase()}`],
+  [/^(.+) 줄이기$/,m=>`Decrease ${englishUiText(m[1]).toLowerCase()}`],
   [/^(\d+)개 표 서식 (복제|삭제)됨$/,m=>`${enCount(m[1],'table style')} ${m[2]==='복제'?'duplicated':'deleted'}`],
   [/^표 서식 저장됨: (.+)$/,m=>`Table style saved: ${m[1]}`],
-  [/^(.+) 내용 접기 또는 펼치기$/,m=>`Fold or expand ${translatedUiText(m[1])}`],
+  [/^(.+) 내용 접기 또는 펼치기$/,m=>`Fold or expand ${englishUiText(m[1])}`],
   [/^이 폴더의 문서 (\d+)개$/,m=>`${enCount(m[1],'document')} in this folder`],
   [/^선택한 문서 (\d+)개$/,m=>`${enCount(m[1],'selected document')}`],
   [/^이미지 (\d+)개를 삭제했습니다\.$/,m=>`Deleted ${enCount(m[1],'image')}.`],
-  [/^(.+)의 변경사항이 저장되지 않았습니다\.$/,m=>`Changes to ${translatedUiText(m[1])} have not been saved.`],
+  [/^(.+)의 변경사항이 저장되지 않았습니다\.$/,m=>`Changes to ${englishUiText(m[1])} have not been saved.`],
   [/^(\d+)번째 문서 이름$/,m=>`Name of document ${m[1]}`],
   [/^(\d+)개 문서로 저장됩니다\.$/,m=>`Will be saved as ${enCount(m[1],'document')}.`],
   [/^(\d+)개 분할 문서를 저장했습니다\.$/,m=>`Saved ${enCount(m[1],'split document')}.`],
   [/^연결됨 (\d+)개 · 누락 (\d+)개$/,m=>`${m[1]} linked · ${m[2]} missing`],
   [/^함께 업로드 필요: (.+?)(?: 외 (\d+)개)?$/,m=>`Also upload: ${m[1]}${m[2]?` and ${m[2]} more`:''}`],
   [/^PDF 서식 복원 (\d+)\/(\d+)쪽$/,m=>`Restoring PDF formatting ${m[1]}/${m[2]}`],
-  [/^PDF 변환을 완료하지 못했습니다: (.+)$/,m=>`Could not finish converting the PDF: ${translatedUiText(m[1])}`],
+  [/^PDF 변환을 완료하지 못했습니다: (.+)$/,m=>`Could not finish converting the PDF: ${englishUiText(m[1])}`],
   [/^(\d+)개 문서를 병합해서 루트 목록에 추가했습니다\.$/,m=>`Merged ${enCount(m[1],'document')} and added the result to the root list.`],
   [/^선택 문서 (저장|닫기)$/,m=>m[1]==='저장'?'Save selected':'Close selected'],
-  [/^(.+) \(현재 지역\)$/,m=>`${translatedUiText(m[1])} (current region)`],
-  [/^저장 후 (.+)$/,m=>`Save and ${translatedUiText(m[1]).toLowerCase()}`],
-  [/^저장하지 않고 (.+)$/,m=>`${translatedUiText(m[1])} without saving`],
-  [/^현재 문서를 어떤 형식으로 저장한 뒤 (.+)할까요\?$/,m=>`Choose a format to save the current document before you ${translatedUiText(m[1]).toLowerCase()}.`],
-  [/^(\d{1,2})월$/,m=>new Date(2000,Number(m[1])-1,1).toLocaleString('en-US',{month:'long'})],
+  [/^(.+) \(현재 지역\)$/,m=>`${englishUiText(m[1])} (current region)`],
+  [/^저장 후 (.+)$/,m=>`Save and ${englishUiText(m[1]).toLowerCase()}`],
+  [/^저장하지 않고 (.+)$/,m=>`${englishUiText(m[1])} without saving`],
+  [/^현재 문서를 어떤 형식으로 저장한 뒤 (.+)할까요\?$/,m=>`Choose a format to save the current document before you ${englishUiText(m[1]).toLowerCase()}.`],
+  [/^(\d{1,2})월$/,m=>new Date(2000,Number(m[1])-1,1).toLocaleString(uiLocale(),{month:'long'})],
   [/^(.+) 문서의 변경사항을 저장하고 닫을까요\?$/,m=>`Save changes to ${m[1]} and close?`],
   [/^(왼쪽|가운데|오른쪽|양쪽) 정렬$/,m=>({'왼쪽':'Align left','가운데':'Align center','오른쪽':'Align right','양쪽':'Justify'})[m[1]]],
   [/^(\d+)개의 서식을 (삭제|복제)할까요\?$/,m=>`${m[2]==='삭제'?'Delete':'Duplicate'} ${enCount(m[1],'style')}?`],
-  [/^(.+) · PC에서 더블클릭하면 저장된 (.+) 창 열기$/,m=>`${translatedUiText(m[1])} · On a PC, double-click to open saved colors (${translatedUiText(m[2]).toLowerCase()})`],
+  [/^(.+) · PC에서 더블클릭하면 저장된 (.+) 창 열기$/,m=>`${englishUiText(m[1])} · On a PC, double-click to open saved colors (${englishUiText(m[2]).toLowerCase()})`],
   [/^설정 (\d+)개를 복원했습니다\.(?: 사용자 지정 서식 (\d+)개를 (추가|불러왔)[^.]*\.)?$/,m=>`Restored ${enCount(m[1],'setting')}.${m[2]?` ${m[3]==='추가'?'Added':'Imported'} ${enCount(m[2],'custom style')}.`:''}`],
   [/^사용자 지정 서식 (\d+)개를 (추가|불러왔)[^.]*\.$/,m=>`${m[2]==='추가'?'Added':'Imported'} ${enCount(m[1],'custom style')}.`],
-  [/^(.+)와 중복$/,m=>`Already used by ${translatedUiText(m[1])}`],
-  [/^원문 · (.+) · 관련 항목$/,m=>`Source · ${translatedUiText(m[1])} · Related items`],
+  [/^(.+)와 중복$/,m=>`Already used by ${englishUiText(m[1])}`],
+  [/^원문 · (.+) · 관련 항목$/,m=>`Source · ${englishUiText(m[1])} · Related items`],
   [/^(\d+)행부터 · 끝 지점을 선택하세요$/,m=>`From line ${m[1]} · choose the end`],
   [/^(\d+)–(\d+)행 선택$/,m=>`Lines ${m[1]}–${m[2]} selected`],
   [/^(다크|라이트) 강조색$/,m=>`${m[1]==='다크'?'Dark':'Light'} accent color`],
   [/^현재 폰트에서 표시할 수 없는 글자가 발견되었습니다([\s\S]*)\. 설정 → 문서에서 폰트 파일을 다시 업로드해 주세요\.$/,m=>`Some characters cannot be displayed in the current font${m[1]}. Upload the font file again in Settings → Document.`]
 ];
 function enCount(count,noun){return `${count} ${noun}${String(count)==='1'?'':'s'}`}
-function translatedUiText(value){
+function englishUiText(value){
   const match=String(value).match(/^(\s*)([\s\S]*?)(\s*)$/),core=match?.[2]||'';
   let translated=EN_TEXT[core];
   if(!translated){
@@ -21987,7 +22001,7 @@ function translatedUiText(value){
     const savedZip=core.match(/^(\d+)개 문서를 ZIP으로 저장했습니다\.$/);if(savedZip)translated=`Saved ${savedZip[1]} document${savedZip[1]==='1'?'':'s'} as ZIP.`;
     const closedDocuments=core.match(/^(\d+)개 문서를 닫았습니다\.$/);if(closedDocuments)translated=`Closed ${closedDocuments[1]} document${closedDocuments[1]==='1'?'':'s'}.`;
     const linkedDocumentMissing=core.match(/^"(.+)" 문서를 파일 목록에서 찾지 못했습니다\.$/);if(linkedDocumentMissing)translated=`Could not find "${linkedDocumentMissing[1]}" in the file list.`;
-    const fileReadFailure=core.match(/^파일을 읽지 못했습니다\. (.+)$/);if(fileReadFailure)translated=`Could not read the file. ${translatedUiText(fileReadFailure[1])}`;
+    const fileReadFailure=core.match(/^파일을 읽지 못했습니다\. (.+)$/);if(fileReadFailure)translated=`Could not read the file. ${englishUiText(fileReadFailure[1])}`;
     const pdfSummary=core.match(/^(\d+)쪽 변환 · 표 (\d+)개 복원 · 원본 영역 이미지 (\d+)개(?: · 이미지로 보존한 페이지 (\d+)쪽)?\. 글씨는 본문 16px 기준으로 크기 비율을 유지했습니다\. 이미지로 보존한 부분은 글자처럼 편집할 수 없습니다\.$/);if(pdfSummary)translated=`Converted ${pdfSummary[1]} page${pdfSummary[1]==='1'?'':'s'} · restored ${pdfSummary[2]} table${pdfSummary[2]==='1'?'':'s'} · preserved ${pdfSummary[3]} source image region${pdfSummary[3]==='1'?'':'s'}${pdfSummary[4]?` · ${pdfSummary[4]} page${pdfSummary[4]==='1'?'':'s'} preserved as images`:''}. Text sizes retain their proportions relative to 16 px body text. Image-preserved content cannot be edited as text.`;
     const languageTitle=core.match(/^언어: (.+)$/);if(languageTitle)translated=`Language: ${languageTitle[1]}`;
     const savedColorAction=core.match(/^(.+) · 우클릭으로 (삭제|저장)$/);if(savedColorAction)translated=`${savedColorAction[1]} · Right-click to ${savedColorAction[2]==='삭제'?'delete':'save'}`;
@@ -22001,11 +22015,11 @@ function translatedUiText(value){
     const changedCount=core.match(/^(\d+)개 변경$/);if(changedCount)translated=`${changedCount[1]} replaced`;
     const extraHeadings=core.match(/^외 (\d+)개 제목$/);if(extraHeadings)translated=`${extraHeadings[1]} more heading${extraHeadings[1]==='1'?'':'s'}`;
     const unsavedRemoval=core.match(/^(.+)의 변경사항이 저장되지 않았습니다\. 저장하지 않고 닫으면 변경 내용을 되돌릴 수 없습니다\.$/);if(unsavedRemoval)translated=`Changes to ${unsavedRemoval[1]} have not been saved. Closing it without saving will permanently discard those changes.`;
-    const closeFilePrompt=core.match(/^(.+)을\(를\) 닫을까요\?$/);if(closeFilePrompt)translated=`Close ${translatedUiText(closeFilePrompt[1])}?`;
+    const closeFilePrompt=core.match(/^(.+)을\(를\) 닫을까요\?$/);if(closeFilePrompt)translated=`Close ${englishUiText(closeFilePrompt[1])}?`;
     const recoveryVersion=core.match(/^자동 복구본 · 문서 (\d+)개$/);if(recoveryVersion)translated=`Auto-recovery · ${recoveryVersion[1]} document${recoveryVersion[1]==='1'?'':'s'}`;
     const characterCount=core.match(/^([\d,]+)자$/);if(characterCount)translated=`${characterCount[1]} characters`;
-    const versionDetail=core.match(/^(.+) · ([\d,]+)자$/);if(versionDetail)translated=`${translatedUiText(versionDetail[1])} · ${versionDetail[2]} characters`;
-    const conversionMeta=core.match(/^(PDF → MD 자동 선택|MD → PDF 자동 선택) · (.+)$/);if(conversionMeta)translated=`${translatedUiText(conversionMeta[1])} · ${conversionMeta[2]}`;
+    const versionDetail=core.match(/^(.+) · ([\d,]+)자$/);if(versionDetail)translated=`${englishUiText(versionDetail[1])} · ${versionDetail[2]} characters`;
+    const conversionMeta=core.match(/^(PDF → MD 자동 선택|MD → PDF 자동 선택) · (.+)$/);if(conversionMeta)translated=`${englishUiText(conversionMeta[1])} · ${conversionMeta[2]}`;
     const codeConversionMeta=core.match(/^(.+) 코드블록 → MD 준비됨 · (.+)$/);if(codeConversionMeta)translated=`${codeConversionMeta[1]} code block → MD ready · ${codeConversionMeta[2]}`;
     if(core.startsWith('마크다운 기호 안 불필요한 공백을 자동으로 제거합니다.'))translated='Automatically removes unnecessary spaces inside Markdown syntax.\n\nExamples:\n  **Gimbap **  →  **Gimbap**\n  * text *  →  *text*\n  _ content _  →  _content_\n  ` code `  →  `code`\n  [ link ](url)  →  [link](url)\n  ##  Heading  →  ## Heading\n\nRuns only when entering * or _.';
     if(core.startsWith('라이트 모드에서 흰색/밝은 글씨를 검은색 계열로,'))translated='Converts white or light text to dark text in Light mode,\nand black or dark text to light text in Dark mode\nto improve readability.\n\n(Applies only to Preview; the source is unchanged.)';
@@ -22017,6 +22031,7 @@ function translatedUiText(value){
   }
   return translated?`${match[1]}${translated}${match[3]}`:value;
 }
+function translatedUiText(value){return localized(englishUiText(value))}
 function translateUi(root=document.body){
   if(!root)return;
   const elements=root.nodeType===1?[root,...root.querySelectorAll('*')]:[];
@@ -22026,7 +22041,7 @@ function translateUi(root=document.body){
     if(uiTranslationExcluded(element))return;
     if(element.tagName!=='TEXTAREA')[...element.childNodes].filter(node=>node.nodeType===Node.TEXT_NODE&&node.nodeValue.trim()).forEach(node=>{
       if(!i18nOriginalText.has(node))i18nOriginalText.set(node,node.nodeValue);
-      const original=i18nOriginalText.get(node),next=uiLanguage==='en'?translatedUiText(original):original;
+      const original=i18nOriginalText.get(node),next=uiLanguage==='ko'?original:translatedUiText(original);
       if(node.nodeValue!==next)node.nodeValue=next;
     });
     const saved=i18nOriginalAttrs.get(element)||{};
@@ -22038,7 +22053,7 @@ function translateUi(root=document.body){
         const original=saved[attr],translated=translatedUiText(original);
         if(current!==original&&current!==translated)saved[attr]=current;
       }
-      const next=uiLanguage==='en'?translatedUiText(saved[attr]):saved[attr];
+      const next=uiLanguage==='ko'?saved[attr]:translatedUiText(saved[attr]);
       if(element.getAttribute(attr)!==next)element.setAttribute(attr,next);
     });
     i18nOriginalAttrs.set(element,saved);
@@ -22047,11 +22062,19 @@ function translateUi(root=document.body){
   const tableInput=$('table-delimited-text');
   if(tableInput){
     const korean='이름, 점수\n민지, 95\n서준, 88',english='Name, Score\nJamie, 95\nAlex, 88';
-    if(tableInput.value===korean||tableInput.value===english)tableInput.value=uiLanguage==='en'?english:korean;
+    if([korean,english,tableInput.dataset.sample].includes(tableInput.value))tableInput.value=tableInput.dataset.sample=previewUiText(korean,english);
   }
 }
-function setUiLanguage(language){
-  uiLanguage=language==='en'?'en':'ko';localStorage.setItem(LANGUAGE_KEY,uiLanguage);
+let uiLanguageRequest=0;
+async function setUiLanguage(language){
+  const request=++uiLanguageRequest;
+  try{await loadLanguage(language)}
+  catch{
+    showInfoNotice('언어 변경','언어 파일을 불러오지 못했습니다. 인터넷 연결을 확인해 주세요.');
+    return false;
+  }
+  if(request!==uiLanguageRequest)return false;
+  uiLanguage=language;localStorage.setItem(LANGUAGE_KEY,uiLanguage);
   syncUiTranslationObserver();
   if(uiTranslationFrame)cancelAnimationFrame(uiTranslationFrame);
   uiTranslationFrame=0;pendingUiTranslationRoots.clear();
@@ -22063,6 +22086,7 @@ function setUiLanguage(language){
   renderSavedColorWindows();renderCustomFormatSavedWindow();
   if(customFormatPanel&&!customFormatPanel.hidden)renderCustomFormatPanel();
   translateUi();localizeFontSizeControl();refreshDocumentDefaultLineHeightUi();setLineHeightUi(Number($('fmt-line-height-custom')?.value)||defaultDocumentLineHeight);localizeRenderedZzTocs();updateDocumentPaneTitles();
+  return true;
 }
 const pendingUiTranslationRoots=new Set();
 let uiTranslationFrame=0;
@@ -22092,7 +22116,7 @@ const uiTranslationObserver=new MutationObserver(records=>{
 });
 let uiTranslationObserverActive=false;
 function syncUiTranslationObserver(){
-  const shouldObserve=uiLanguage==='en';
+  const shouldObserve=uiLanguage!=='ko';
   if(shouldObserve===uiTranslationObserverActive)return;
   uiTranslationObserver.disconnect();
   uiTranslationObserverActive=shouldObserve;
@@ -22334,6 +22358,48 @@ function bindAppSettingsCollapsibles(wrap){
     toggle.onclick=()=>setCollapsed(!group.classList.contains('is-collapsed'));
   });
 }
+function languageSearchText(language){
+  const locales=['ko','en',language.code,uiLanguage],names=[language.name];
+  locales.forEach(locale=>{
+    names.push(languageName(language.code,locale));
+    const regions=new Intl.DisplayNames([locale],{type:'region'});
+    language.regions.forEach(region=>names.push(regions.of(region)));
+  });
+  return foldSearchText(names.join('\n'));
+}
+function foldSearchText(text){return text.normalize('NFKD').replace(/\p{M}/gu,'').normalize('NFC').toLocaleLowerCase()}
+function bindLanguageSettings(wrap){
+  const search=wrap.querySelector('[data-language-search]'),list=wrap.querySelector('[data-language-list]');
+  const render=()=>{
+    const query=foldSearchText(search.value.trim());
+    const visible=OTHER_LANGUAGES.filter(language=>!query||languageSearchText(language).includes(query));
+    list.replaceChildren(...visible.map(language=>{
+      const option=document.createElement('button'),native=document.createElement('span'),translated=document.createElement('small');
+      option.type='button';option.setAttribute('role','option');option.setAttribute('aria-selected',String(language.code===uiLanguage));
+      native.lang=language.code;native.textContent=language.name;translated.textContent=languageName(language.code,uiLanguage);
+      option.append(native);if(translated.textContent!==language.name)option.append(translated);
+      option.onclick=()=>choose(language.code);
+      return option;
+    }));
+    if(!visible.length){const empty=document.createElement('p');empty.textContent=previewUiText('일치하는 언어가 없습니다.');list.append(empty)}
+    wrap.querySelectorAll('[data-ui-language]').forEach(button=>button.classList.toggle('active',button.dataset.uiLanguage===uiLanguage));
+  };
+  const choose=async code=>{
+    if(code===uiLanguage||!await setUiLanguage(code))return;
+    render();list.querySelector('[aria-selected="true"]')?.scrollIntoView({block:'nearest'});
+  };
+  wrap.querySelectorAll('[data-ui-language]').forEach(button=>button.onclick=()=>choose(button.dataset.uiLanguage));
+  search.oninput=render;
+  wrap.querySelector('.app-settings-other-language').onkeydown=event=>{
+    const options=[...list.querySelectorAll('button')],index=options.indexOf(document.activeElement);
+    if(event.key==='Enter'&&event.target===search&&search.value.trim()&&options.length){event.preventDefault();event.stopPropagation();options[0].click();return}
+    if(event.key!=='ArrowDown'&&event.key!=='ArrowUp')return;
+    event.preventDefault();event.stopPropagation();
+    const next=index+(event.key==='ArrowDown'?1:-1);
+    if(next<0)search.focus();else options[Math.min(next,options.length-1)]?.focus();
+  };
+  render();
+}
 async function showAppSettings(initialCategory='general'){
   const settingsCategory=['general','document','backup','language','about'].includes(initialCategory)?initialCategory:'general';
   await loadCustomFonts();
@@ -22350,6 +22416,10 @@ async function showAppSettings(initialCategory='general'){
       <div class="app-settings-language" role="group" aria-label="Language">
         <button type="button" data-ui-language="ko" class="${uiLanguage==='ko'?'active':''}">한국어</button>
         <button type="button" data-ui-language="en" class="${uiLanguage==='en'?'active':''}">English</button>
+      </div>
+      <div class="app-settings-other-language">
+        <label>다른 언어<input type="search" data-language-search placeholder="언어 또는 나라 검색" autocomplete="off" spellcheck="false"></label>
+        <div class="app-settings-language-list" data-language-list role="listbox" aria-label="다른 언어"></div>
       </div>
     </section>
     <section class="app-settings-group" data-settings-panel="document" data-settings-section="document-defaults" ${settingsCategory==='document'?'':'hidden'}><h4>기본 서식</h4>
@@ -22507,9 +22577,9 @@ async function showAppSettings(initialCategory='general'){
       closeGuideModal(wrap);await showAppSettings('document');
       const next=document.querySelector('[data-custom-font-status]');
       if(next){
-        if(added.length&&skipped.length)next.textContent=uiLanguage==='en'?`Uploaded ${added.length}; skipped ${skipped.length} duplicate${skipped.length===1?'':'s'}.`:`${added.length}개 업로드 · 중복 ${skipped.length}개 제외`;
-        else if(added.length)next.textContent=uiLanguage==='en'?`Uploaded and applied ${added.length} font${added.length===1?'':'s'}.`:`${added.length}개 폰트를 업로드하고 문서에 적용했습니다.`;
-        else next.textContent=uiLanguage==='en'?'These fonts are already uploaded.':'이미 업로드된 폰트입니다.';
+        if(added.length&&skipped.length)next.textContent=uiLanguage!=='ko'?localized(`Uploaded ${added.length}; skipped ${skipped.length} duplicate${skipped.length===1?'':'s'}.`):`${added.length}개 업로드 · 중복 ${skipped.length}개 제외`;
+        else if(added.length)next.textContent=uiLanguage!=='ko'?localized(`Uploaded and applied ${added.length} font${added.length===1?'':'s'}.`):`${added.length}개 폰트를 업로드하고 문서에 적용했습니다.`;
+        else next.textContent=uiLanguage!=='ko'?localized('These fonts are already uploaded.'):'이미 업로드된 폰트입니다.';
       }
     }catch(error){fontStatus.textContent=error?.message||'폰트를 불러오지 못했습니다.'}
   };
@@ -22519,11 +22589,7 @@ async function showAppSettings(initialCategory='general'){
     await removeCustomFont(id);
     closeGuideModal(wrap);await showAppSettings('document');
   };
-  wrap.querySelectorAll('[data-ui-language]').forEach(button=>button.onclick=()=>{
-    setUiLanguage(button.dataset.uiLanguage);
-    wrap.querySelectorAll('[data-ui-language]').forEach(item=>item.classList.toggle('active',item===button));
-    translateUi(wrap);
-  });
+  bindLanguageSettings(wrap);
   wrap.querySelector('[data-guide-picker]').onclick=()=>{closeGuideModal(wrap);showGuideReplayPicker()};
   wrap.querySelector('[data-shortcut-settings]').onclick=()=>{closeGuideModal(wrap);showShortcutSettings()};
   wrap.querySelector('[data-edit-settings]').onclick=event=>{event.stopPropagation();closeGuideModal(wrap);showMobileEditOptions()};
@@ -22646,8 +22712,8 @@ function previewRangeContent(fallback){
 function confirmFormattedQuote(){
   return new Promise(resolve=>{
     const wrap=document.createElement('div');wrap.className='modal-backdrop quote-format-confirm';
-    const english=uiLanguage==='en';
-    wrap.innerHTML=`<div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="quote-format-title"><h3 id="quote-format-title">${english?'Existing formatting':'기존 서식이 있습니다'}</h3><p>${english?'Convert to a quote while keeping colors, emphasis, and links?':'선택한 글자의 색상·굵기·링크 등을 유지한 채 인용문으로 변경할까요?'}</p><div class="modal-actions"><button class="tool" type="button" data-quote-confirm="cancel">${english?'Cancel':'취소'}</button><button class="tool primary" type="button" data-quote-confirm="keep">${english?'Keep formatting':'서식 유지하고 변경'}</button></div></div>`;
+    const english=uiLanguage!=='ko';
+    wrap.innerHTML=`<div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="quote-format-title"><h3 id="quote-format-title">${english?localized('Existing formatting'):'기존 서식이 있습니다'}</h3><p>${english?localized('Convert to a quote while keeping colors, emphasis, and links?'):'선택한 글자의 색상·굵기·링크 등을 유지한 채 인용문으로 변경할까요?'}</p><div class="modal-actions"><button class="tool" type="button" data-quote-confirm="cancel">${english?localized('Cancel'):'취소'}</button><button class="tool primary" type="button" data-quote-confirm="keep">${english?localized('Keep formatting'):'서식 유지하고 변경'}</button></div></div>`;
     const finish=value=>{document.removeEventListener('keydown',onKey);wrap.remove();resolve(value)};
     const onKey=event=>{if(event.key==='Escape')finish(false)};
     wrap.onclick=event=>{const action=event.target.closest('[data-quote-confirm]')?.dataset.quoteConfirm;if(action)finish(action==='keep')};
@@ -23180,13 +23246,13 @@ function insertFormControl(controlToEdit=null){
   const initial=editing?formControlEditorConfig(controlToEdit):lastFormInsert;
   let context=editing?null:captureInsertionContext();
   const selected=type=>initial.type===type?' selected':'';
-  const optionRow=(option,index)=>{const displayOptionLabel=uiLanguage==='en'&&/^선택 \d+$/.test(option.label)?`Option ${index+1}`:option.label;return `<div class="form-option-row">
+  const optionRow=(option,index)=>{const displayOptionLabel=uiLanguage!=='ko'&&/^선택 \d+$/.test(option.label)?localized(`Option ${index+1}`):option.label;return `<div class="form-option-row">
     <input type="radio" name="zz-form-default" value="${index}"${index===initial.selectedIndex?' checked':''} aria-label="기본 선택">
     <input type="text" class="zz-form-option-label" value="${htmlEsc(displayOptionLabel)}" placeholder="표시명">
     <input type="text" class="zz-form-option-value" value="${htmlEsc(option.value)}" placeholder="저장값">
     <button class="form-option-remove" type="button" aria-label="옵션 삭제" title="옵션 삭제">×</button>
   </div>`};
-  const initialFormLabel=uiLanguage==='en'&&initial.label==='항목'?'Item':initial.label;
+  const initialFormLabel=uiLanguage!=='ko'&&initial.label==='항목'?localized('Item'):initial.label;
   let controller;
   controller=showFormInsertPanel(`<div class="insert-config-grid"><label>개체 종류<select id="zz-form-type"><option value="checkbox"${selected('checkbox')}>선택 상자</option><option value="radio"${selected('radio')}>라디오 단추</option><option value="select"${selected('select')}>콤보 상자</option><option value="text"${selected('text')}>입력 상자</option><option value="button"${selected('button')}>명령 단추</option></select></label><label>표시 문구<input id="zz-form-label" value="${htmlEsc(initialFormLabel)}"></label></div>
     <div class="form-option-editor"${initial.type==='select'?'':' hidden'}>
@@ -24396,7 +24462,7 @@ async function showVersionHistory(){
   const durableSnapshot=recoveryWorkspaceSnapshot(storedSnapshot,emergencySnapshot);
   const snapshot=[durableSnapshot,retainedRecoverySnapshot].filter(item=>item?.files?.length).sort((a,b)=>(b.savedAt||0)-(a.savedAt||0))[0]||null;
   const versions=file?await zzStoreGet('versions',file.path||file.name)||[]:[];
-  const locale=uiLanguage==='en'?'en-US':'ko-KR';
+  const locale=uiLocale();
   const recoveryItem=snapshot?.files?.length
     ?`<div class="version-item version-recovery-item"><div><strong>${new Date(snapshot.savedAt).toLocaleString(locale)}</strong><small>자동 복구본 · 문서 ${snapshot.files.length}개</small></div><button class="tool primary" type="button" data-recover-workspace>전체 복원</button></div>`
     :'';
@@ -24411,14 +24477,14 @@ async function showVersionHistory(){
     if(button){
       const version=versions[Number(button.dataset.version)];
       if(version){
-        const finishBusy=beginBusyNotice(uiLanguage==='en'?'Restoring document…':'문서를 복원하는 중…',{immediate:true});
+        const finishBusy=beginBusyNotice(uiLanguage!=='ko'?localized('Restoring document…'):'문서를 복원하는 중…',{immediate:true});
         wrap.remove();await waitForBusyNoticePaint();
         try{
           await new Promise(resolve=>restoreEditor(version.text,{onRendered:resolve}));
         }finally{finishBusy()}
       }
     }else if(e.target.closest('[data-recover-workspace]')){
-      const finishBusy=beginBusyNotice(uiLanguage==='en'?'Restoring workspace…':'작업을 복원하는 중…',{immediate:true});
+      const finishBusy=beginBusyNotice(uiLanguage!=='ko'?localized('Restoring workspace…'):'작업을 복원하는 중…',{immediate:true});
       wrap.remove();await waitForBusyNoticePaint();
       try{
         if(applyWorkspaceSnapshot(snapshot)){
@@ -24431,18 +24497,18 @@ async function showVersionHistory(){
   document.body.appendChild(wrap);
 }
 async function restoreWorkspaceSession(){
-  const finishLookup=beginBusyNotice(uiLanguage==='en'?'Checking recovery data…':'복원 데이터를 확인하는 중…',{longLabel:uiLanguage==='en'?'There are many documents. Recovery data is being checked safely.':'문서가 많아 확인에 시간이 걸리고 있어요. 복구 데이터를 안전하게 확인하는 중입니다.'});
+  const finishLookup=beginBusyNotice(uiLanguage!=='ko'?localized('Checking recovery data…'):'복원 데이터를 확인하는 중…',{longLabel:uiLanguage!=='ko'?localized('There are many documents. Recovery data is being checked safely.'):'문서가 많아 확인에 시간이 걸리고 있어요. 복구 데이터를 안전하게 확인하는 중입니다.'});
   const stored=await readDurableWorkspaceSnapshot().finally(finishLookup),emergency=readEmergencyWorkspace();
   const snapshot=recoveryWorkspaceSnapshot(stored,emergency);
   // Folders/assets without a document are library metadata, not a recoverable
   // document session. Never offer a misleading "0 documents" recovery.
   if(!snapshot?.files?.length||state.files.length)return;
   retainedRecoverySnapshot=snapshot;
-  const savedDate=new Date(snapshot.savedAt),locale=uiLanguage==='en'?'en-US':'ko-KR';
+  const savedDate=new Date(snapshot.savedAt),locale=uiLocale();
   const date=savedDate.toLocaleDateString(locale),time=savedDate.toLocaleTimeString(locale);
   const dialog=await showInsertDialog('작업 복구',`<p class="recovery-summary"><span class="recovery-date">${htmlEsc(date)}</span> <span class="recovery-time">${htmlEsc(time)}</span>에 저장된 문서 <span class="recovery-count">${snapshot.files.length}개</span>를 찾았습니다.<br>복구하지 않아도 이 기록은 브라우저 저장소를 지우기 전까지 남아 있습니다.</p>`,'복구',wrap=>wrap.classList.add('recovery-dialog'));
   if(!dialog)return;
-  const finishBusy=beginBusyNotice(uiLanguage==='en'?'Restoring workspace…':'작업을 복원하는 중…',{immediate:true,longLabel:uiLanguage==='en'?'There are many documents. They are being restored safely; this may take a little longer.':'문서가 많아 예상보다 오래 걸리고 있어요. 작업을 안전하게 복구하는 중입니다.'});
+  const finishBusy=beginBusyNotice(uiLanguage!=='ko'?localized('Restoring workspace…'):'작업을 복원하는 중…',{immediate:true,longLabel:uiLanguage!=='ko'?localized('There are many documents. They are being restored safely; this may take a little longer.'):'문서가 많아 예상보다 오래 걸리고 있어요. 작업을 안전하게 복구하는 중입니다.'});
   await waitForBusyNoticePaint();
   try{
     if(applyWorkspaceSnapshot(snapshot))await waitForActivePreviewRender();
@@ -24896,7 +24962,7 @@ syncColorButtons();
 ['fmt-left','fmt-center','fmt-right'].forEach(id=>$(id).onmousedown=e=>e.preventDefault());
 $('fmt-left').onclick=()=>applyAlign('left');$('fmt-center').onclick=()=>applyAlign('center');$('fmt-right').onclick=()=>applyAlign('right');
 $('fmt-table').addEventListener('mousedown',e=>{e.preventDefault();rememberPreviewRange()});
-$('fmt-table').onclick=()=>{if(insertPreviewTable())return;insertBlock(document.documentElement.lang==='en'?'| Heading 1 | Heading 2 | Heading 3 |\n| --- | --- | --- |\n| Content | Content | Content |':'| 제목 1 | 제목 2 | 제목 3 |\n| --- | --- | --- |\n| 내용 | 내용 | 내용 |')};
+$('fmt-table').onclick=()=>{if(insertPreviewTable())return;insertBlock(uiLanguage!=='ko'?localized('| Heading 1 | Heading 2 | Heading 3 |\n| --- | --- | --- |\n| Content | Content | Content |'):'| 제목 1 | 제목 2 | 제목 3 |\n| --- | --- | --- |\n| 내용 | 내용 | 내용 |')};
 $('fmt-image').onclick=()=>{rememberPreviewRange();state.insertingImage=true;documentSplitState.pendingImagePane=documentSplitState.activePane;state.savedSelection={start:els.editor.selectionStart,end:els.editor.selectionEnd};els.imageInput.value='';els.imageInput.click()};
 $('fmt-link').onclick=insertLinkWithDialog;
 $('fmt-math').onclick=insertMathWithDialog;
