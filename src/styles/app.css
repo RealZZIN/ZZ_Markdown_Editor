@@ -2711,7 +2711,8 @@ body:not(.custom-theme) .menu > .tab[data-mode].active { background:var(--accent
 }
 .markdown-highlight {
   position: absolute;
-  inset: 0 5px 5px 0;
+  /* Same width as the textarea, otherwise the end of a long line is cut off. */
+  inset: 0 0 5px 0;
   z-index: 1;
   margin: 0;
   padding: 14px;
