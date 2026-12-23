@@ -1327,9 +1327,9 @@ function preprocessEnhancedMarkdown(source){
   // The Insert menu uses a line containing only *** as an explicit page
   // break. It remains plain Markdown in the saved file and becomes a visual
   // page boundary only while previewing or exporting.
-  text=text.replace(/^\s*\*\*\*\s*$/gm,()=>{
+  text=text.replace(/^[ \t]*\*\*\*[ \t]*$/gm,()=>{
     const token=markdownToken('PAGEBREAK',true);
-    replacements.set(token,'<div class="zz-page-break" contenteditable="false" role="separator" aria-label="쪽 나누기"><span>쪽 나누기</span></div>');
+    replacements.set(token,PAGE_BREAK_HTML);
     return token;
   });
   text=extractFormControls(text,replacements);
@@ -1497,6 +1497,7 @@ function documentLocationLabel(file){
   const parent=path.split('/').slice(0,-1).filter(Boolean).join(' / ');
   return parent?`${root} / ${parent}`:root;
 }
+const PAGE_BREAK_HTML='<div class="zz-page-break" contenteditable="false" role="separator" aria-label="쪽 나누기"><span>쪽 나누기</span></div>';
 function documentZoomValue(file){return Math.max(50,Math.min(200,Number(file?.documentZoom)||100))}
 const documentZoomFrames={primary:0,secondary:0};
 const documentZoomRestoreFrames={primary:0,secondary:0};
@@ -8638,6 +8639,26 @@ let markdownHighlightTimer=0,markdownHighlightIdle=0,pendingMarkdownHighlight=''
 function deferredEditorDelay(text,base,max){
   return Math.min(max,base+Math.floor(String(text||'').length/12000)*12);
 }
+// One element per source line, so an edit re-lays out only the lines it changed
+// instead of the whole highlighted document.
+let markdownHighlightLines=[];
+function patchMarkdownHighlight(lines){
+  const layer=els.markdownHighlight,last=lines.length-1;
+  const next=lines.map((line,index)=>index<last?`${line}\n`:line);
+  const previous=layer.childElementCount===markdownHighlightLines.length?markdownHighlightLines:[];
+  const limit=Math.min(previous.length,next.length);
+  let start=0,end=0;
+  while(start<limit&&previous[start]===next[start])start++;
+  while(end<limit-start&&previous[previous.length-1-end]===next[next.length-1-end])end++;
+  const markup=next.slice(start,next.length-end).map(line=>`<span>${line}</span>`).join('');
+  if(!previous.length)layer.innerHTML=markup;
+  else{
+    for(let count=previous.length-start-end;count>0;count--)layer.children[start].remove();
+    if(start<layer.childElementCount)layer.children[start].insertAdjacentHTML('beforebegin',markup);
+    else layer.insertAdjacentHTML('beforeend',markup);
+  }
+  markdownHighlightLines=next;
+}
 function renderMarkdownHighlight(text=els.editor.value){
   if(!els.markdownHighlight)return;
   const source=String(text||'');
@@ -8655,7 +8676,7 @@ function renderMarkdownHighlight(text=els.editor.value){
   }
   lastMarkdownHighlightText=source;
   const highlighted=source.length>MARKDOWN_HIGHLIGHT_PLAIN_THRESHOLD?htmlEsc(source):highlightMarkdownSource(source);
-  els.markdownHighlight.innerHTML=highlighted+(source.endsWith('\n')?'\n':'')||'\u200b';
+  patchMarkdownHighlight((highlighted+(source.endsWith('\n')?'\n':'')||'\u200b').split('\n'));
   syncMarkdownHighlightScroll();
 }
 function scheduleMarkdownHighlight(text=els.editor.value){
@@ -20891,6 +20912,9 @@ const SHORTCUT_DEFINITIONS=[
   {id:'tableSelectRight',name:'오른쪽 끝까지 셀 선택',description:'현재 셀부터 표의 오른쪽 끝까지 선택',defaultKey:'Ctrl+Shift+Right'},
   {id:'tableSelectUp',name:'위쪽 끝까지 셀 선택',description:'현재 셀부터 표의 위쪽 끝까지 선택',defaultKey:'Ctrl+Shift+Up'},
   {id:'tableSelectDown',name:'아래쪽 끝까지 셀 선택',description:'현재 셀부터 표의 아래쪽 끝까지 선택',defaultKey:'Ctrl+Shift+Down'},
+  {id:'pageView',name:'페이지 보기 전환',description:'종이 모양 페이지 보기를 켜거나 끄기',defaultKey:'Ctrl+Alt+P'},
+  {id:'pageOrientation',name:'용지 방향 전환',description:'선택한 문서의 세로·가로 방향 바꾸기',defaultKey:'Ctrl+Alt+O'},
+  {id:'pageBreak',name:'장 나누기',description:'편집 화면에서 현재 위치 아래에 장 나누기 삽입',defaultKey:'Ctrl+Enter'},
   {id:'previewPin',name:'미니 프리뷰 고정',description:'변환·병합 화면의 미니 프리뷰를 고정',defaultKey:'Ctrl'},
   {id:'quickEditPin',name:'빠른 편집창 고정',description:'문법 빠른 편집창을 열린 위치에 고정',defaultKey:'Ctrl'},
   {id:'splitSelectionLink',name:'분할 선택 위치 표시',description:'반대쪽 편집·보기 영역에서 선택한 내용의 위치 표시',defaultKey:'Shift'}
@@ -20901,11 +20925,14 @@ const SHORTCUT_GROUPS=[
   {id:'editing',name:'찾기·편집 기록',description:'찾기와 실행 취소·다시 실행',items:['find','replace','undo','redo']},
   {id:'format',name:'글자 서식',description:'선택한 글자의 모양과 링크 변경',items:['bold','italic','underline','link','customFormat']},
   {id:'table',name:'표 편집',description:'표의 셀 선택과 행·열 위치 변경',items:['tableMoveLeft','tableMoveRight','tableMoveUp','tableMoveDown','tableSelectLeft','tableSelectRight','tableSelectUp','tableSelectDown']},
+  {id:'page',name:'페이지',description:'페이지 보기와 장 나누기',items:['pageView','pageOrientation','pageBreak']},
   {id:'preview',name:'팝업·미리보기',description:'빠른 편집창과 미니 프리뷰 고정',items:['previewPin','quickEditPin','splitSelectionLink']}
 ];
 function shortcutConflict(id,value){
   const contextual=new Set(['previewPin','quickEditPin','splitSelectionLink']);
-  return SHORTCUT_DEFINITIONS.find(item=>item.id!==id&&shortcutSettings[item.id]===value&&!(contextual.has(id)&&contextual.has(item.id)));
+  // Run-selection works on the convert and merge lists, page break only while editing.
+  const separateScreens=new Set(['runSelection','pageBreak']);
+  return SHORTCUT_DEFINITIONS.find(item=>item.id!==id&&shortcutSettings[item.id]===value&&!(contextual.has(id)&&contextual.has(item.id))&&!(separateScreens.has(id)&&separateScreens.has(item.id)));
 }
 function loadShortcutSettings(){
   let saved={};try{saved=JSON.parse(localStorage.getItem(SHORTCUT_SETTINGS_KEY)||'{}')||{}}catch{}
@@ -21119,7 +21146,7 @@ function closeGuideModal(wrap){
   wrap.remove();
 }
 const EN_TEXT={
-  '달력 설정':'Calendar','장 경계선':'Page lines','A4 높이마다 선을 표시합니다. PDF 저장은 장을 따로 나누므로 위치가 다를 수 있습니다.':'Draws a line at each A4 height. PDF export paginates on its own, so breaks may differ.','A4 높이 표시 · 인쇄 결과와 다를 수 있습니다.':'Marks A4 height · may differ from print.','구분선':'Dividers','한 문서':'Single document','두 문서':'Two documents',
+  '달력 설정':'Calendar','장 경계선':'Page lines','A4 높이마다 선을 표시합니다. PDF 저장은 장을 따로 나누므로 위치가 다를 수 있습니다.':'Draws a line at each A4 height. PDF export paginates on its own, so breaks may differ.','A4 높이 표시 · 인쇄 결과와 다를 수 있습니다.':'Marks A4 height · may differ from print.','페이지 보기 전환':'Toggle page view','종이 모양 페이지 보기를 켜거나 끄기':'Turn paper page view on or off','용지 방향 전환':'Toggle orientation','선택한 문서의 세로·가로 방향 바꾸기':'Switch the selected document between portrait and landscape','장 나누기':'Page break','편집 화면에서 현재 위치 아래에 장 나누기 삽입':'Insert a page break below the current line','페이지':'Page','페이지 보기와 장 나누기':'Page view and page breaks','구분선':'Dividers','한 문서':'Single document','두 문서':'Two documents',
   '데이터 앞의 빈 행·열까지 A1부터 보여줍니다. 삽입할 범위는 바뀌지 않습니다.':'Show empty rows and columns before the data, starting at A1. The inserted range does not change.','끔':'Off','켬':'On',
   '분할 및 병합':'Split & merge','분할 및 병합 작업':'Split and merge tasks','문서 분할':'Split document','문서 병합':'Merge documents','원본 문서':'Source document','분할할 문서':'Document to split','분할할 파일':'Files to split','분할 결과':'Split results','분할 지점을 추가하세요.':'Add split points.','분할 위치':'Split points','텍스트나 개체를 누르면 그 뒤에서 나뉩니다.':'Click text or an object to split after it.','이 개체 뒤에서 분할':'Split after this object','저장할 문서':'Documents to save','파일 형식':'File format','ZIP으로 묶어서 저장':'Save in a ZIP','끄면 문서를 각각 저장합니다.':'Turn off to save each document separately.','분할 문서 저장':'Save split documents','분할 저장':'Save split files','분할할 문서를 먼저 열어 주세요.':'Open a document to split first.','분할할 MD 파일이 없습니다.':'No Markdown files to split.','일치하는 문서가 없습니다.':'No matching documents.','분할 문서명 검색':'Search documents to split','분할 영역 너비 조절':'Resize split panels','열린 문서가 없습니다.':'No document is open.','분할할 문서의 내용을 확인해 주세요.':'Check the contents of the document to split.','분할 저장 설정':'Split export settings','잘린 문서의 파일 형식과 저장 방식을 정합니다.':'Choose the file format and save method for split documents.','편집 가능한 MD 파일로 저장합니다.':'Save as editable Markdown files.','같은 PDF 설정으로 문서마다 인쇄 창을 엽니다.':'Open a print dialog for each document using the same PDF settings.','PDF 저장 안내':'PDF export notice','브라우저 인쇄로 만드는 PDF는 ZIP에 바로 담을 수 없습니다. ZIP 선택을 끄고 PDF를 각각 저장해 주세요.':'PDFs created through browser printing cannot be placed directly in a ZIP. Turn off ZIP and save each PDF separately.',
   '설정 백업 파일 도움말':'Settings backup file help',
@@ -22846,7 +22873,7 @@ async function insertDocumentEmbed(){
 }
 $('ins-hr').onclick=()=>{if(insertPreviewBlockBelow('<hr>'))return;insertBlockBelowSelection('---')};
 $('ins-br').onclick=()=>{if(insertPreviewBlockBelow('<br>'))return;insertBlockBelowSelection('<br>')};
-$('ins-pagebreak').onclick=()=>{if(insertPreviewBlockBelow('<hr>'))return;insertBlockBelowSelection('***')};
+$('ins-pagebreak').onclick=()=>{if(insertPreviewBlockBelow(PAGE_BREAK_HTML))return;insertBlockBelowSelection('***')};
 $('ins-quote').onclick=()=>applyQuote(1);
 $('ins-quote2').onclick=()=>applyQuote(2);
 $('ins-footnote').onclick=insertFootnote;
@@ -24556,6 +24583,18 @@ window.addEventListener('keydown',e=>{
     list.querySelectorAll('input[type="checkbox"]').forEach(input=>input.checked=true);updateConvertPreview();return;
   }
   if(!command)return;
+  if(state.mode==='edit'&&shortcutMatches(e,'pageBreak')){
+    consume();if(e.repeat)return;
+    if(target===els.editor)insertBlockBelowSelection('***');
+    else if(els.preview.contains(target)){rememberPreviewRange();insertPreviewBlockBelow(PAGE_BREAK_HTML);syncFromPreview()}
+    return;
+  }
+  if(command==='pageView'){consume();if(!e.repeat&&state.mode==='edit')$('enable-document-page-view').click();return}
+  if(command==='pageOrientation'){
+    consume();if(e.repeat||state.mode!=='edit')return;
+    const select=$('document-page-orientation');
+    select.value=select.value==='landscape'?'portrait':'landscape';select.onchange({target:select});return;
+  }
   if(command==='save'||command==='saveAs'){consume();if(e.repeat)return;command==='saveAs'&&state.mode==='edit'?shortcutSaveAs():shortcutSaveResult();return}
   if(command==='open'){consume();if(!e.repeat)pickSidebarUpload();return}
   if(command==='runSelection'&&list){consume();if(!e.repeat)(state.mode==='merge'?mergeSelected():runSelectedConvert());return}
