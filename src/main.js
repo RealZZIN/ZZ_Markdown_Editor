@@ -29,6 +29,8 @@ if(!uiLanguage){
 if(uiLanguage!=='ko'&&uiLanguage!=='en'){
   try{await loadLanguage(uiLanguage)}catch{uiLanguage='en'}
 }
+// index.html hides its Korean markup for readers of other languages until the text is translated.
+function revealInterface(){document.documentElement.style.removeProperty('visibility')}
 function uiLocale(){return uiLanguage==='ko'?'ko-KR':uiLanguage==='en'?'en-US':uiLanguage}
 const GLASS_EFFECT_KEY='zz-glass-effect-enabled-v1';
 let glassEffectEnabled=localStorage.getItem(GLASS_EFFECT_KEY)==='1';
@@ -129,6 +131,10 @@ function installMobilePreviewScrollDrag(preview){
   window.addEventListener('resize',schedule,{passive:true});
   schedule();
 }
+// iOS zooms the whole page when a field below 16px takes focus. Capping the initial scale
+// stops that jump there and leaves pinch zoom working; other platforms are untouched.
+if(/iP(hone|ad|od)/.test(navigator.userAgent)||navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1)
+  document.querySelector('meta[name="viewport"]')?.setAttribute('content','width=device-width, initial-scale=1.0, maximum-scale=1');
 const mobilePreviewMedia=matchMedia('(max-width:860px)');
 let activePreviewTableCell=null;
 const documentSplitState={activePane:'primary',secondaryFile:null,secondaryView:localStorage.getItem('md-secondary-edit-view')||'both',secondaryTimer:0,secondaryHistoryTimer:0,secondaryHistoryFile:null,secondaryRenderFrame:0,maximizedPane:null,secondarySelection:{start:0,end:0},secondarySurface:'editor',secondaryPreviewRange:null,secondaryPendingInsertionContext:null,pendingImagePane:'primary'};
@@ -554,7 +560,8 @@ function applyTheme(theme){
   });
   localStorage.setItem('md-theme',theme);
   applyGlassEffect();
-  updateThemeFavicon();
+  // Reading the colours here would style the old content once more before it is replaced.
+  requestAnimationFrame(updateThemeFavicon);
   rerenderForTheme();
 }
 function imageKeyVariants(value){
@@ -1525,15 +1532,17 @@ const documentZoomRestoreFrames={primary:0,secondary:0};
 const documentZoomScrollRatios={primary:0,secondary:0};
 // Paper keeps its A4 layout width (96dpi) and is scaled down to the pane, so
 // portrait and landscape differ and lines wrap the same at every pane size.
-function fitDocumentPaper(preview){
-  if(!preview?.clientWidth)return;
+function fitDocumentPaper(preview,turningOn=false){
+  // Only page view reads these values, and writing them restyles the whole document.
+  if(!turningOn&&!document.body.classList.contains('document-page-view')||!preview?.clientWidth)return;
+  const width=preview.clientWidth;
   const paper=preview.closest('.document-pane.page-landscape')?1123:794;
   // Narrow (split) panes give less room to the gray margin around the paper.
-  const edge=preview.clientWidth<900?10:24;
-  const fit=Math.min(1,Math.max(.2,(preview.clientWidth-edge*2)/paper));
+  const edge=width<900?10:24;
+  const fit=Math.min(1,Math.max(.2,(width-edge*2)/paper));
   preview.style.setProperty('--paper-edge',`${edge}px`);
   // CSS percentages would include the scrollbar; the sheet is centred in the visible width.
-  preview.style.setProperty('--pane-width',`${preview.clientWidth}px`);
+  preview.style.setProperty('--pane-width',`${width}px`);
   schedulePagination(preview);
   preview.style.setProperty('--page-fit',fit.toFixed(4));
 }
@@ -1550,7 +1559,8 @@ function documentPageSettings(file){
 const PAGE_MARGIN_Y=96,PAGE_GAP=24;
 const pagedStyles=new WeakMap(),pagedLayouts=new WeakMap(),pagedFrames=new WeakMap(),pagedTimers=new WeakMap();
 function previewIsPaged(preview){
-  return !!preview?.clientWidth&&document.body.classList.contains('document-page-view')&&document.body.classList.contains('document-page-guides')&&!!preview.closest('.document-pane.page-columns-1');
+  // The width comes last because reading it forces a layout.
+  return document.body.classList.contains('document-page-view')&&document.body.classList.contains('document-page-guides')&&!!preview?.closest('.document-pane.page-columns-1')&&!!preview.clientWidth;
 }
 function pagedPath(preview,element){
   const steps=[];
@@ -8918,7 +8928,7 @@ function scheduleMarkdownHighlight(text=els.editor.value){
 }
 function syncMarkdownHighlightScroll(){
   if(!els.markdownHighlight)return;
-  if(els.editor.value&&!els.markdownHighlight.textContent&&!els.editor.closest('.markdown-editor-layer')?.classList.contains('source-highlight-disabled')){
+  if(els.editor.value&&!els.markdownHighlight.firstChild&&!els.editor.closest('.markdown-editor-layer')?.classList.contains('source-highlight-disabled')){
     lastMarkdownHighlightText='';
     renderMarkdownHighlight(els.editor.value);
     return;
@@ -20901,7 +20911,7 @@ const pageLayoutPanelHtml=`
   <div class="page-layout-panel-head"><strong>페이지 설정</strong><small id="page-layout-target"></small><small>Markdown 파일에는 저장되지 않습니다.</small></div>
   <label title="문서 내용을 종이 크기의 페이지로 보여줍니다."><span><b>페이지 보기</b><small>종이 크기와 여백을 표시합니다.</small></span><input type="checkbox" id="enable-document-page-view"></label>
   <label><span><b>장 단위로 나누기</b><small>넘치는 내용을 다음 장으로 옮깁니다. PDF도 같게 나뉩니다. 1단에서 사용할 수 있습니다.</small></span><input type="checkbox" id="enable-document-page-guides"></label>
-  <label><span><b>문단 사이 장 나누기</b><small>문단 사이에 마우스를 올리면 버튼이 나타납니다.</small></span><input type="checkbox" id="enable-page-break-hover"></label>
+  <label><span><b>문단 사이 장 나누기</b><small>${matchMedia('(hover:none)').matches?'문단 사이를 누르면 버튼이 나타납니다.':'문단 사이에 마우스를 올리면 버튼이 나타납니다.'}</small></span><input type="checkbox" id="enable-page-break-hover"></label>
   <label><span><b>용지 방향</b><small>가로에서는 분할 화면을 위아래로 배치합니다.</small></span><select id="document-page-orientation" aria-label="용지 방향"><option value="portrait">세로</option><option value="landscape">가로</option></select></label>
   <label><span><b>본문 단</b><small>페이지 안의 본문을 최대 네 단으로 나눕니다.</small></span><select id="document-page-columns" aria-label="본문 단 수"><option value="1">1단</option><option value="2">2단</option><option value="3">3단</option><option value="4">4단</option></select></label>
 </div>`;
@@ -21187,7 +21197,7 @@ function findPageBreakBoundary(preview,y){
   return null;
 }
 function showPageBreakHover(event){
-  if(!pageBreakHoverEnabled||event.buttons||event.pointerType==='touch'||!document.body.classList.contains('document-page-view')||tblResizeDrag)return hidePageBreakHover();
+  if(!pageBreakHoverEnabled||event.buttons||event.pointerType==='touch'&&event.type!=='click'||!document.body.classList.contains('document-page-view')||tblResizeDrag)return hidePageBreakHover();
   const preview=event.currentTarget,{clientY}=event;
   if(pageBreakHoverFrame)return;
   pageBreakHoverFrame=requestAnimationFrame(()=>{
@@ -21205,12 +21215,15 @@ function showPageBreakHover(event){
 [els.preview,els.secondaryPreview].forEach(preview=>{
   if(!preview)return;
   preview.addEventListener('pointermove',showPageBreakHover,{passive:true});
-  preview.addEventListener('pointerleave',event=>{if(!pageBreakHover.contains(event.relatedTarget))hidePageBreakHover()});
+  preview.addEventListener('pointerleave',event=>{if(event.pointerType!=='touch'&&!pageBreakHover.contains(event.relatedTarget))hidePageBreakHover()});
   preview.addEventListener('pointerdown',hidePageBreakHover);
+  // Touch has no hover, so a tap between two paragraphs shows the same button.
+  preview.addEventListener('click',event=>{if(event.pointerType==='touch')showPageBreakHover(event)});
   preview.addEventListener('scroll',hidePageBreakHover,{passive:true});
 });
 document.addEventListener('keydown',hidePageBreakHover,true);
-pageBreakHover.addEventListener('pointerleave',hidePageBreakHover);
+// A finger leaves as soon as it is lifted, before the click arrives.
+pageBreakHover.addEventListener('pointerleave',event=>{if(event.pointerType!=='touch')hidePageBreakHover()});
 pageBreakHover.firstElementChild.addEventListener('pointerdown',event=>event.preventDefault());
 pageBreakHover.firstElementChild.onclick=()=>{
   const target=pageBreakHoverTarget;hidePageBreakHover();
@@ -21227,7 +21240,7 @@ $('document-page-orientation').value=documentPageOrientation;
 $('document-page-columns').value=String(documentPageColumns);
 $('enable-heading-fold').checked=headingFoldEnabled;
 $('enable-divider-fold').checked=dividerFoldEnabled;
-$('enable-document-page-view').onchange=e=>{documentPageViewEnabled=e.target.checked;applyDocumentPageView();paginateAllPreviews()};
+$('enable-document-page-view').onchange=e=>{documentPageViewEnabled=e.target.checked;if(documentPageViewEnabled)[els.secondaryPreview,els.preview].forEach(preview=>fitDocumentPaper(preview,true));applyDocumentPageView();paginateAllPreviews()};
 $('document-page-orientation').onchange=e=>setActiveDocumentPageSetting('pageOrientation',e.target.value==='landscape'?'landscape':'portrait');
 $('document-page-columns').onchange=e=>setActiveDocumentPageSetting('pageColumns',Math.max(1,Math.min(4,Number(e.target.value)||1)));
 $('enable-heading-fold').onchange=e=>{headingFoldEnabled=e.target.checked;localStorage.setItem('md-option-heading-fold',headingFoldEnabled?'1':'0');renderMarkdown(els.editor.value);if(documentSplitState.secondaryFile){els.secondaryPreview._zzRenderText=null;renderSecondaryPreview({defer:true})}};
@@ -21635,7 +21648,7 @@ function closeGuideModal(wrap){
   wrap.remove();
 }
 const EN_TEXT={
-  '달력 설정':'Calendar','장 단위로 나누기':'Split into pages','넘치는 내용을 다음 장으로 옮깁니다. PDF도 같게 나뉩니다. 1단에서 사용할 수 있습니다.':'Moves overflowing content to the next page. The PDF breaks at the same places. Works with one column.','한 장에 다 들어가지 않는 문단, 이미지, 표의 행을 다음 장으로 옮깁니다.':'Moves paragraphs, images and table rows that do not fit to the next page.','문단 사이 장 나누기':'Break between paragraphs','문단 사이에 마우스를 올리면 버튼이 나타납니다.':'Shows a button when you point between paragraphs.','버튼을 누르면 그 아래 내용이 새 장에서 시작합니다. 나눈 자리에 다시 마우스를 올리면 해제할 수 있습니다.':'Click the button to start a new page there. Point at the break again to remove it.','나누기 해제':'Remove break','Markdown 파일에는 저장되지 않습니다.':'Not saved in the Markdown file.','페이지 보기 전환':'Toggle page view','종이 모양 페이지 보기를 켜거나 끄기':'Turn paper page view on or off','용지 방향 전환':'Toggle orientation','선택한 문서의 세로·가로 방향 바꾸기':'Switch the selected document between portrait and landscape','장 나누기':'Page break','편집 화면에서 현재 위치 아래에 장 나누기 삽입':'Insert a page break below the current line','페이지':'Page','페이지 보기와 장 나누기':'Page view and page breaks','구분선':'Dividers','한 문서':'Single document','두 문서':'Two documents',
+  '달력 설정':'Calendar','장 단위로 나누기':'Split into pages','넘치는 내용을 다음 장으로 옮깁니다. PDF도 같게 나뉩니다. 1단에서 사용할 수 있습니다.':'Moves overflowing content to the next page. The PDF breaks at the same places. Works with one column.','한 장에 다 들어가지 않는 문단, 이미지, 표의 행을 다음 장으로 옮깁니다.':'Moves paragraphs, images and table rows that do not fit to the next page.','문단 사이 장 나누기':'Break between paragraphs','문단 사이에 마우스를 올리면 버튼이 나타납니다.':'Shows a button when you point between paragraphs.','문단 사이를 누르면 버튼이 나타납니다.':'Shows a button when you tap between paragraphs.','버튼을 누르면 그 아래 내용이 새 장에서 시작합니다. 나눈 자리에 다시 마우스를 올리면 해제할 수 있습니다.':'Click the button to start a new page there. Point at the break again to remove it.','나누기 해제':'Remove break','Markdown 파일에는 저장되지 않습니다.':'Not saved in the Markdown file.','페이지 보기 전환':'Toggle page view','종이 모양 페이지 보기를 켜거나 끄기':'Turn paper page view on or off','용지 방향 전환':'Toggle orientation','선택한 문서의 세로·가로 방향 바꾸기':'Switch the selected document between portrait and landscape','장 나누기':'Page break','편집 화면에서 현재 위치 아래에 장 나누기 삽입':'Insert a page break below the current line','페이지':'Page','페이지 보기와 장 나누기':'Page view and page breaks','구분선':'Dividers','한 문서':'Single document','두 문서':'Two documents',
   '데이터 앞의 빈 행·열까지 A1부터 보여줍니다. 삽입할 범위는 바뀌지 않습니다.':'Show empty rows and columns before the data, starting at A1. The inserted range does not change.','끔':'Off','켬':'On',
   '분할 및 병합':'Split & merge','분할 및 병합 작업':'Split and merge tasks','문서 분할':'Split document','문서 병합':'Merge documents','원본 문서':'Source document','분할할 문서':'Document to split','분할할 파일':'Files to split','분할 결과':'Split results','분할 지점을 추가하세요.':'Add split points.','분할 위치':'Split points','텍스트나 개체를 누르면 그 뒤에서 나뉩니다.':'Click text or an object to split after it.','이 개체 뒤에서 분할':'Split after this object','저장할 문서':'Documents to save','파일 형식':'File format','ZIP으로 묶어서 저장':'Save in a ZIP','끄면 문서를 각각 저장합니다.':'Turn off to save each document separately.','분할 문서 저장':'Save split documents','분할 저장':'Save split files','분할할 문서를 먼저 열어 주세요.':'Open a document to split first.','분할할 MD 파일이 없습니다.':'No Markdown files to split.','일치하는 문서가 없습니다.':'No matching documents.','분할 문서명 검색':'Search documents to split','분할 영역 너비 조절':'Resize split panels','열린 문서가 없습니다.':'No document is open.','분할할 문서의 내용을 확인해 주세요.':'Check the contents of the document to split.','분할 저장 설정':'Split export settings','잘린 문서의 파일 형식과 저장 방식을 정합니다.':'Choose the file format and save method for split documents.','편집 가능한 MD 파일로 저장합니다.':'Save as editable Markdown files.','같은 PDF 설정으로 문서마다 인쇄 창을 엽니다.':'Open a print dialog for each document using the same PDF settings.','PDF 저장 안내':'PDF export notice','브라우저 인쇄로 만드는 PDF는 ZIP에 바로 담을 수 없습니다. ZIP 선택을 끄고 PDF를 각각 저장해 주세요.':'PDFs created through browser printing cannot be placed directly in a ZIP. Turn off ZIP and save each PDF separately.',
   '설정 백업 파일 도움말':'Settings backup file help',
@@ -22391,9 +22404,17 @@ function languageSearchText(language){
   return foldSearchText(names.join('\n'));
 }
 function foldSearchText(text){return text.normalize('NFKD').replace(/\p{M}/gu,'').normalize('NFC').toLocaleLowerCase()}
+const OTHER_LANGUAGES_OPEN_KEY='zz-other-languages-open-v1';
 function bindLanguageSettings(wrap){
   const search=wrap.querySelector('[data-language-search]'),list=wrap.querySelector('[data-language-list]');
+  const toggle=wrap.querySelector('[data-other-language-toggle]'),body=wrap.querySelector('#app-settings-other-language-body'),current=wrap.querySelector('[data-other-language-current]');
+  const setExpanded=value=>{toggle.setAttribute('aria-expanded',String(value));body.hidden=!value};
+  const stored=localStorage.getItem(OTHER_LANGUAGES_OPEN_KEY);
+  setExpanded(stored?stored==='1':OTHER_LANGUAGES.some(language=>language.code===uiLanguage));
+  toggle.onclick=()=>{const value=body.hidden;setExpanded(value);localStorage.setItem(OTHER_LANGUAGES_OPEN_KEY,value?'1':'0')};
   const render=()=>{
+    const selected=OTHER_LANGUAGES.find(language=>language.code===uiLanguage);
+    current.lang=selected?.code||'';current.textContent=selected?.name||'';
     const query=foldSearchText(search.value.trim());
     const visible=OTHER_LANGUAGES.filter(language=>!query||languageSearchText(language).includes(query));
     list.replaceChildren(...visible.map(language=>{
@@ -22413,7 +22434,7 @@ function bindLanguageSettings(wrap){
   };
   wrap.querySelectorAll('[data-ui-language]').forEach(button=>button.onclick=()=>choose(button.dataset.uiLanguage));
   search.oninput=render;
-  wrap.querySelector('.app-settings-other-language').onkeydown=event=>{
+  body.onkeydown=event=>{
     const options=[...list.querySelectorAll('button')],index=options.indexOf(document.activeElement);
     if(event.key==='Enter'&&event.target===search&&search.value.trim()&&options.length){event.preventDefault();event.stopPropagation();options[0].click();return}
     if(event.key!=='ArrowDown'&&event.key!=='ArrowUp')return;
@@ -22441,8 +22462,11 @@ async function showAppSettings(initialCategory='general'){
         <button type="button" data-ui-language="en" class="${uiLanguage==='en'?'active':''}">English</button>
       </div>
       <div class="app-settings-other-language">
-        <label>다른 언어<input type="search" data-language-search placeholder="언어 또는 나라 검색" autocomplete="off" spellcheck="false"></label>
-        <div class="app-settings-language-list" data-language-list role="listbox" aria-label="다른 언어"></div>
+        <button type="button" class="app-settings-group-toggle" data-other-language-toggle aria-controls="app-settings-other-language-body"><i aria-hidden="true"></i><span>다른 언어</span><small data-other-language-current></small></button>
+        <div id="app-settings-other-language-body">
+          <input type="search" data-language-search placeholder="언어 또는 나라 검색" aria-label="언어 또는 나라 검색" autocomplete="off" spellcheck="false">
+          <div class="app-settings-language-list" data-language-list role="listbox" aria-label="다른 언어"></div>
+        </div>
       </div>
     </section>
     <section class="app-settings-group" data-settings-panel="document" data-settings-section="document-defaults" ${settingsCategory==='document'?'':'hidden'}><h4>기본 서식</h4>
@@ -22619,6 +22643,13 @@ async function showAppSettings(initialCategory='general'){
   wrap.querySelector('[data-theme-settings]').onclick=event=>{event.stopPropagation();closeGuideModal(wrap);showMobileThemeSettings()};
   wrap.querySelector('[data-glass-effect]').onchange=event=>{glassEffectEnabled=event.target.checked;localStorage.setItem(GLASS_EFFECT_KEY,glassEffectEnabled?'1':'0');applyGlassEffect()};
   wrap.querySelector('[data-settings-close]').onclick=()=>closeGuideModal(wrap);
+  const onKey=event=>{
+    if(!wrap.isConnected){document.removeEventListener('keydown',onKey);return}
+    if(event.key!=='Escape'||event.defaultPrevented||event.__zzFeatureGuideClosed||event.target.matches?.('input[type="search"]')&&event.target.value)return;
+    if([...document.querySelectorAll('.modal-backdrop:not([hidden])')].at(-1)!==wrap)return;
+    event.preventDefault();document.removeEventListener('keydown',onKey);closeGuideModal(wrap);
+  };
+  document.addEventListener('keydown',onKey);
   wrap.addEventListener('click',event=>{if(event.target===wrap)closeGuideModal(wrap)});
   document.body.appendChild(wrap);
 }
@@ -25403,6 +25434,7 @@ setLineNumbers($('enable-line-numbers').checked);
 setSwapPanes($('enable-swap-panes').checked);
 applyTheme(state.theme);syncCustomThemePanel();setMode('convert',true);renderAll();updateHomeConvert();state.history=[els.editor.value];state.savedText=els.editor.value;renderAllSwatches();updateUndoRedoButtons();updateLineNumbers();translateUi();
 refreshShortcutHints();
+revealInterface();
 setTimeout(async()=>{
   await restoreWorkspaceSession();
   if(featureGuideEnabled&&localStorage.getItem(FEATURE_GUIDE_WELCOME_KEY)==='1')scheduleModeGuideWelcome('home');

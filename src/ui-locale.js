@@ -11,7 +11,10 @@ export const OTHER_LANGUAGES=[
   {code:'fr',name:'Français',regions:['FR','CA','BE','CH','LU','MC','SN','CI','CM','CD','MA','DZ','TN']},
   {code:'de',name:'Deutsch',regions:['DE','AT','CH','LI','LU']},
   {code:'pt-BR',name:'Português (Brasil)',regions:['BR','PT','AO','MZ']},
-  {code:'vi',name:'Tiếng Việt',regions:['VN']}
+  {code:'vi',name:'Tiếng Việt',regions:['VN']},
+  {code:'id',name:'Bahasa Indonesia',regions:['ID']},
+  {code:'tr',name:'Türkçe',regions:['TR','CY']},
+  {code:'it',name:'Italiano',regions:['IT','SM','VA','CH']}
 ];
 // "Simplified Chinese" rather than "Chinese (China)".
 export function languageName(code,locale){

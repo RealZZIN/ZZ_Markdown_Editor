@@ -1532,6 +1532,7 @@
 "Show the document as paper-sized pages.":"Affiche le document en pages au format du papier.",
 "Show the selected content location in the other Edit or View pane":"Affiche l’emplacement du contenu sélectionné dans l’autre volet",
 "Shows a button when you point between paragraphs.":"Affiche un bouton lorsque vous pointez entre deux paragraphes.",
+"Shows a button when you tap between paragraphs.":"Affiche un bouton quand vous touchez entre deux paragraphes.",
 "Shows a small source editor after you hover over Preview text for the selected delay.":"Affiche un petit éditeur de source après survol du texte de l’aperçu pendant le délai choisi.",
 "Shows a thin divider below heading levels 1 and 2 in Preview.":"Affiche un trait fin sous les titres de niveaux 1 et 2 dans l’aperçu.",
 "Shows cells with gaps between them.":"Affiche les cellules avec un espace entre elles.",

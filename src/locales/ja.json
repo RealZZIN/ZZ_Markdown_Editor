@@ -1532,6 +1532,7 @@
 "Show the document as paper-sized pages.":"文書を用紙サイズのページで表示します。",
 "Show the selected content location in the other Edit or View pane":"選択した内容の位置を、もう一方の編集・プレビュー画面に表示",
 "Shows a button when you point between paragraphs.":"段落の間にマウスを合わせるとボタンを表示します。",
+"Shows a button when you tap between paragraphs.":"段落の間をタップするとボタンが表示されます。",
 "Shows a small source editor after you hover over Preview text for the selected delay.":"プレビューのテキストに設定した時間だけマウスを合わせると、小さな原文エディターを表示します。",
 "Shows a thin divider below heading levels 1 and 2 in Preview.":"プレビューで見出し1と見出し2の下に細い区切り線を表示します。",
 "Shows cells with gaps between them.":"セルの間をあけて表示します。",

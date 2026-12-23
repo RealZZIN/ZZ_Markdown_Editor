@@ -45,6 +45,11 @@ html, body { height: 100%; }
   scrollbar-width: thin;
   scrollbar-color: rgba(0,0,0,.12) transparent;
 }
+/* Pretendard has kana but no kanji or hanzi, so one word would mix two fonts
+   and two weights. These languages start from a complete system font. */
+[lang="ja"] { --font:'Hiragino Sans','Yu Gothic UI','Meiryo',Pretendard,'Noto Sans CJK JP','Noto Sans JP',sans-serif; }
+[lang="zh-CN"] { --font:'PingFang SC','Microsoft YaHei UI','Microsoft YaHei',Pretendard,'Noto Sans CJK SC','Noto Sans SC',sans-serif; }
+[lang="zh-TW"] { --font:'PingFang TC','Microsoft JhengHei UI','Microsoft JhengHei',Pretendard,'Noto Sans CJK TC','Noto Sans TC',sans-serif; }
 body.dark {
   --bg:    #212120;
   --white: #2a2a28;
@@ -3923,200 +3928,6 @@ body.custom-theme .math-template-search::placeholder { color:color-mix(in srgb,v
   padding: 20px;
 }
 
-/* Liquid glass stays on application chrome. Document canvases and authored
-   content keep their normal opaque surfaces. */
-body.glass-effect {
-  background:#15171d;
-}
-body.glass-effect .app {
-  background:
-    radial-gradient(760px 560px at -6% 4%,rgba(55,219,235,.28),transparent 64%),
-    radial-gradient(720px 560px at 104% 2%,rgba(151,91,246,.25),transparent 66%),
-    radial-gradient(620px 440px at 54% 108%,rgba(40,132,255,.17),transparent 70%),
-    #1b1d25;
-  background-attachment:fixed;
-}
-body.glass-effect .workspace {
-  background:rgba(22,24,31,.58)!important;
-}
-body.glass-effect .sidebar,
-body.glass-effect .top,
-body.glass-effect .toolbar,
-body.glass-effect .document-pane-head,
-body.glass-effect .modal-card,
-body.glass-effect .file-context-menu,
-body.glass-effect .tb-menu,
-body.glass-effect .app-settings-card,
-body.glass-effect :is(.home-convert-workflow,.home-start-card,.home-merge-workflow,.box,.document-pane,.merge-order-dialog-card) {
-  background:
-    linear-gradient(135deg,rgba(255,255,255,.16),rgba(255,255,255,.035) 38%,rgba(90,178,255,.055) 72%,rgba(255,255,255,.02)),
-    rgba(27,30,40,.86);
-  border-color:rgba(255,255,255,.2);
-  -webkit-backdrop-filter:blur(30px) saturate(165%);
-  backdrop-filter:blur(30px) saturate(165%);
-  box-shadow:0 22px 54px rgba(0,0,0,.24),inset 0 1px 0 rgba(255,255,255,.25),inset 0 -1px 0 rgba(255,255,255,.045);
-}
-body.glass-effect .sidebar { background:rgba(29,31,40,.7); }
-body.glass-effect .top { background:rgba(30,32,41,.62); }
-body.glass-effect .toolbar { background:rgba(25,27,35,.48);box-shadow:inset 0 1px 0 rgba(255,255,255,.07),inset 0 -1px 0 rgba(255,255,255,.08); }
-body.glass-effect .document-pane-head { background:rgba(45,47,58,.56); }
-body.glass-effect .sidebar-root-group > .folder-title,
-body.glass-effect .file-item,
-body.glass-effect :is(.home-convert-drop,.home-source-summary,.home-output-field,.home-merge-empty,.convert-row,.merge-search) {
-  background:linear-gradient(135deg,rgba(255,255,255,.105),rgba(255,255,255,.025)),rgba(15,18,26,.34);
-  border-color:rgba(255,255,255,.12);
-  -webkit-backdrop-filter:blur(18px) saturate(145%);
-  backdrop-filter:blur(18px) saturate(145%);
-  box-shadow:inset 0 1px 0 rgba(255,255,255,.12),0 8px 24px rgba(0,0,0,.08);
-}
-body.glass-effect .sidebar-file-search { background:rgba(17,19,26,.3);border-color:rgba(255,255,255,.14);-webkit-backdrop-filter:blur(18px);backdrop-filter:blur(18px); }
-/* Keep viewport-positioned menus anchored to the viewport. Applying a
-   backdrop filter to their ancestors creates a new fixed-position containing
-   block and moves format menus, warnings, and contextual popovers. */
-body.glass-effect :is(.sidebar,.top,.toolbar,.document-pane-head,.modal-card,.file-context-menu,.tb-menu,.app-settings-card,.home-convert-workflow,.home-start-card,.home-merge-workflow,.box,.document-pane,.merge-order-dialog-card,.sidebar-root-group > .folder-title,.file-item,.home-convert-drop,.home-source-summary,.home-output-field,.home-merge-empty,.convert-row,.merge-search,.sidebar-file-search) {
-  -webkit-backdrop-filter:none;
-  backdrop-filter:none;
-}
-body.glass-effect :is(.new-document-shell,.table-template-card,.custom-format-panel,.feature-guide-popover,.sheet-insert-dialog) {
-  background:linear-gradient(135deg,rgba(255,255,255,.14),rgba(255,255,255,.025) 42%,rgba(89,175,255,.045)),rgba(27,30,40,.94);
-  border-color:rgba(255,255,255,.2);
-  box-shadow:0 24px 64px rgba(0,0,0,.3),inset 0 1px 0 rgba(255,255,255,.22);
-}
-body.glass-effect :is(.new-document-shell > header,.new-document-toolbar,.new-document-shell > footer,.new-document-body > aside,.table-template-head,.table-template-controls,.table-template-foot,.custom-format-panel-head) {
-  background:linear-gradient(135deg,rgba(255,255,255,.09),rgba(255,255,255,.018)),rgba(18,21,29,.91);
-  border-color:rgba(255,255,255,.12);
-}
-body.glass-effect :is(.new-document-template-thumb,.table-template-option,.feature-guide-example,.app-settings-group,.sheet-range-picker,.sheet-import-options) {
-  background:linear-gradient(145deg,rgba(255,255,255,.085),rgba(255,255,255,.018)),rgba(16,19,27,.88);
-  border-color:rgba(255,255,255,.14);
-  box-shadow:inset 0 1px 0 rgba(255,255,255,.11);
-}
-body.glass-effect .document-split:is(.has-no-document,.has-empty-document) :is(.editor-box,.preview-box,.secondary-editor-box,.secondary-preview-box) {
-  background:rgba(24,26,34,.74);
-  border-color:rgba(255,255,255,.1);
-}
-body.glass-effect:not(.dark) {
-  background:#f6f8fb;
-}
-body.glass-effect:not(.dark) .app {
-  background:
-    radial-gradient(700px 460px at -8% -6%,rgba(255,255,255,.98),transparent 66%),
-    radial-gradient(680px 440px at 108% 0%,rgba(232,245,255,.42),transparent 70%),
-    linear-gradient(145deg,#f9fbfd,#f3f7fb 72%);
-}
-body.glass-effect:not(.dark) .workspace { background:rgba(255,255,255,.34)!important; }
-body.glass-effect:not(.dark) :is(.sidebar,.top,.toolbar,.document-pane-head,.modal-card,.file-context-menu,.tb-menu,.app-settings-card,.home-convert-workflow,.home-start-card,.home-merge-workflow,.box,.document-pane,.merge-order-dialog-card) {
-  background:
-    linear-gradient(145deg,rgba(255,255,255,.94),rgba(255,255,255,.68) 55%,rgba(246,251,255,.58));
-  border-color:rgba(255,255,255,.92);
-  box-shadow:0 18px 46px rgba(54,72,94,.11),inset 0 1px 0 #fff,inset 0 -1px 0 rgba(255,255,255,.52);
-}
-body.glass-effect:not(.dark) :is(.sidebar-root-group > .folder-title,.file-item,.home-convert-drop,.home-source-summary,.home-output-field,.home-merge-empty,.convert-row,.merge-search) { background:linear-gradient(145deg,rgba(255,255,255,.88),rgba(255,255,255,.5));border-color:rgba(255,255,255,.88); }
-body.glass-effect:not(.dark) .sidebar-file-search { background:rgba(255,255,255,.68);border-color:rgba(255,255,255,.92);box-shadow:inset 0 1px 0 #fff,0 6px 20px rgba(61,80,102,.06); }
-body.glass-effect:not(.dark) :is(.new-document-shell,.table-template-card,.custom-format-panel,.feature-guide-popover,.sheet-insert-dialog) { background:linear-gradient(145deg,rgba(255,255,255,.98),rgba(255,255,255,.84) 58%,rgba(245,250,255,.78));border-color:rgba(255,255,255,.98);box-shadow:0 24px 64px rgba(38,52,74,.14),inset 0 1px 0 #fff; }
-body.glass-effect:not(.dark) :is(.new-document-shell > header,.new-document-toolbar,.new-document-shell > footer,.new-document-body > aside,.table-template-head,.table-template-controls,.table-template-foot,.custom-format-panel-head) { background:linear-gradient(145deg,rgba(255,255,255,.98),rgba(255,255,255,.74));border-color:rgba(255,255,255,.94); }
-body.glass-effect:not(.dark) :is(.new-document-template-thumb,.table-template-option,.feature-guide-example,.app-settings-group,.sheet-range-picker,.sheet-import-options) { background:linear-gradient(145deg,rgba(255,255,255,.96),rgba(255,255,255,.7));border-color:rgba(255,255,255,.92); }
-body.glass-effect:not(.dark) .document-split:is(.has-no-document,.has-empty-document) :is(.editor-box,.preview-box,.secondary-editor-box,.secondary-preview-box) { background:rgba(255,255,255,.72);border-color:rgba(255,255,255,.92); }
-/* Dark glass is colour-neutral. Depth comes from restrained highlights and
-   density changes, never blue/purple ambient colour or a grey wash. */
-body.glass-effect.dark { background:#070708; }
-body.glass-effect.dark .app {
-  background:
-    radial-gradient(820px 460px at 50% -18%,rgba(255,255,255,.055),transparent 68%),
-    linear-gradient(150deg,#111112,#070708 72%);
-}
-body.glass-effect.dark .workspace { background:rgba(5,5,6,.8)!important; }
-body.glass-effect.dark :is(.sidebar,.top,.toolbar,.document-pane-head,.modal-card,.file-context-menu,.tb-menu,.app-settings-card,.home-convert-workflow,.home-start-card,.home-merge-workflow,.box,.document-pane,.merge-order-dialog-card) {
-  background:
-    linear-gradient(145deg,rgba(255,255,255,.055),rgba(255,255,255,.012) 42%,transparent 72%),
-    rgba(14,14,15,.9);
-  border-color:rgba(255,255,255,.115);
-  box-shadow:0 16px 38px rgba(0,0,0,.38),inset 0 1px 0 rgba(255,255,255,.105);
-}
-body.glass-effect.dark .sidebar { background:rgba(11,11,12,.93); }
-body.glass-effect.dark .top { background:rgba(12,12,13,.9); }
-body.glass-effect.dark .toolbar { background:rgba(10,10,11,.88); }
-body.glass-effect.dark :is(.sidebar-root-group > .folder-title,.file-item,.home-convert-drop,.home-source-summary,.home-output-field,.home-merge-empty,.convert-row,.merge-search) {
-  background:linear-gradient(145deg,rgba(255,255,255,.038),rgba(255,255,255,.008));
-  border-color:rgba(255,255,255,.075);
-  box-shadow:none;
-}
-body.glass-effect.dark .sidebar-file-search { background:rgba(255,255,255,.032);border-color:rgba(255,255,255,.085); }
-body.glass-effect.dark :is(.new-document-shell,.table-template-card,.custom-format-panel,.feature-guide-popover,.sheet-insert-dialog) {
-  background:
-    linear-gradient(145deg,rgba(255,255,255,.055),rgba(255,255,255,.01) 48%,transparent 74%),
-    rgba(14,14,15,.95);
-  border-color:rgba(255,255,255,.115);
-  box-shadow:0 24px 58px rgba(0,0,0,.42),inset 0 1px 0 rgba(255,255,255,.13);
-}
-body.glass-effect.dark :is(.new-document-shell > header,.new-document-toolbar,.new-document-shell > footer,.new-document-body > aside,.table-template-head,.table-template-controls,.table-template-foot,.custom-format-panel-head,.new-document-template-thumb,.table-template-option,.feature-guide-example,.app-settings-group,.sheet-range-picker,.sheet-import-options) {
-  background:linear-gradient(145deg,rgba(255,255,255,.038),rgba(255,255,255,.009));
-  border-color:rgba(255,255,255,.08);
-  box-shadow:none;
-}
-/* Custom themes derive every glass surface from the selected background.
-   An otherwise "dark" custom colour must never fall back to the black base. */
-body.glass-effect.custom-theme { background:var(--bg); }
-body.glass-effect.custom-theme .app {
-  background:
-    radial-gradient(900px 540px at 48% -16%,color-mix(in srgb,var(--t1) 10%,transparent),transparent 68%),
-    linear-gradient(145deg,color-mix(in srgb,var(--bg) 92%,white 8%),var(--bg) 72%);
-}
-body.glass-effect.custom-theme .workspace { background:color-mix(in srgb,var(--bg) 94%,transparent)!important; }
-body.glass-effect.custom-theme :is(.sidebar,.top,.toolbar,.document-pane-head,.modal-card,.file-context-menu,.tb-menu,.app-settings-card,.home-convert-workflow,.home-start-card,.home-merge-workflow,.box,.document-pane,.merge-order-dialog-card) {
-  background:linear-gradient(145deg,color-mix(in srgb,var(--bg) 84%,white 16%),color-mix(in srgb,var(--bg) 94%,black 6%));
-  border-color:color-mix(in srgb,var(--t1) 14%,transparent);
-  box-shadow:0 18px 44px color-mix(in srgb,var(--bg) 55%,transparent),inset 0 1px 0 color-mix(in srgb,var(--t1) 13%,transparent);
-}
-body.glass-effect.custom-theme .sidebar { background:color-mix(in srgb,var(--bg) 88%,white 12%); }
-body.glass-effect.custom-theme .top { background:color-mix(in srgb,var(--bg) 90%,white 10%); }
-body.glass-effect.custom-theme .toolbar { background:color-mix(in srgb,var(--bg) 82%,white 18%); }
-body.glass-effect.custom-theme .document-pane-head { background:color-mix(in srgb,var(--bg) 86%,white 14%); }
-body.glass-effect.custom-theme .sidebar-file-search { background:color-mix(in srgb,var(--bg) 88%,white 12%);border-color:color-mix(in srgb,var(--t1) 13%,transparent); }
-body.glass-effect.custom-theme :is(.new-document-shell,.table-template-card,.custom-format-panel,.feature-guide-popover,.sheet-insert-dialog) {
-  background:linear-gradient(145deg,color-mix(in srgb,var(--bg) 82%,white 18%),color-mix(in srgb,var(--bg) 94%,black 6%));
-  border-color:color-mix(in srgb,var(--t1) 14%,transparent);
-  box-shadow:0 24px 64px color-mix(in srgb,var(--bg) 48%,transparent),inset 0 1px 0 color-mix(in srgb,var(--t1) 14%,transparent);
-}
-body.glass-effect.custom-theme :is(.new-document-shell > header,.new-document-toolbar,.new-document-shell > footer,.new-document-body > aside,.table-template-head,.table-template-controls,.table-template-foot,.custom-format-panel-head,.new-document-template-thumb,.table-template-option,.feature-guide-example,.app-settings-group,.sheet-range-picker,.sheet-import-options) {
-  background:color-mix(in srgb,var(--bg) 86%,white 14%);
-  border-color:color-mix(in srgb,var(--t1) 11%,transparent);
-  box-shadow:none;
-}
-/* Settings and spreadsheet dialogs use one calm surface. This prevents the
-   glass gradients from forming bright side bands inside large dialogs. */
-body.glass-effect .app-settings-card,
-body.glass-effect .sheet-insert-dialog { box-sizing:border-box;background:var(--s1);border-color:var(--b1);box-shadow:0 20px 52px rgba(0,0,0,.22),inset 0 1px 0 color-mix(in srgb,var(--t1) 8%,transparent); }
-body.glass-effect:not(.dark) .app-settings-card,
-body.glass-effect:not(.dark) .sheet-insert-dialog { background:color-mix(in srgb,var(--bg) 94%,white 6%);box-shadow:0 18px 48px rgba(42,48,60,.16); }
-body.glass-effect .app-settings-card .app-settings-group { background:transparent;border-left-color:transparent;border-right-color:transparent;border-radius:0;box-shadow:none; }
-body.glass-effect .icon-btn svg,
-body.glass-effect .document-settings-button svg,
-body.glass-effect .sidebar-root-group svg {
-  filter:drop-shadow(0 1px 1px rgba(255,255,255,.14));
-}
-/* The sidebar hierarchy stays readable instead of turning every row into a
-   separate glass card. Root groups carry the surface; nested folders and
-   files use a quieter tree treatment. */
-body.glass-effect .folder-group:not(.sidebar-root-group) > .folder-title {
-  min-height:34px;
-  padding-block:5px;
-  border:0;
-  border-radius:4px;
-  background:transparent;
-  box-shadow:none;
-}
-body.glass-effect .folder-group:not(.sidebar-root-group) > .folder-title:hover { background:color-mix(in srgb,var(--sbt) 7%,transparent); }
-body.glass-effect .folder-files { gap:1px;border-left-color:color-mix(in srgb,var(--sbt3) 28%,transparent); }
-body.glass-effect .file-item {
-  min-height:34px;
-  border-color:transparent;
-  border-radius:4px;
-  background:transparent;
-  box-shadow:none;
-}
-body.glass-effect .file-item:hover { background:color-mix(in srgb,var(--sbt) 7%,transparent); }
-body.glass-effect .file-item.active { background:color-mix(in srgb,var(--accent) 16%,transparent);box-shadow:none; }
 body.dark .file-item,body.custom-theme .file-item { background:transparent!important;border-color:transparent!important;box-shadow:none!important; }
 body.dark .file-item:hover,body.custom-theme .file-item:hover { background:color-mix(in srgb,var(--sbt) 7%,transparent)!important; }
 body.dark .file-item.active,body.custom-theme .file-item.active { background:var(--sb3)!important; }
@@ -4125,63 +3936,97 @@ body.dark .file-item.active,body.custom-theme .file-item.active { background:var
 .sidebar .folder-files > .file-item:hover { background:var(--sb2)!important; }
 .sidebar .folder-files > .file-item.active,
 .sidebar .folder-files > .file-item.secondary-active { background:var(--sb3)!important; }
-body.glass-effect .sidebar-root-group > .folder-title { margin-bottom:5px; }
-/* Sticky glass surfaces must mask content scrolling underneath them. Keep the
-   glass treatment on surrounding panels, but make pinned labels and headers
-   use opaque theme surfaces so text never overlaps. */
+/* Glass mode. Only the layer around the document is glass: the sidebar and the
+   bars are frosted over a softly lit desk, and menus and tool windows blur what
+   lies under them. Documents and dialogs keep their normal solid surfaces.
+   A backdrop filter becomes the containing block of fixed children, so it goes
+   only on surfaces that hold no viewport-positioned menu of their own. */
+body.glass-effect {
+  --glass-desk:radial-gradient(56vw 52vh at 4% -6%,rgba(255,255,255,.9),transparent 70%),radial-gradient(48vw 60vh at 0% 104%,rgba(150,174,196,.42),transparent 72%),radial-gradient(52vw 46vh at 104% 0%,rgba(196,206,190,.5),transparent 72%),linear-gradient(160deg,#dfe4e8,#e7e9e9 48%,#dcdfdb);
+  --glass-chrome:rgba(255,255,255,.46);
+  --glass-raised:rgba(255,255,255,.56);
+  --glass-pinned:rgba(243,245,246,.74);
+  --glass-menu:rgba(249,250,251,.58);
+  --glass-line:rgba(38,46,54,.13);
+  --glass-rim:inset 0 1px 0 rgba(255,255,255,.95),inset 1px 0 0 rgba(255,255,255,.5),inset -1px 0 0 rgba(255,255,255,.3),inset 0 -1px 0 rgba(255,255,255,.4);
+  --glass-shadow:0 1px 2px rgba(28,34,40,.08),0 14px 38px rgba(28,34,40,.2);
+  --glass-hover:rgba(24,30,36,.075);
+  --glass-quiet:color-mix(in srgb,var(--t2) 88%,transparent);
+  --glass-blur:blur(26px) saturate(185%);
+}
+body.glass-effect.dark {
+  --glass-desk:radial-gradient(60vw 56vh at 2% -8%,rgba(255,255,255,.13),transparent 70%),radial-gradient(50vw 60vh at 100% 100%,rgba(255,255,255,.05),transparent 72%),linear-gradient(160deg,#2d2d2b,#1b1b1a 62%);
+  --glass-chrome:rgba(18,18,17,.34);
+  --glass-raised:rgba(255,255,255,.07);
+  --glass-pinned:rgba(42,42,40,.74);
+  --glass-menu:rgba(46,46,44,.6);
+  --glass-line:rgba(255,255,255,.1);
+  --glass-rim:inset 0 1px 0 rgba(255,255,255,.15),inset 1px 0 0 rgba(255,255,255,.06),inset -1px 0 0 rgba(255,255,255,.04),inset 0 -1px 0 rgba(255,255,255,.05);
+  --glass-shadow:0 1px 2px rgba(0,0,0,.35),0 18px 44px rgba(0,0,0,.5);
+  --glass-hover:rgba(255,255,255,.09);
+  --glass-quiet:color-mix(in srgb,var(--t2) 55%,var(--t1));
+}
+/* Custom themes derive every glass surface from the chosen background. */
+body.glass-effect.custom-theme {
+  --glass-desk:radial-gradient(60vw 56vh at 2% -8%,color-mix(in srgb,var(--t1) 11%,transparent),transparent 70%),linear-gradient(160deg,color-mix(in srgb,var(--bg) 90%,var(--t1) 10%),color-mix(in srgb,var(--bg) 96%,var(--t1) 4%) 62%);
+  --glass-chrome:color-mix(in srgb,var(--bg) 48%,transparent);
+  --glass-raised:color-mix(in srgb,var(--white) 52%,transparent);
+  --glass-pinned:color-mix(in srgb,var(--bg) 76%,transparent);
+  --glass-menu:color-mix(in srgb,var(--white) 62%,transparent);
+  --glass-line:color-mix(in srgb,var(--t1) 15%,transparent);
+  --glass-rim:inset 0 1px 0 color-mix(in srgb,var(--white) 60%,rgba(255,255,255,.4)),inset 0 -1px 0 color-mix(in srgb,var(--t1) 5%,transparent);
+  --glass-shadow:0 1px 2px rgba(0,0,0,.14),0 16px 40px rgba(0,0,0,.24);
+  --glass-hover:color-mix(in srgb,var(--t1) 9%,transparent);
+}
+body.glass-effect .app { background:var(--glass-desk); }
+body.glass-effect .workspace { background:transparent!important; }
+body.glass-effect :is(.sidebar,.top) { border-color:var(--glass-line);background:var(--glass-chrome); }
+body.glass-effect .sidebar { box-shadow:inset -1px 0 0 rgba(255,255,255,.12),1px 0 0 var(--glass-line); }
+body.glass-effect .top { box-shadow:inset 0 -1px 0 rgba(255,255,255,.12); }
+body.glass-effect :is(.toolbar,.format-tools) { background:transparent; }
+body.glass-effect :is(.document-pane-head,.sidebar-file-search) { border-color:var(--glass-line);background:var(--glass-raised);box-shadow:var(--glass-rim); }
+body.glass-effect .folder-files { gap:1px;border-left-color:color-mix(in srgb,var(--sbt3) 28%,transparent); }
+body.glass-effect .file-item { min-height:34px; }
+body.glass-effect .folder-group:not(.sidebar-root-group) > .folder-title { min-height:34px;padding-block:5px;border:0;border-radius:var(--r2);background:transparent;box-shadow:none; }
+body.glass-effect .sidebar .folder-files > .file-item { border-radius:var(--r2); }
+body.glass-effect :is(.folder-group:not(.sidebar-root-group) > .folder-title,.sidebar .folder-files > .file-item):hover { background:var(--glass-hover)!important; }
+body.glass-effect .sidebar .folder-files > :is(.file-item.active,.file-item.secondary-active) { background:var(--glass-raised)!important;box-shadow:var(--glass-rim)!important; }
+/* Pinned rows blur the list that scrolls beneath them. */
 body.glass-effect .sidebar-root-group > .folder-title,
-body.glass-effect .outline-section-toggle { background:var(--sb2)!important; }
-body.glass-effect .sidebar-root-group > .folder-title:hover,
-body.glass-effect .outline-section-toggle:hover { background:var(--sb3)!important; }
-body.glass-effect .file-list.sticky-subfolders-enabled .folder-group:not(.sidebar-root-group) > .folder-title {
-  border-radius:0;
-  border-bottom:1px solid color-mix(in srgb,var(--sbb) 55%,transparent);
-  background:color-mix(in srgb,var(--sb) 96%,var(--sbt) 4%)!important;
-  box-shadow:none;
+body.glass-effect .outline-section-toggle,
+body.glass-effect .file-list.sticky-subfolders-enabled .folder-group:not(.sidebar-root-group) > .folder-title { background:var(--glass-pinned)!important;-webkit-backdrop-filter:blur(16px) saturate(160%);backdrop-filter:blur(16px) saturate(160%); }
+body.glass-effect :is(.sidebar-root-group > .folder-title,.outline-section-toggle) { border-color:var(--glass-line); }
+body.glass-effect .sidebar-root-group > .folder-title { margin-bottom:5px;box-shadow:var(--glass-rim); }
+body.glass-effect .file-list.sticky-subfolders-enabled .folder-group:not(.sidebar-root-group) > .folder-title { border-radius:0;border-bottom:1px solid var(--glass-line); }
+body.glass-effect .document-split:is(.has-no-document,.has-empty-document) :is(.editor-box,.preview-box,.secondary-editor-box,.secondary-preview-box) { border-color:var(--glass-line);background:var(--glass-raised); }
+/* Menus and tool windows. The secondary text is darkened a step because the
+   colour behind the glass is not known in advance. */
+body.glass-effect :is(.file-context-menu,.line-height-menu,.heading-menu,.size-menu,.ins-menu,.code-lang-menu,.cp-panel,.table-size-panel,.home-uploaded-files,.custom-format-panel,.saved-custom-format-window,.saved-color-window,.find-replace-panel,.page-layout-panel,.ac-panel:not(:is(.mobile-options-modal,.mobile-settings-edit-options) .ac-panel)) {
+  --t3:var(--glass-quiet);
+  --b1:var(--glass-line);
+  border-color:var(--glass-line);
+  border-radius:12px;
+  background:var(--glass-menu);
+  -webkit-backdrop-filter:var(--glass-blur);
+  backdrop-filter:var(--glass-blur);
+  box-shadow:var(--glass-rim),var(--glass-shadow);
 }
-body.glass-effect .file-list.sticky-subfolders-enabled .folder-group:not(.sidebar-root-group) > .folder-title:hover { background:color-mix(in srgb,var(--sb) 91%,var(--sbt) 9%)!important; }
-body.glass-effect:not(.dark) .file-list.sticky-subfolders-enabled .folder-group:not(.sidebar-root-group) > .folder-title {
-  border-bottom-color:rgba(72,82,92,.09);
-  background:rgba(255,255,255,.96)!important;
+/* A submenu opens outside its parent, so both draw the glass on a layer of
+   their own; a filter on the parent would cut the submenu off from the page. */
+body.glass-effect :is(.tb-menu,#tbl-ctx,.tbl-ctx-submenu) { --b1:var(--glass-line);isolation:isolate;border-color:var(--glass-line);border-radius:12px;background:transparent;box-shadow:var(--glass-shadow); }
+body.glass-effect :is(.tb-menu,#tbl-ctx,.tbl-ctx-submenu)::before { content:'';position:absolute;z-index:-1;inset:0;border-radius:inherit;background:var(--glass-menu);-webkit-backdrop-filter:var(--glass-blur);backdrop-filter:var(--glass-blur);box-shadow:var(--glass-rim);pointer-events:none; }
+body.glass-effect :is(.custom-format-panel-head,.ac-panel-head) { background:transparent; }
+body.glass-effect .ac-panel .ac-panel-head { background:var(--glass-pinned);-webkit-backdrop-filter:blur(16px);backdrop-filter:blur(16px); }
+body.glass-effect :is(.modal-card,.new-document-shell,.table-template-card) { border-color:var(--glass-line);border-radius:14px; }
+/* On narrow screens the sidebar is a drawer over the document. */
+@media(max-width:860px){
+  body.glass-effect .sidebar { background:var(--glass-pinned);-webkit-backdrop-filter:blur(22px) saturate(170%);backdrop-filter:blur(22px) saturate(170%); }
 }
-body.glass-effect:not(.dark) .file-list.sticky-subfolders-enabled .folder-group:not(.sidebar-root-group) > .folder-title:hover { background:#fff!important; }
-/* Light glass uses clean white frost for pinned rows as well. These stay
-   opaque enough to mask scrolling text without falling back to grey cards. */
-body.glass-effect:not(.dark) .sidebar-root-group > .folder-title,
-body.glass-effect:not(.dark) .outline-section-toggle { background:rgba(255,255,255,.9)!important;border-color:rgba(255,255,255,.96);box-shadow:inset 0 1px 0 #fff,0 5px 16px rgba(61,80,102,.06); }
-body.glass-effect:not(.dark) .sidebar-root-group > .folder-title:hover,
-body.glass-effect:not(.dark) .outline-section-toggle:hover { background:#fff!important; }
-body.glass-effect:not(.dark) .sidebar .folder-files > .file-item:hover { background:rgba(255,255,255,.62)!important; }
-body.glass-effect:not(.dark) .sidebar .folder-files > .file-item.active,
-body.glass-effect:not(.dark) .sidebar .folder-files > .file-item.secondary-active { background:rgba(255,255,255,.9)!important;box-shadow:inset 0 1px 0 #fff,0 5px 14px rgba(61,80,102,.055)!important; }
-/* Floating UI must remain readable over document content. Keep the frosted
-   edge and depth, but use a dense fill so text and formulas cannot show
-   through dialogs, menus, or help popovers. */
-body.glass-effect:not(.dark) :is(.modal-card,.file-context-menu,.tb-menu,.option-example-popover,.feature-guide-popover,.missing-image-popover,.field-validation-popover,.table-template-help-popover,.line-height-menu,.home-uploaded-files,.custom-format-panel,.saved-custom-format-window,.saved-color-window,.ac-panel) {
-  background:linear-gradient(145deg,#fff,#f8fbff)!important;
-  border-color:rgba(255,255,255,.98)!important;
-  box-shadow:0 20px 52px rgba(38,52,74,.2),inset 0 1px 0 #fff!important;
+@supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))) {
+  body.glass-effect { --glass-pinned:var(--sb2)!important;--glass-menu:var(--white)!important; }
 }
-body.glass-effect.dark :is(.modal-card,.file-context-menu,.tb-menu,.option-example-popover,.feature-guide-popover,.missing-image-popover,.field-validation-popover,.table-template-help-popover,.line-height-menu,.home-uploaded-files,.custom-format-panel,.saved-custom-format-window,.saved-color-window,.ac-panel) {
-  background:linear-gradient(145deg,#19191b,#0c0c0d)!important;
-  border-color:rgba(255,255,255,.13)!important;
-  box-shadow:0 22px 56px rgba(0,0,0,.52),inset 0 1px 0 rgba(255,255,255,.11)!important;
-}
-body.glass-effect.custom-theme :is(.modal-card,.file-context-menu,.tb-menu,.option-example-popover,.feature-guide-popover,.missing-image-popover,.field-validation-popover,.table-template-help-popover,.line-height-menu,.home-uploaded-files,.custom-format-panel,.saved-custom-format-window,.saved-color-window,.ac-panel) {
-  background:color-mix(in srgb,var(--bg) 92%,var(--white) 8%)!important;
-  border-color:color-mix(in srgb,var(--t1) 15%,transparent)!important;
-  box-shadow:0 20px 52px color-mix(in srgb,var(--t1) 22%,transparent),inset 0 1px 0 color-mix(in srgb,var(--t1) 10%,transparent)!important;
-}
-body.glass-effect :is(.app-settings-categories,.app-settings-card > .modal-actions,.shortcut-settings-footer,.ac-panel-head) { background:var(--bg)!important; }
-body.glass-effect :is(.sheet-range-cell.is-head,.zz-sheet-table th,.zz-sheet-table .zz-row-head,.zz-sheet-limit) { background:var(--s2)!important; }
-body.glass-effect :is(.sheet-table-scroll .sheet-import-freeze-row tr:first-child > *,.sheet-table-scroll .sheet-import-freeze-col tr > *:first-child,.preview table.sheet-import-freeze-row tr:first-child > *,.preview table.sheet-import-freeze-col tr > *:first-child) { background:var(--s1)!important; }
-body.glass-effect :is(.missing-image-popover,.field-validation-popover,.table-template-help-popover,.line-height-menu,.home-uploaded-files) { background:var(--white)!important; }
-body.glass-effect :is(.guide-replay-card,.feature-guide-welcome-card,.edit-guide-card,.format-copy-dialog .modal-card) { opacity:1!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important; }
-body.glass-effect:not(.dark) :is(.guide-replay-card,.feature-guide-welcome-card,.edit-guide-card,.format-copy-dialog .modal-card) { background:#fff!important; }
-body.glass-effect.dark :is(.guide-replay-card,.feature-guide-welcome-card,.edit-guide-card,.format-copy-dialog .modal-card) { background:#141415!important; }
-body.glass-effect.custom-theme :is(.guide-replay-card,.feature-guide-welcome-card,.edit-guide-card,.format-copy-dialog .modal-card) { background:var(--bg)!important; }
-@supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){
-  body.glass-effect .sidebar,body.glass-effect .top,body.glass-effect .toolbar,body.glass-effect .document-pane-head,body.glass-effect .modal-card,body.glass-effect .file-context-menu,body.glass-effect .tb-menu,body.glass-effect .app-settings-card,body.glass-effect .home-convert-workflow,body.glass-effect .home-start-card,body.glass-effect .home-merge-workflow,body.glass-effect .box { background:var(--bg); }
+@media (prefers-reduced-transparency:reduce) {
+  body.glass-effect { --glass-chrome:var(--sb)!important;--glass-raised:var(--white)!important;--glass-pinned:var(--sb2)!important;--glass-menu:var(--white)!important; }
 }
 .modal-card h3 { margin: 0 0 8px; font-size: 18px; }
 .modal-card p { margin: 0; color: var(--t2); line-height: 1.6; font-size: 13px; }
@@ -5635,9 +5480,6 @@ body.custom-theme .merge-search input::placeholder { color:var(--accent);opacity
 .page-layout-panel input[type="checkbox"] { flex:0 0 auto;width:17px;height:17px;margin:0;accent-color:var(--accent); }
 .page-layout-panel select { flex:0 0 92px;height:32px;padding:0 26px 0 9px;border:1px solid var(--b2);border-radius:5px;background:var(--s1);color:var(--t1);font:inherit; }
 .page-layout-panel-sep { height:1px;margin:3px 7px;background:var(--b1); }
-body.glass-effect .page-layout-panel { backdrop-filter:blur(28px) saturate(135%);-webkit-backdrop-filter:blur(28px) saturate(135%); }
-body.glass-effect:not(.dark) .page-layout-panel { background:rgba(255,255,255,.94);border-color:rgba(255,255,255,.98); }
-body.glass-effect.dark .page-layout-panel { background:color-mix(in srgb,var(--s1) 94%,transparent); }
 .ac-panel-head { position:sticky;z-index:3;top:-10px;display:grid;gap:8px;margin:-10px -10px 1px;padding:10px;background:var(--white);cursor:move;touch-action:none; }
 .ac-panel-head .ac-search { cursor:text!important;touch-action:auto; }
 .ac-panel.is-dragging { user-select:none;box-shadow:0 8px 28px rgba(0,0,0,.22); }
@@ -7715,11 +7557,14 @@ body.custom-theme .custom-format-search input::placeholder { color:color-mix(in 
 .app-settings-language button:hover { background:var(--s2);color:var(--t1); }
 .app-settings-language button.active { background:var(--ink);color:var(--on-ink); }
 .app-settings-other-language { margin-top:16px; }
-.app-settings-other-language > label { display:grid;gap:6px;color:var(--t2);font-size:12.5px;font-weight:600; }
+.app-settings-other-language > .app-settings-group-toggle { min-height:32px;font-size:13px; }
+.app-settings-other-language > .app-settings-group-toggle small { margin-left:auto;color:var(--t2);font-size:12.5px;font-weight:500; }
+.app-settings-other-language > .app-settings-group-toggle[aria-expanded="true"] { margin-bottom:6px; }
 .app-settings-other-language input { width:100%;min-height:36px;padding:0 10px;border:1px solid var(--b1);border-bottom:0;border-radius:4px 4px 0 0;background:transparent;color:var(--t1);font-size:13px;font-weight:400; }
 .app-settings-other-language input:focus-visible,.app-settings-language-list button:focus-visible { outline:2px solid var(--ink);outline-offset:-2px; }
 .app-settings-language-list { max-height:290px;border:1px solid var(--b1);border-radius:0 0 4px 4px;overflow-y:auto; }
 .app-settings-language-list button { display:flex;align-items:baseline;justify-content:space-between;gap:12px;width:100%;min-height:36px;padding:8px 10px;color:var(--t1);font-size:13px;text-align:left; }
+.app-settings-other-language [lang] { font-family:var(--font); }
 .app-settings-language-list small { color:var(--t2);font-size:12px; }
 .app-settings-language-list button:hover { background:var(--s2); }
 .app-settings-language-list button[aria-selected="true"],.app-settings-language-list button[aria-selected="true"] small { background:var(--ink);color:var(--on-ink); }
@@ -7998,9 +7843,6 @@ body.document-page-view :is(#primary-document-pane,#secondary-document-pane):is(
    shadow would tint the gap between them. */
 body.glass-effect .document-split :is(.document-pane-head,.editor-box,.preview-box,.secondary-editor-box,.secondary-preview-box) { box-shadow:none!important; }
 body.document-page-view :is(#primary-document-pane,#secondary-document-pane).page-columns-1:not(.is-paged) :is(.preview-box,.secondary-preview-box) .preview > .zz-page-break { min-width:var(--paper); }
-/* The template list has no surface of its own, so a translucent dialog lets the
-   document behind it read through the cards. */
-body.glass-effect:not(.dark) .new-document-shell { background:linear-gradient(145deg,#fff,#f8fbfe 58%,#f5f9fd); }
 .page-break-hover { position:fixed;z-index:60;display:flex;justify-content:center;height:0; }
 .page-break-hover[hidden] { display:none; }
 .page-break-hover::before { content:'';position:absolute;inset:-.5px 0 auto;height:1px;background:var(--b2);pointer-events:none; }
@@ -8021,3 +7863,45 @@ body.glass-effect:not(.dark) .new-document-shell { background:linear-gradient(14
 /* HTML inside a document can reuse the app's class names. Keep it in the flow
    of the document so it can never cover the editor or imitate an app dialog. */
 .preview :is(.modal-backdrop,.edit-guide-overlay,.edit-guide-focus,.busy-notice,.feature-guide-popover,.option-example-popover,.sidebar,.side-handle,.find-replace-panel,.page-layout-panel,.table-size-panel,.cp-panel,.custom-format-panel,.custom-format-color-panel,.saved-color-window,.saved-custom-format-window,.file-context-menu,.ac-panel,.ins-menu,.tb-menu,.size-menu,.heading-menu,.line-height-menu,.hover-preview,.source-syntax-popover,.field-validation-popover,.sidebar-extension-filter-popup,.page-break-hover){position:static!important}
+
+/* Phone layout corrections. Everything here is limited to narrow screens. */
+@media(max-width:860px){
+  .toolbar > div:has(> #edit-version-history) { display:flex;flex:0 0 auto;align-items:center;gap:inherit; }
+  .side-handle,.app.sidebar-collapsed .side-handle { left:0;width:15px;height:52px;border-left:0;border-radius:0 6px 6px 0; }
+  .app.mobile-sidebar-open .side-handle { left:min(82vw,300px); }
+  #fmt-size:placeholder-shown { text-overflow:ellipsis; }
+}
+@media(max-width:680px){
+  .table-template-studio.table-template-guide-open { grid-auto-flow:row;grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr); }
+  .table-template-studio.table-template-guide-open > * { grid-area:1/1; }
+  .feature-guide-popover.table-template-guide-sidecar { z-index:20;width:100%;max-width:420px;justify-self:center; }
+}
+@media(max-width:560px){
+  .modal-backdrop.new-document-studio { padding:0; }
+  .new-document-shell,.table-template-body { grid-template-columns:minmax(0,1fr); }
+  .new-document-toolbar { flex-wrap:wrap; }
+  .new-document-toolbar label { flex:1 0 100%;width:100%; }
+  .new-document-toolbar > .new-document-upload { margin-left:0; }
+}
+@media(max-width:520px){
+  /* The collapse button stays in reach at the right edge, so the view switch
+     has to end before it. */
+  .toolbar .mobile-format-toggle { position:sticky;right:-8px;background:inherit; }
+  .toolbar .icon-btn { width:28px;flex-basis:28px; }
+  .toolbar .tool-sep { margin:0 1px; }
+  .toolbar .theme-btn { padding:0 5px; }
+  html:lang(ja) .toolbar .theme-btn { padding:0 4px; }
+  .find-replace-panel:not(.form-insert-panel) .find-replace-actions { flex-wrap:wrap; }
+}
+@media(max-width:420px){
+  html:not(:lang(ko),:lang(en),:lang(ja),:lang(zh)) .toolbar .theme-btn { padding:0 3px;font-size:10px; }
+}
+@media(max-width:380px){
+  html:not(:lang(ko),:lang(en),:lang(ja),:lang(zh)) .toolbar .mobile-format-toggle { position:static; }
+}
+@media(max-width:360px){
+  html:not(:lang(ko),:lang(en),:lang(ja),:lang(zh)) .table-template-head { flex-wrap:wrap; }
+  html:not(:lang(ko),:lang(en),:lang(ja),:lang(zh)) .table-template-head > div { flex-basis:calc(100% - 42px); }
+  html:not(:lang(ko),:lang(en),:lang(ja),:lang(zh)) .table-template-head > .template-defaults-restore { order:1; }
+  .new-document-shell > footer .tool { padding:0 12px; }
+}

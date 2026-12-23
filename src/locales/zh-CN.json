@@ -1532,6 +1532,7 @@
 "Show the document as paper-sized pages.":"以纸张大小的页面显示文档。",
 "Show the selected content location in the other Edit or View pane":"在另一侧的编辑或预览窗格中显示所选内容的位置",
 "Shows a button when you point between paragraphs.":"将鼠标移到段落之间时显示按钮。",
+"Shows a button when you tap between paragraphs.":"点按段落之间会显示按钮。",
 "Shows a small source editor after you hover over Preview text for the selected delay.":"将鼠标在预览文本上停留设定的时间后，显示小型原文编辑器。",
 "Shows a thin divider below heading levels 1 and 2 in Preview.":"在预览中的一级和二级标题下方显示细分隔线。",
 "Shows cells with gaps between them.":"单元格之间留出间隔。",
