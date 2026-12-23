@@ -1506,6 +1506,16 @@ function documentZoomValue(file){return Math.max(50,Math.min(200,Number(file?.do
 const documentZoomFrames={primary:0,secondary:0};
 const documentZoomRestoreFrames={primary:0,secondary:0};
 const documentZoomScrollRatios={primary:0,secondary:0};
+// Paper keeps its A4 layout width (96dpi) and is scaled down to the pane, so
+// portrait and landscape differ and lines wrap the same at every pane size.
+function fitDocumentPaper(preview){
+  if(!preview?.clientWidth)return;
+  const paper=document.body.classList.contains('document-page-landscape')?1123:794;
+  const fit=Math.min(1,Math.max(.2,(preview.clientWidth-48)/paper));
+  preview.style.setProperty('--page-fit',fit.toFixed(4));
+}
+const documentPaperObserver=new ResizeObserver(entries=>entries.forEach(entry=>fitDocumentPaper(entry.target)));
+[els.preview,els.secondaryPreview].forEach(preview=>{if(preview)documentPaperObserver.observe(preview)});
 function applyDocumentPaneZoom(pane){
   const secondary=pane==='secondary',file=secondary?documentSplitState.secondaryFile:state.files[state.active];
   const zoom=documentZoomValue(file),ratio=zoom/100,paneElement=secondary?els.secondaryDocumentPane:els.primaryDocumentPane;
@@ -20633,7 +20643,7 @@ $('document-page-columns').value=String(documentPageColumns);
 $('enable-heading-fold').checked=headingFoldEnabled;
 $('enable-divider-fold').checked=dividerFoldEnabled;
 $('enable-document-page-view').onchange=e=>{documentPageViewEnabled=e.target.checked;applyDocumentPageView()};
-$('document-page-orientation').onchange=e=>{documentPageOrientation=e.target.value==='landscape'?'landscape':'portrait';applyDocumentPageView()};
+$('document-page-orientation').onchange=e=>{documentPageOrientation=e.target.value==='landscape'?'landscape':'portrait';applyDocumentPageView();[els.preview,els.secondaryPreview].forEach(fitDocumentPaper)};
 $('document-page-columns').onchange=e=>{documentPageColumns=Math.max(1,Math.min(4,Number(e.target.value)||1));applyDocumentPageView()};
 $('enable-heading-fold').onchange=e=>{headingFoldEnabled=e.target.checked;localStorage.setItem('md-option-heading-fold',headingFoldEnabled?'1':'0');renderMarkdown(els.editor.value);if(documentSplitState.secondaryFile){els.secondaryPreview._zzRenderText=null;renderSecondaryPreview({defer:true})}};
 $('enable-divider-fold').onchange=e=>{dividerFoldEnabled=e.target.checked;localStorage.setItem('md-option-divider-fold',dividerFoldEnabled?'1':'0');renderMarkdown(els.editor.value);if(documentSplitState.secondaryFile){els.secondaryPreview._zzRenderText=null;renderSecondaryPreview({defer:true})}};
