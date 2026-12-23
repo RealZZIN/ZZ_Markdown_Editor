@@ -15948,7 +15948,9 @@ document.addEventListener('keydown',event=>{
   const editable=event.target.closest?.('input:not([type="button"]):not([type="submit"]),textarea,select,[contenteditable="true"]');
   const buttons=modalKeyboardButtons(modal);
   if(!buttons.length)return;
-  if(['ArrowLeft','ArrowUp','ArrowRight','ArrowDown'].includes(event.key)&&!editable){
+  // The spreadsheet range picker moves its own cell selection with the arrows.
+  const ownsArrows=event.target.closest?.('[data-sheet-range-preview],.sheet-picker-expand');
+  if(['ArrowLeft','ArrowUp','ArrowRight','ArrowDown'].includes(event.key)&&!editable&&!ownsArrows){
     event.preventDefault();event.stopImmediatePropagation();
     const current=buttons.indexOf(document.activeElement);
     const direction=event.key==='ArrowLeft'||event.key==='ArrowUp'?-1:1;
@@ -24004,7 +24006,7 @@ async function showSheetInsertDialog(file){
     ].forEach(args=>describeOption(...args));
     const templateInput=wrap.querySelector('#zz-sheet-template'),templateButton=wrap.querySelector('.sheet-template-open');
     templateButton.onclick=()=>showTableTemplateStudio({selectOnly:true,title:'표 템플릿',onSelect:template=>{chosenSheetTemplate=template;templateInput.value=template.id||'basic';templateButton.firstChild.textContent=`${template.name||'표 서식'} `}});
-    let anchor=null,focusCell=null,dragging=false,pickerKeyboardActive=true;
+    let anchor=null,focusCell=null,dragging=false,pickerKeyboardActive=true,firstShownRow=0,firstShownCol=0;
     const colName=index=>XLSX.utils.encode_col(index);
     const paintRange=(s,e)=>{
       preview.querySelectorAll('[data-sheet-cell]').forEach(cell=>{
@@ -24026,18 +24028,26 @@ async function showSheetInsertDialog(file){
       if(!delta)return;
       event.preventDefault();event.stopPropagation();event.stopImmediatePropagation();
       const current=focusCell||cell,ctrl=event.ctrlKey||event.metaKey;
-      const target={
-        r:Math.max(ref.s.r,Math.min(ref.e.r,ctrl&&delta[0]?(delta[0]<0?ref.s.r:ref.e.r):current.r+delta[0])),
-        c:Math.max(ref.s.c,Math.min(ref.e.c,ctrl&&delta[1]?(delta[1]<0?ref.s.c:ref.e.c):current.c+delta[1]))
-      };
+      const inside=point=>point.r>=ref.s.r&&point.r<=ref.e.r&&point.c>=ref.s.c&&point.c<=ref.e.c;
+      const step=point=>({r:point.r+delta[0],c:point.c+delta[1]});
+      const filled=point=>{const value=sheet?.[XLSX.utils.encode_cell(point)];return !!value&&(!!value.f||String(value.v??'')!=='')};
+      let target=inside(step(current))?step(current):{...current};
+      if(ctrl){
+        // Excel: stop at the end of the current data block, otherwise jump to
+        // the next filled cell or the sheet edge.
+        const inBlock=filled(current)&&filled(target);
+        while(inside(step(target))&&(inBlock?filled(step(target)):!filled(target)))target=step(target);
+      }
       if(event.shiftKey){
         const selected=selectedRange();
         anchor=anchor||selected?.s||current;
         setRange(anchor,target);
       }else{anchor=target;setRange(target)}
-      preview.querySelector(`[data-row="${target.r}"][data-col="${target.c}"]`)?.focus({preventScroll:false});
+      const rendered=preview.querySelector(`[data-row="${target.r}"][data-col="${target.c}"]`);
+      if(rendered)rendered.focus({preventScroll:false});
+      else renderPicker(target);
     };
-    const renderPicker=()=>{
+    const renderPicker=reveal=>{
       const sheet=workbook.Sheets[sheetSelect.value];
       const ref=XLSX.utils.decode_range(sheet?.['!ref']||'A1');
       const start=originInput.checked?{r:0,c:0}:ref.s;
@@ -24045,8 +24055,18 @@ async function showSheetInsertDialog(file){
       sheetColumnWidths.set(sheetSelect.value,columnWidths);sheetRowHeights.set(sheetSelect.value,rowHeights);
       const includeHidden=wrap.querySelector('#zz-sheet-hidden').checked,hiddenRows=sheet?.['!rows']||[],hiddenCols=sheet?.['!cols']||[];
       const visibleRows=[],visibleCols=[];
-      for(let row=start.r;row<=ref.e.r&&visibleRows.length<60;row++)if(includeHidden||!hiddenRows[row]?.hidden)visibleRows.push(row);
-      for(let col=start.c;col<=ref.e.c&&visibleCols.length<20;col++)if(includeHidden||!hiddenCols[col]?.hidden)visibleCols.push(col);
+      for(let row=start.r;row<=ref.e.r;row++)if(includeHidden||!hiddenRows[row]?.hidden)visibleRows.push(row);
+      for(let col=start.c;col<=ref.e.c;col++)if(includeHidden||!hiddenCols[col]?.hidden)visibleCols.push(col);
+      // Only a window of the sheet is rendered. It follows keyboard navigation.
+      const windowStart=(list,first,size,value)=>{
+        let index=reveal?list.findIndex(item=>item>=value):-1;
+        if(index>=0){if(index<first)first=index;else if(index>=first+size)first=index-size+1}
+        return Math.max(0,Math.min(first,list.length-size));
+      };
+      firstShownRow=windowStart(visibleRows,firstShownRow,60,reveal?.r);
+      firstShownCol=windowStart(visibleCols,firstShownCol,20,reveal?.c);
+      visibleRows.splice(0,firstShownRow);visibleRows.splice(60);
+      visibleCols.splice(0,firstShownCol);visibleCols.splice(20);
       // Keep the range picker responsive even for very large workbooks. The
       // input range and Ctrl/Shift navigation still address the complete sheet;
       // this grid is only the interactive visual picker, not an import limit.
@@ -24084,16 +24104,18 @@ async function showSheetInsertDialog(file){
       try{selected=XLSX.utils.decode_range(rangeInput.value||XLSX.utils.encode_range(ref))}
       catch(_){selected={s:{...ref.s},e:{...ref.s}};rangeInput.value=XLSX.utils.encode_range(selected)}
       paintRange(selected.s,selected.e);
-      const focus=preview.querySelector(`[data-row="${selected.s.r}"][data-col="${selected.s.c}"]`)||preview.querySelector('[data-sheet-cell]');
-      if(focus){focus.tabIndex=0;requestAnimationFrame(()=>focus.focus({preventScroll:true}))}
+      const point=reveal||selected.s;
+      const focus=preview.querySelector(`[data-row="${point.r}"][data-col="${point.c}"]`)||preview.querySelector('[data-sheet-cell]');
+      if(focus){focus.tabIndex=0;if(reveal)focus.focus();else requestAnimationFrame(()=>focus.focus({preventScroll:true}))}
     };
     sheetSelect.addEventListener('change',()=>{
       rangeInput.value=workbook.Sheets[sheetSelect.value]?.['!ref']||'A1';
+      anchor=focusCell=null;firstShownRow=firstShownCol=0;
       renderPicker();
     });
-    originInput.addEventListener('change',renderPicker);
+    originInput.addEventListener('change',()=>renderPicker());
     sizeReset.addEventListener('click',()=>{sheetColumnWidths.get(sheetSelect.value)?.clear();sheetRowHeights.get(sheetSelect.value)?.clear();renderPicker()});
-    ['zz-sheet-results','zz-sheet-formats','zz-sheet-hidden','zz-sheet-fill-merged'].forEach(id=>wrap.querySelector(`#${id}`)?.addEventListener('change',renderPicker));
+    ['zz-sheet-results','zz-sheet-formats','zz-sheet-hidden','zz-sheet-fill-merged'].forEach(id=>wrap.querySelector(`#${id}`)?.addEventListener('change',()=>renderPicker()));
     rangeInput.addEventListener('input',()=>{
       try{const selected=XLSX.utils.decode_range(rangeInput.value);paintRange(selected.s,selected.e)}catch(_){}
     });
@@ -24396,6 +24418,9 @@ for(const list of [els.convertList,els.mergeList]){
 }
 window.addEventListener('keydown',e=>{
   const command=shortcutCommand(e);
+  // Arrow combinations inside the sheet range picker select cells, even when
+  // the same keys are bound to an app shortcut.
+  if(e.key.startsWith('Arrow')&&e.target.closest?.('[data-sheet-range-preview],.sheet-picker-expand'))return;
   // Korean IME and some embedded browsers keep isComposing set while Ctrl is
   // held, or mark reserved key combinations as defaultPrevented before this
   // late global handler runs. A recognized app shortcut must still win; only
