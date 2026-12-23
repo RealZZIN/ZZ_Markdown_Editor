@@ -1,5 +1,6 @@
 import fs from 'node:fs/promises';
 import JSZip from 'jszip';
+import {parseAst} from 'vite';
 import {createDocxBlob,createHwpxBlob} from '../src/document-export.js';
 
 function assert(condition,message){
@@ -57,6 +58,51 @@ async function auditTranslations(mainSource,indexSource){
     .filter(value=>value&&/[가-힣]/.test(value))
     .filter(value=>!isDynamicallyTranslated(value)&&!translationKeyExists(translations,value));
   assert(!missing.length,`English translations missing for: ${missing.join(' | ')}`);
+}
+
+// Runs every Korean string that can reach the screen through the real
+// translator, including template literals with names and counts in them.
+function auditRuntimeTranslations(mainSource){
+  const start=mainSource.indexOf('const EN_TEXT={'),end=mainSource.indexOf('function translateUi(');
+  assert(start>=0&&end>start,'Could not locate the runtime translator.');
+  const translate=new Function('uiLanguage',`${mainSource.slice(start,end)};return translatedUiText`)('en');
+  const korean=/[가-힣]/,missing=new Set();
+  // Localised in place: helpers that take both languages, and tables with an English twin.
+  const bilingualCall=/^(?:previewUiText|label|\w*[lL]ocalText)$/;
+  const bilingualTable=/^(?:EN_TEXT|EN_PATTERNS|MATH_TEMPLATES|insertExamplePreviewExamples)$/;
+  const untranslated=new Set(['한국어','맑은 고딕','가나다라마바사 012345','한글 Aa 09','외','개','오전','오후','이름, 점수&#10;민지, 95&#10;서준, 88']);
+  const partial=/^(?:\u0001저장할 문서를 선택하세요\.|\u0001 형식으로|선택 문서 \u0001|\u0001 강조색|\u0001개의 서식을 \u0001할까요\?|사용자 지정 서식 \u0001개를 \u0001|하위 서식 \u0001|추가했습니다\.|불러왔습니다\.)$/;
+  const check=text=>{
+    const markup=/<[a-z][^>]*>/i.test(text);
+    const parts=markup?[...text.matchAll(/(?:title|aria-label|placeholder|data-tooltip)="([^"]*)"/g)].map(match=>match[1]).concat(text.split(/<[^>]*>/)):[text];
+    parts.map(part=>decodeHtmlText(part).trim()).filter(part=>korean.test(part)).forEach(part=>{
+      if(untranslated.has(part)||untranslated.has(part.replace(/\n/g,'&#10;'))||partial.test(part))return;
+      const done=['7','file.md'].some(value=>!korean.test(translate(part.replaceAll('\u0001',value))));
+      if(!done)missing.add(part.replaceAll('\u0001','${…}').slice(0,120));
+    });
+  };
+  const visit=node=>{
+    if(!node||typeof node!=='object')return;
+    if(Array.isArray(node)){node.forEach(visit);return}
+    if(!node.type)return;
+    if(node.type==='CallExpression'&&node.callee.type==='Identifier'&&bilingualCall.test(node.callee.name)){node.arguments.slice(2).forEach(visit);return}
+    if(node.type==='VariableDeclarator'&&bilingualTable.test(node.id?.name||''))return;
+    if(node.type==='ObjectExpression'){
+      const names=new Set(node.properties.map(property=>property.key?.name));
+      node.properties.forEach(property=>{if(!names.has(`${property.key?.name}En`))visit(property)});return;
+    }
+    if(node.type==='Property'){visit(node.value);return}
+    if(node.type==='IfStatement'&&/uiLanguage/.test(mainSource.slice(node.test.start,node.test.end))||node.type==='ConditionalExpression'&&/uiLanguage|\benglish\b|isEnglish|documentElement\.lang/.test(mainSource.slice(node.test.start,node.test.end)))return;
+    if(node.type==='BinaryExpression'&&/^[!=]==?$/.test(node.operator))return;
+    if(node.type==='FunctionDeclaration'&&node.id?.name==='monthlyCalendarMarkdown')return;
+    if(node.type==='SwitchCase'){visit(node.consequent);return}
+    if(node.type==='Literal'){if(typeof node.value==='string'&&korean.test(node.value))check(node.value);return}
+    if(node.type==='TemplateLiteral'){check(node.quasis.map(item=>item.value.cooked).join('\u0001'));visit(node.expressions);return}
+    Object.keys(node).forEach(key=>{if(key!=='type')visit(node[key])});
+  };
+  visit(parseAst(mainSource));
+  assert(!missing.size,`English translations missing for: ${[...missing].join(' | ')}`);
+  assert(mainSource.includes("closest?.('.preview,#editor,#secondary-editor,.markdown-highlight,.outline-text"),'Document content must never go through the interface translator.');
 }
 
 function auditSaveMenu(mainSource,indexSource){
@@ -622,6 +668,10 @@ const [mainSource,indexSource,styleSource,lockSource]=await Promise.all([
 ]);
 
 await auditTranslations(mainSource,indexSource);
+auditRuntimeTranslations(mainSource);
+assert(mainSource.includes("node.style.removeProperty('position')"),'Document styles must lose only a fixed position, not the whole style.');
+assert(mainSource.includes('function replaceSelectionWithBlock(')&&mainSource.includes('if(inserted===sourceBefore)continue;'),'Inserted files must not split a line, and a cancelled insertion must not edit the document.');
+assert(styleSource.includes('.preview :is(.modal-backdrop,'),'Document HTML can imitate or cover the application interface.');
 auditSaveMenu(mainSource,indexSource);
 auditFormattingStability(mainSource,indexSource,styleSource);
 auditDomContracts(mainSource,indexSource);

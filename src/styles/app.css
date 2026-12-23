@@ -8002,3 +8002,6 @@ body.glass-effect:not(.dark) .new-document-shell { background:linear-gradient(14
 :is(.document-page-view .document-pane.is-paged .preview,.print-screen-body,.print-flow-static) .code-block > pre { height:auto!important;max-height:none!important;overflow:hidden!important;white-space:pre-wrap!important;overflow-wrap:anywhere;scrollbar-gutter:auto; }
 :is(.document-page-view .document-pane.is-paged .preview,.print-screen-body,.print-flow-static) .code-block > pre code { white-space:inherit;overflow-wrap:inherit; }
 :is(.document-page-view .document-pane.is-paged .preview,.print-screen-body,.print-flow-static) .sheet-table-scroll { max-height:none!important; }
+/* HTML inside a document can reuse the app's class names. Keep it in the flow
+   of the document so it can never cover the editor or imitate an app dialog. */
+.preview :is(.modal-backdrop,.edit-guide-overlay,.edit-guide-focus,.busy-notice,.feature-guide-popover,.option-example-popover,.sidebar,.side-handle,.find-replace-panel,.page-layout-panel,.table-size-panel,.cp-panel,.custom-format-panel,.custom-format-color-panel,.saved-color-window,.saved-custom-format-window,.file-context-menu,.ac-panel,.ins-menu,.tb-menu,.size-menu,.heading-menu,.line-height-menu,.hover-preview,.source-syntax-popover,.field-validation-popover,.sidebar-extension-filter-popup,.page-break-hover){position:static!important}

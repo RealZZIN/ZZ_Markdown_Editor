@@ -12,7 +12,7 @@
     "check": "npm run qa && npm audit --omit=dev --omit=optional --audit-level=high"
   },
   "devDependencies": {
-    "vite": "7.3.7"
+    "vite": "7.3.8"
   },
   "dependencies": {
     "@e965/xlsx": "0.20.3",

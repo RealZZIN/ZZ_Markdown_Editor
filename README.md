@@ -137,6 +137,8 @@ npm run preview
 | SheetJS | Spreadsheet import |
 | JSZip | ZIP export |
 
+The build collects the license text of every bundled library and font in `dist/THIRD-PARTY-LICENSES.txt`.
+
 ## Project status
 
 The editor is usable today and is under active development. Current work focuses on responsiveness, editing stability, file management, PDF performance, and a smoother experience across desktop and mobile screens.
@@ -272,6 +274,8 @@ npm run preview
 | PDF.js | PDF 처리 |
 | SheetJS | 스프레드시트 불러오기 |
 | JSZip | ZIP 내보내기 |
+
+빌드할 때 포함된 모든 라이브러리와 글꼴의 라이선스 전문이 `dist/THIRD-PARTY-LICENSES.txt`에 정리됩니다.
 
 ## 프로젝트 상태
 
