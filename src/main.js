@@ -26810,7 +26810,7 @@ async function showSheetInsertDialog(file){
   const sheetOptions=workbook.SheetNames.map(name=>`<option value="${htmlEsc(name)}">${htmlEsc(name)}</option>`).join('');
   const first=workbook.Sheets[workbook.SheetNames[0]],defaultRange=first?.['!ref']||'A1:F20';
   const tableItems=[...TABLE_TEMPLATES,...loadCustomTableTemplates()];let chosenSheetTemplate=tableItems[0]||normalizedTableTemplate(TABLE_TEMPLATES[0]);
-  const sheetColumnWidths=new Map(),sheetRowHeights=new Map();
+  const sheetColumnWidths=new Map(),sheetRowHeights=new Map(),sheetWrappedRows=new Map();
   const dialog=await showInsertDialog('스프레드시트 삽입',`<div class="import-layout"><section class="import-stage"><div class="import-stage-head sheet-insert-fields"><label><span>시트</span><select id="zz-sheet-name">${sheetOptions}</select></label><label><span>범위</span><input id="zz-sheet-range" value="${htmlEsc(defaultRange)}" placeholder="A1:F20" autocomplete="off" spellcheck="false"></label><output data-import-size></output></div><div class="sheet-range-preview" data-sheet-range-preview></div><div class="import-stage-foot"><button class="sheet-size-reset" type="button">셀 크기 초기화</button><button class="table-template-expand sheet-picker-expand" type="button" aria-pressed="false" aria-label="전체 화면" title="전체 화면"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="is-out" d="M14 5h5v5M19 5l-6 6M10 19H5v-5M5 19l6-6"></path><path class="is-in" d="M19 11h-6V5M13 11l6-6M5 13h6v6M11 13l-6 6"></path></svg></button></div></section><aside class="import-options">${importSection('표 표시',importSwitch('zz-sheet-headers','행·열 머리글',true)+importSwitch('zz-sheet-origin','빈 시작 행·열 표시')+importSwitch('zz-sheet-freeze-row','첫 행 고정')+importSwitch('zz-sheet-freeze-col','첫 열 고정'))}${importSection('세부 설정',importSwitch('zz-sheet-trim','빈 행·열 자동 제외',true)+importSwitch('zz-sheet-results','수식 결과만 가져오기',true)+importSwitch('zz-sheet-formats','날짜·숫자 표시 형식 유지',true)+importSwitch('zz-sheet-hidden','숨긴 행·열 포함')+importSwitch('zz-sheet-fill-merged','병합 셀 값을 빈 셀에도 채우기'),false)}${importSection('표 서식',importTemplateButton)}</aside></div>`,'표 삽입',wrap=>{
     wrap.classList.add('import-dialog');
     const sheetSelect=wrap.querySelector('#zz-sheet-name');
@@ -26917,11 +26917,43 @@ async function showSheetInsertDialog(file){
       const ref=XLSX.utils.decode_range(sheet?.['!ref']||'A1');
       const start=originInput.checked?{r:0,c:0}:ref.s;
       const columnWidths=sheetColumnWidths.get(sheetSelect.value)||new Map(),rowHeights=sheetRowHeights.get(sheetSelect.value)||new Map();
-      sheetColumnWidths.set(sheetSelect.value,columnWidths);sheetRowHeights.set(sheetSelect.value,rowHeights);
+      const wrappedRows=sheetWrappedRows.get(sheetSelect.value)||new Set();
+      sheetColumnWidths.set(sheetSelect.value,columnWidths);sheetRowHeights.set(sheetSelect.value,rowHeights);sheetWrappedRows.set(sheetSelect.value,wrappedRows);
       const includeHidden=wrap.querySelector('#zz-sheet-hidden').checked,hiddenRows=sheet?.['!rows']||[],hiddenCols=sheet?.['!cols']||[];
       const visibleRows=[],visibleCols=[];
       for(let row=start.r;row<=ref.e.r;row++)if(includeHidden||!hiddenRows[row]?.hidden)visibleRows.push(row);
       for(let col=start.c;col<=ref.e.c;col++)if(includeHidden||!hiddenCols[col]?.hidden)visibleCols.push(col);
+      const allRows=[...visibleRows],allCols=[...visibleCols];
+      const resultsOnly=wrap.querySelector('#zz-sheet-results').checked,preserveFormats=wrap.querySelector('#zz-sheet-formats').checked;
+      const merges=wrap.querySelector('#zz-sheet-fill-merged').checked?sheet?.['!merges']||[]:[];
+      const cellText=(row,col)=>{
+        let source=sheet?.[XLSX.utils.encode_cell({r:row,c:col})];
+        if(!source&&merges.length){const merge=merges.find(item=>row>=item.s.r&&row<=item.e.r&&col>=item.s.c&&col<=item.e.c);if(merge)source=sheet?.[XLSX.utils.encode_cell(merge.s)]}
+        return String(!source?'':!resultsOnly&&source.f?`=${source.f}`:preserveFormats?(source.w??XLSX.utils.format_cell(source)??source.v??''):(source.v instanceof Date?source.v.toISOString():source.v??''));
+      };
+      // Double-clicking a divider fits every cell of that column or row,
+      // including the ones outside the rendered window.
+      const textMeasure=()=>{
+        const context=document.createElement('canvas').getContext('2d');context.font=`12px ${getComputedStyle(preview).fontFamily}`;
+        return text=>context.measureText(text).width;
+      };
+      const fitColumn=col=>{
+        const measure=textMeasure();let widest=0;
+        for(const row of allRows){const text=cellText(row,col).replace(/\s+/g,' ');if(text.length*18>widest)widest=Math.max(widest,measure(text))}
+        const width=Math.min(800,Math.ceil(widest)+18);
+        if(width>68)columnWidths.set(col,width);else columnWidths.delete(col);
+      };
+      const fitRow=row=>{
+        const measure=textMeasure(),probe=document.createElement('div');let height=29;
+        probe.className='sheet-range-cell is-wrapped';probe.style.cssText='position:absolute;visibility:hidden;height:auto';preview.appendChild(probe);
+        for(const col of allCols){
+          const text=cellText(row,col),width=columnWidths.get(col)||68;
+          if(!text||!text.includes('\n')&&measure(text)<=width-16)continue;
+          probe.style.width=`${width}px`;probe.textContent=text;height=Math.max(height,probe.offsetHeight);
+        }
+        probe.remove();
+        if(height>29){rowHeights.set(row,Math.min(800,height));wrappedRows.add(row)}else{rowHeights.delete(row);wrappedRows.delete(row)}
+      };
       // Only a window of the sheet is rendered. It follows keyboard navigation.
       const windowStart=(list,first,size,value)=>{
         let index=reveal?list.findIndex(item=>item>=value):-1;
@@ -26942,21 +26974,21 @@ async function showSheetInsertDialog(file){
       const corner=document.createElement('div');corner.className='sheet-range-cell is-head is-col-head is-row-head';grid.appendChild(corner);
       for(let c=0;c<colCount;c++){
         const absoluteCol=visibleCols[c],head=document.createElement('div');head.className='sheet-range-cell is-head is-col-head is-resizable-head';head.textContent=colName(absoluteCol);
-        const handle=document.createElement('span');handle.className='sheet-col-resize-handle';handle.onpointerdown=event=>{event.preventDefault();event.stopPropagation();const initialX=event.clientX,initial=columnWidths.get(absoluteCol)||68;handle.setPointerCapture?.(event.pointerId);handle.onpointermove=move=>{columnWidths.set(absoluteCol,Math.max(42,Math.min(240,initial+move.clientX-initialX)));updateGridColumns()};handle.onpointerup=()=>{handle.onpointermove=null;handle.onpointerup=null}};
+        const handle=document.createElement('span');handle.className='sheet-col-resize-handle';handle.onpointerdown=event=>{event.preventDefault();event.stopPropagation();const initialX=event.clientX,initial=columnWidths.get(absoluteCol)||68;handle.setPointerCapture?.(event.pointerId);handle.onpointermove=move=>{columnWidths.set(absoluteCol,Math.max(42,Math.min(Math.max(240,initial),initial+move.clientX-initialX)));updateGridColumns()};handle.onpointerup=()=>{handle.onpointermove=null;handle.onpointerup=null}};
+        handle.ondblclick=()=>{fitColumn(absoluteCol);updateGridColumns()};
         head.appendChild(handle);grid.appendChild(head);
       }
       for(let r=0;r<rowCount;r++){
         const absoluteRow=visibleRows[r],rowHead=document.createElement('div');rowHead.className='sheet-range-cell is-head is-row-head is-resizable-head';rowHead.textContent=absoluteRow+1;rowHead.style.height=`${rowHeights.get(absoluteRow)||29}px`;
-        const rowHandle=document.createElement('span');rowHandle.className='sheet-row-resize-handle';rowHandle.onpointerdown=event=>{event.preventDefault();event.stopPropagation();const initialY=event.clientY,initial=rowHeights.get(absoluteRow)||29;rowHandle.setPointerCapture?.(event.pointerId);rowHandle.onpointermove=move=>{const height=Math.max(22,Math.min(120,initial+move.clientY-initialY));rowHeights.set(absoluteRow,height);grid.querySelectorAll(`[data-row="${absoluteRow}"]`).forEach(item=>item.style.height=`${height}px`);rowHead.style.height=`${height}px`};rowHandle.onpointerup=()=>{rowHandle.onpointermove=null;rowHandle.onpointerup=null}};
+        const updateRow=()=>{const height=`${rowHeights.get(absoluteRow)||29}px`;rowHead.style.height=height;grid.querySelectorAll(`[data-row="${absoluteRow}"]`).forEach(item=>{item.style.height=height;item.classList.toggle('is-wrapped',wrappedRows.has(absoluteRow))})};
+        const rowHandle=document.createElement('span');rowHandle.className='sheet-row-resize-handle';rowHandle.onpointerdown=event=>{event.preventDefault();event.stopPropagation();const initialY=event.clientY,initial=rowHeights.get(absoluteRow)||29;rowHandle.setPointerCapture?.(event.pointerId);rowHandle.onpointermove=move=>{rowHeights.set(absoluteRow,Math.max(22,Math.min(Math.max(120,initial),initial+move.clientY-initialY)));updateRow()};rowHandle.onpointerup=()=>{rowHandle.onpointermove=null;rowHandle.onpointerup=null}};
+        rowHandle.ondblclick=()=>{fitRow(absoluteRow);updateRow()};
         rowHead.appendChild(rowHandle);grid.appendChild(rowHead);
         for(let c=0;c<colCount;c++){
           const row=absoluteRow,col=visibleCols[c],cell=document.createElement('button');
           cell.type='button';cell.className='sheet-range-cell';cell.dataset.sheetCell='1';cell.dataset.row=row;cell.dataset.col=col;
           cell.style.height=`${rowHeights.get(row)||29}px`;
-          let source=sheet?.[XLSX.utils.encode_cell({r:row,c:col})];
-          if(!source&&wrap.querySelector('#zz-sheet-fill-merged').checked){const merge=(sheet?.['!merges']||[]).find(item=>row>=item.s.r&&row<=item.e.r&&col>=item.s.c&&col<=item.e.c);if(merge)source=sheet?.[XLSX.utils.encode_cell(merge.s)]}
-          const resultsOnly=wrap.querySelector('#zz-sheet-results').checked,preserveFormats=wrap.querySelector('#zz-sheet-formats').checked;
-          cell.textContent=!source?'':!resultsOnly&&source.f?`=${source.f}`:preserveFormats?(source.w??XLSX.utils.format_cell(source)??source.v??''):(source.v instanceof Date?source.v.toISOString():source.v??'');
+          cell.textContent=cellText(row,col);cell.classList.toggle('is-wrapped',wrappedRows.has(row));
           cell.onpointerdown=e=>{e.preventDefault();dragging=true;document.addEventListener('pointerup',()=>{dragging=false},{once:true});const point={r:row,c:col};if(e.shiftKey&&anchor)setRange(anchor,point);else if((e.ctrlKey||e.metaKey)&&selectedRange()){const current=selectedRange(),start={r:Math.min(current.s.r,row),c:Math.min(current.s.c,col)},end={r:Math.max(current.e.r,row),c:Math.max(current.e.c,col)};anchor=start;setRange(start,end)}else{anchor=point;setRange(point)};cell.focus()};
           cell.tabIndex=-1;
           cell.onpointerenter=()=>{if(dragging&&anchor)setRange(anchor,{r:row,c:col})};
@@ -26979,7 +27011,7 @@ async function showSheetInsertDialog(file){
       renderPicker();
     });
     originInput.addEventListener('change',()=>renderPicker());
-    sizeReset.addEventListener('click',()=>{sheetColumnWidths.get(sheetSelect.value)?.clear();sheetRowHeights.get(sheetSelect.value)?.clear();renderPicker()});
+    sizeReset.addEventListener('click',()=>{sheetColumnWidths.get(sheetSelect.value)?.clear();sheetRowHeights.get(sheetSelect.value)?.clear();sheetWrappedRows.get(sheetSelect.value)?.clear();renderPicker()});
     ['zz-sheet-results','zz-sheet-formats','zz-sheet-hidden','zz-sheet-fill-merged'].forEach(id=>wrap.querySelector(`#${id}`)?.addEventListener('change',()=>renderPicker()));
     rangeInput.addEventListener('input',()=>{
       try{const selected=XLSX.utils.decode_range(rangeInput.value);paintRange(selected.s,selected.e)}catch(_){}
@@ -27002,7 +27034,8 @@ async function showSheetInsertDialog(file){
   if(!dialog)return;
   const sheetName=dialog.querySelector('#zz-sheet-name').value,range=dialog.querySelector('#zz-sheet-range').value.trim()||defaultRange;
   const sheet=workbook.Sheets[sheetName];
-  let rows;
+  // Sheet rows and columns behind the imported ones, after hidden and empty ones are left out.
+  let rows,rowNumbers=[],colNumbers=[];
   const includeHidden=dialog.querySelector('#zz-sheet-hidden').checked,resultsOnly=dialog.querySelector('#zz-sheet-results').checked,preserveFormats=dialog.querySelector('#zz-sheet-formats').checked,fillMerged=dialog.querySelector('#zz-sheet-fill-merged').checked;
   try{
     const ref=XLSX.utils.decode_range(range),hiddenRows=sheet?.['!rows']||[],hiddenCols=sheet?.['!cols']||[],merges=sheet?.['!merges']||[];
@@ -27015,20 +27048,19 @@ async function showSheetInsertDialog(file){
       return source.v instanceof Date?source.v.toISOString():source.v??'';
     };
     rows=[];
+    for(let col=ref.s.c;col<=ref.e.c;col++)if(includeHidden||!hiddenCols[col]?.hidden)colNumbers.push(col);
     for(let row=ref.s.r;row<=ref.e.r;row++){
       if(!includeHidden&&hiddenRows[row]?.hidden)continue;
-      const values=[];
-      for(let col=ref.s.c;col<=ref.e.c;col++)if(includeHidden||!hiddenCols[col]?.hidden)values.push(valueAt(row,col));
-      rows.push(values);
+      rows.push(colNumbers.map(col=>valueAt(row,col)));rowNumbers.push(row);
       if((row-ref.s.r)>0&&(row-ref.s.r)%100===0)await new Promise(resolve=>requestAnimationFrame(resolve));
     }
     if(dialog.querySelector('#zz-sheet-trim').checked&&rows.length){
-      while(rows.length&&rows[0].every(value=>String(value??'').trim()===''))rows.shift();
+      while(rows.length&&rows[0].every(value=>String(value??'').trim()==='')){rows.shift();rowNumbers.shift()}
       while(rows.length&&rows.at(-1).every(value=>String(value??'').trim()===''))rows.pop();
       let first=0,last=Math.max(0,...rows.map(row=>row.length))-1;
       while(first<=last&&rows.every(row=>String(row[first]??'').trim()===''))first++;
       while(last>=first&&rows.every(row=>String(row[last]??'').trim()===''))last--;
-      rows=rows.map(row=>row.slice(first,last+1));
+      rows=rows.map(row=>row.slice(first,last+1));colNumbers=colNumbers.slice(first,last+1);
     }
   }catch(_){showInfoNotice('범위 오류','A1:F20처럼 올바른 셀 범위를 입력해 주세요.');return}
   if(!rows.length||!rows.some(row=>row.length)){showInfoNotice('표로 가져올 내용 없음','선택한 범위에 가져올 셀이 없습니다.');return}
@@ -27042,17 +27074,28 @@ async function showSheetInsertDialog(file){
     rows[rowIndex].forEach(value=>{const cell=document.createElement(useHeaders&&rowIndex===0?'th':'td');cell.textContent=String(value??'');row.appendChild(cell)});
     if(rowIndex&&rowIndex%100===0)await new Promise(resolve=>requestAnimationFrame(resolve));
   }
-  try{
-    const importedRange=XLSX.utils.decode_range(range),columnWidths=sheetColumnWidths.get(sheetName),rowHeights=sheetRowHeights.get(sheetName);
-    if(columnWidths?.size){
-      const colgroup=document.createElement('colgroup'),columnCount=Math.max(0,...rows.map(row=>row.length));
-      for(let index=0;index<columnCount;index++){const col=document.createElement('col'),width=columnWidths.get(importedRange.s.c+index);if(width)col.style.width=`${width}px`;colgroup.appendChild(col)}
-      table.insertBefore(colgroup,body);
-    }
-    if(rowHeights?.size)[...body.rows].forEach((row,index)=>{const height=rowHeights.get(importedRange.s.r+index);if(height)row.style.height=`${height}px`});
-  }catch(_){}
-  const template=chosenSheetTemplate;
+  const template=chosenSheetTemplate,columnWidths=sheetColumnWidths.get(sheetName),rowHeights=sheetRowHeights.get(sheetName);
+  if(colNumbers.some(col=>columnWidths?.has(col))){
+    // The picker shows 12px text with 18px of cell padding and borders; the
+    // document uses the chosen table format, so carry the width of the text over.
+    const {fontSize,padding}=normalizedTableTemplate(template);
+    const wanted=colNumbers.map(col=>Math.max(24,(columnWidths.get(col)||68)-18)*fontSize/12+padding*2+4);
+    const colgroup=document.createElement('colgroup');
+    if(!freezeFirstRow&&!freezeFirstColumn){
+      // Keep the table inside the page: narrow the widest columns first so a
+      // long one cannot squeeze the others.
+      const box=getComputedStyle(els.preview),available=els.preview.clientWidth-parseFloat(box.paddingLeft)-parseFloat(box.paddingRight);
+      let rest=available,limit=Infinity;
+      [...wanted].sort((x,y)=>x-y).every((width,index)=>{const share=rest/(wanted.length-index);if(width>share){limit=share;return false}rest-=width;return true});
+      if(available>0)wanted.forEach((width,index)=>{wanted[index]=Math.min(width,limit)});
+      const total=wanted.reduce((sum,width)=>sum+width,0);
+      wanted.forEach(width=>{const col=document.createElement('col');col.style.width=`${(width/total*100).toFixed(3)}%`;colgroup.appendChild(col)});
+    }else wanted.forEach((width,index)=>{const col=document.createElement('col');if(columnWidths.has(colNumbers[index]))col.style.width=`${Math.round(width)}px`;colgroup.appendChild(col)});
+    table.insertBefore(colgroup,body);
+  }
   styleTableFromTemplate(table,template);
+  // After the format, which sets one height for every row. Fitted rows grow with their text by themselves.
+  if(rowHeights?.size)[...body.rows].forEach((row,index)=>{const number=rowNumbers[index],height=rowHeights.get(number);if(height&&!sheetWrappedRows.get(sheetName)?.has(number))row.style.height=`${height}px`});
   // Keep freezing functional even when imported HTML is re-rendered outside
   // the spreadsheet dialog. The class/data hooks cover normal Preview CSS;
   // inline positioning is the durable fallback saved with the table itself.

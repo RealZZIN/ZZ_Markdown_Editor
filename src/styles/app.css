@@ -6593,6 +6593,7 @@ body.dark .cp-swatch { border-color: rgba(255,255,255,.18); }
 .sheet-range-preview { min-height:0;overflow:auto;box-sizing:border-box;user-select:none;outline:0; }
 .sheet-range-grid { --line:inset -1px -1px color-mix(in srgb,var(--t1) 12%,var(--white));display:grid;width:max-content; }
 .sheet-range-cell { display:flex; align-items:center; min-width:68px; height:29px; padding:0 7px; border:0; border-radius:0; overflow:hidden; background:var(--white); color:var(--t1); font:inherit; font-size:12px; white-space:nowrap; text-overflow:ellipsis; cursor:cell; box-shadow:var(--line); }
+.sheet-range-cell.is-wrapped { padding-block:6px;line-height:17px;white-space:pre-wrap;overflow-wrap:anywhere;text-align:left; }
 .sheet-range-cell.is-head { position:sticky; z-index:2; justify-content:center; min-width:34px; background:var(--s2); color:var(--t2); cursor:default; }
 .sheet-range-cell.is-col-head { top:0; }
 .sheet-range-cell.is-row-head { left:0; }
