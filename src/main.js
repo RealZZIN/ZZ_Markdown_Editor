@@ -1575,7 +1575,9 @@ function fitDocumentPaper(preview,turningOn=false){
   if(!turningOn&&!document.body.classList.contains('document-page-view')||!preview?.clientWidth)return;
   // clientWidth is rounded; at a browser zoom other than 100% it can be a
   // fraction wider than the pane, and the sheet would then scroll sideways.
-  const width=preview.clientWidth-2;
+  // A sheet with columns widens the preview itself, so there the box around it
+  // is measured; its own width would only shrink by a few pixels at a time.
+  const width=Math.min(preview.clientWidth,preview.parentElement.clientWidth)-2;
   const paper=(preview.closest('.document-pane.page-landscape')?1123:794)/paperPrintFactor(preview);
   // Narrow (split) panes give less room to the gray margin around the paper.
   // Fold arrows beside the sheet need room there in proportion to its size.
@@ -1586,10 +1588,17 @@ function fitDocumentPaper(preview,turningOn=false){
   // CSS percentages would include the scrollbar; the sheet is centred in the visible width.
   preview.style.setProperty('--pane-width',`${width}px`);
   schedulePagination(preview);
+  const before=Number(preview.style.getPropertyValue('--page-fit'))||fit;
   preview.style.setProperty('--page-fit',fit.toFixed(4));
+  // A large change of size comes from opening, closing or enlarging a pane.
+  if(Math.abs(fit/before-1)>.08)fadeInPane(preview);
 }
-const documentPaperObserver=new ResizeObserver(entries=>entries.forEach(entry=>fitDocumentPaper(entry.target)));
-[els.preview,els.secondaryPreview].forEach(preview=>{if(preview)documentPaperObserver.observe(preview)});
+// Only the opacity moves: the page is measured while this runs.
+function fadeInPane(element){
+  if(!matchMedia('(prefers-reduced-motion:reduce)').matches)element.animate([{opacity:.2},{opacity:1}],{duration:180,easing:'ease-out'});
+}
+const documentPaperObserver=new ResizeObserver(entries=>new Set(entries.map(entry=>entry.target.matches('.preview')?entry.target:entry.target.querySelector(':scope > .preview'))).forEach(preview=>fitDocumentPaper(preview)));
+[els.preview,els.secondaryPreview].forEach(preview=>{if(preview){documentPaperObserver.observe(preview);documentPaperObserver.observe(preview.parentElement)}});
 // Margins in millimetres. The default is that of the paper since page view began.
 const PAGE_MARGIN_SIDES=['top','bottom','left','right'],PAGE_MARGIN_MAX=80;
 const PAGE_MARGIN_NAMES={top:'상단',bottom:'하단',left:'왼쪽',right:'오른쪽'};
@@ -2271,13 +2280,14 @@ function openFileInSecondary(index,{activate=true,focus=true}={}){
   els.secondaryDocumentPane.hidden=false;
   $('document-split-resizer').hidden=false;
   els.documentSplit.classList.add('has-secondary');
-  if(openingNewSplit)setDocumentSplitRatio(.5);
+  if(openingNewSplit){setDocumentSplitRatio(.5);fadeInPane(els.secondaryDocumentPane)}
   els.secondaryEditor.value=file.text||'';highlightTypedMarkdown(els.secondaryEditor);
   setSecondaryView(file.secondaryEditView||currentEditView(),{persist:false,deferRender:true});
   updateDocumentPaneTitles();
   if(activate)setDocumentActivePane('secondary');
   setMode('edit',false);
   if(focus)requestAnimationFrame(()=>els.secondaryEditor.focus());
+  scheduleWorkspaceSave();
 }
 function swapOpenDocumentPanes(activePane='primary'){
   const primaryFile=state.files[state.active],secondaryFile=documentSplitState.secondaryFile;
@@ -7644,8 +7654,11 @@ async function removeSidebarFolder(node,pathKey){
   if(state.active>=0)syncFileBeforeAction(state.active);
   if(!await confirmFileRemoval(files,`이 폴더의 문서 ${files.length}개`))return;
   const base=sidebarFolderPath(pathKey),root=pathKey.split('/')[0];
-  state.sidebarFolders=state.sidebarFolders.filter(f=>!(f.root===root&&(!base||f.path===base||f.path.startsWith(base+'/'))));
-  for(const path of [...state.assets.keys()])if((state.assetRoots[path]||'업로드된 파일')===root&&(!base||path.startsWith(base+'/'))){state.assets.delete(path);delete state.assetRoots[path]}
+  const ownFolders=state.sidebarFolders.filter(f=>f.root===root&&(!base||f.path===base||f.path.startsWith(base+'/')));
+  state.sidebarFolders=state.sidebarFolders.filter(f=>!ownFolders.includes(f));
+  const ownAssets=[...state.assets].filter(([path])=>(state.assetRoots[path]||'업로드된 파일')===root&&(!base||path.startsWith(base+'/')));
+  keepClosedDocuments(files,{assets:ownAssets,assetRoots:Object.fromEntries(ownAssets.map(([path])=>[path,root])),sidebarFolders:ownFolders});
+  ownAssets.forEach(([path])=>{state.assets.delete(path);delete state.assetRoots[path]});
   rebuildSidebarImageIndex();
   const targets=new Set(files),activeFile=state.files[state.active];state.files=state.files.filter(file=>!targets.has(file));
   if(!state.files.length)clearOpenDocument();
@@ -7724,8 +7737,8 @@ function renderSidebarNode(parent,node,pathKey,isRoot=false,depth=0){
 let sidebarDragItem=null;
 function enableSidebarDrag(element,item){
   element.draggable=true;
-  element.addEventListener('dragstart',event=>{sidebarDragItem=item;event.stopPropagation();event.dataTransfer.effectAllowed=item.kind==='file'?'copyMove':'move';event.dataTransfer.setData('application/x-zz-sidebar',item.key);/* Only documents can open in a pane; other files are inserted where dropped. */if(item.kind==='file'&&mdExt.test(item.file?.name||'')&&state.mode==='edit'&&documentSplitEnabled)els.documentSplit.classList.add('document-dragging')});
-  element.addEventListener('dragend',()=>{sidebarDragItem=null;clearSidebarDropMark();els.documentSplit.classList.remove('document-dragging');document.querySelectorAll('[data-document-drop]').forEach(zone=>zone.classList.remove('drop-active'))});
+  element.addEventListener('dragstart',event=>{sidebarDragItem=item;event.stopPropagation();event.dataTransfer.effectAllowed=item.kind==='file'?'copyMove':item.kind==='image'?'copy':'move';event.dataTransfer.setData('application/x-zz-sidebar',item.key);/* The source editor takes text by itself, with its own caret and undo step. */if(item.kind==='image')event.dataTransfer.setData('text/plain',`![${fileBaseName(item.key.split('/').pop())}](${encodeURI(item.key)})`);/* Only documents can open in a pane; other files are inserted where dropped. */if(item.kind==='file'&&mdExt.test(item.file?.name||'')&&state.mode==='edit'&&documentSplitEnabled)els.documentSplit.classList.add('document-dragging')});
+  element.addEventListener('dragend',()=>{sidebarDragItem=null;clearSidebarDropMark();clearMoveMarker();els.documentSplit.classList.remove('document-dragging');document.querySelectorAll('[data-document-drop]').forEach(zone=>zone.classList.remove('drop-active'))});
 }
 function clearSidebarDropMark(){els.list.querySelectorAll('[data-sidebar-drop]').forEach(el=>el.removeAttribute('data-sidebar-drop'));els.list.removeAttribute('data-sidebar-drop')}
 function sidebarDropDestination(event){
@@ -7741,7 +7754,7 @@ function sidebarDropDestination(event){
   return {valid:true,parent:key.split('/').slice(0,-1).join('/'),reference:key,position:fraction<.5?'before':'after',mark:row};
 }
 function validSidebarDrop(item,destination){
-  if(!item||!destination?.valid||!destination.parent)return false;
+  if(!item||item.kind==='image'||!destination?.valid||!destination.parent)return false;
   if(item.kind==='folder'&&(destination.parent===item.key||destination.parent.startsWith(item.key+'/')))return false;
   return true;
 }
@@ -8077,6 +8090,8 @@ function renderSidebarImages(){
     const url=state.images[path]||imageObjectUrl(file);
     const button=document.createElement('button');button.className='file-item sidebar-image-item';button.title=path;
     button.innerHTML=`<img src="${htmlEsc(url)}" alt=""><span><b>${htmlEsc(path.split('/').pop())}</b><small>${htmlEsc(path)}</small></span>`;
+    button.firstElementChild.draggable=false;
+    enableSidebarDrag(button,{kind:'image',key:path,asset:file});
     button.oncontextmenu=event=>showSidebarImageMenu(event,path,file);
     button.onclick=()=>{
       const used=state.files.map((doc,index)=>{
@@ -8812,7 +8827,7 @@ function confirmFileRemoval(files,label){
     const unsaved=changed.length>0;
     wrap.innerHTML=`<div class="modal-card ${unsaved?'is-unsaved':''}" role="alertdialog" aria-modal="true" aria-labelledby="file-remove-title">
       <div class="file-remove-copy"><h3 id="file-remove-title">${unsaved?'저장되지 않은 변경사항':'파일 닫기'}</h3>
-      <p>${unsaved?`${htmlEsc(changed.length===1?(changed[0].displayName||changed[0].name):`${changed.length}개 문서`)}의 변경사항이 저장되지 않았습니다.<br>저장하지 않고 닫으면 변경 내용을 되돌릴 수 없습니다.`:`${htmlEsc(label)}을(를) 닫을까요?`}</p></div>
+      <p>${unsaved?`${htmlEsc(changed.length===1?(changed[0].displayName||changed[0].name):`${changed.length}개 문서`)}의 변경사항이 저장되지 않았습니다.<br>닫은 문서는 버전 기록에서 다시 열 수 있습니다.`:`${htmlEsc(label)}을(를) 닫을까요?`}</p></div>
       <div class="modal-actions"><button class="tool" type="button" data-remove-choice="cancel">취소</button><button class="tool danger" type="button" data-remove-choice="remove">${unsaved?'저장하지 않고 닫기':'닫기'}</button></div>
     </div>`;
     const done=value=>{document.removeEventListener('keydown',onKey);wrap.remove();resolve(value)};
@@ -8827,6 +8842,7 @@ async function removeSidebarFile(index){
   const target=state.files[index];
   if(!await confirmFileRemoval([target],target.displayName||target.name||'파일'))return;
   const removedActive=index===state.active;
+  keepClosedDocuments([target]);
   state.files.splice(index,1);
   if(!state.files.length){
     clearOpenDocument();
@@ -11944,7 +11960,7 @@ function confirmDirtyAction(actionLabel){
     wrap.className='modal-backdrop';
     wrap.innerHTML=`<div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="dirty-title">
       <h3 id="dirty-title">저장되지 않은 변경사항</h3>
-      <p>현재 문서에 저장되지 않은 수정사항이 있습니다.<br>저장하지 않고 닫으면 변경 내용을 되돌릴 수 없습니다.</p>
+      <p>현재 문서에 저장되지 않은 수정사항이 있습니다.<br>닫은 문서는 버전 기록에서 다시 열 수 있습니다.</p>
       <div class="modal-actions">
         <button class="tool primary" data-choice="save">저장 후 ${actionLabel}</button>
         <button class="tool" data-choice="discard">저장하지 않고 ${actionLabel}</button>
@@ -12306,6 +12322,7 @@ function removeSelectedOpenDocuments(files){
   const selected=new Set(files),primaryFile=state.files[state.active],secondaryFile=documentSplitState.secondaryFile;
   const primarySelected=selected.has(primaryFile),secondarySelected=selected.has(secondaryFile);
   const remaining=state.files.filter(file=>!selected.has(file));
+  keepClosedDocuments(files);
   state.files.splice(0,state.files.length,...remaining);
   if(!primarySelected)state.active=remaining.indexOf(primaryFile);
   else state.active=-1;
@@ -12322,7 +12339,7 @@ function removeSelectedOpenDocuments(files){
 async function closeDocument(){
   leavePaneContext();
   syncOpenDocumentSources();
-  if(openDocumentFiles().length<2){if(!await confirmDirtySave('닫기'))return;if(state.active>=0)state.files.splice(state.active,1);clearOpenDocument();setMode('edit',false);return}
+  if(openDocumentFiles().length<2){if(!await confirmDirtySave('닫기'))return;if(state.active>=0){keepClosedDocuments([state.files[state.active]]);state.files.splice(state.active,1)}clearOpenDocument();setMode('edit',false);return}
   const files=await chooseOpenDocuments('close');
   if(!files.length)return;
   const choice=await confirmSelectedDocumentsClose(files);
@@ -13934,8 +13951,9 @@ function setupSourcePane(gridId,toggleId,storagePrefix){
   apply();
 }
 
-['dragenter','dragover'].forEach(ev=>document.addEventListener(ev,e=>{e.preventDefault();els.app.classList.add('drag')}));
-['dragleave','drop'].forEach(ev=>document.addEventListener(ev,e=>{e.preventDefault();els.app.classList.remove('drag')}));
+const editorTakesDrop=event=>sidebarDragItem?.kind==='image'&&event.target.matches?.('#editor,#secondary-editor');
+['dragenter','dragover'].forEach(ev=>document.addEventListener(ev,e=>{if(editorTakesDrop(e))return;e.preventDefault();els.app.classList.add('drag')}));
+['dragleave','drop'].forEach(ev=>document.addEventListener(ev,e=>{if(!editorTakesDrop(e))e.preventDefault();els.app.classList.remove('drag')}));
 document.addEventListener('dragover',e=>{
   if(![...(e.dataTransfer?.types||[])].includes('Files'))return;
   e.preventDefault();e.dataTransfer.dropEffect='copy';
@@ -14008,6 +14026,7 @@ els.list.addEventListener('drop',event=>{
   els.app.classList.remove('drag');
 });
 function sidebarDraggedFile(item){
+  if(item?.kind==='image')return item.asset;
   const entry=item?.file;if(!entry)return null;
   if(entry.assetFile instanceof Blob)return entry.assetFile;
   const asset=state.assets.get(entry.path)||state.assets.get(String(entry.path||'').replace(/\\/g,'/'));
@@ -14019,15 +14038,17 @@ onPreviews('dragover',event=>{
   const file=sidebarDraggedFile(sidebarDragItem);if(!file)return;
   event.preventDefault();event.stopImmediatePropagation();event.dataTransfer.dropEffect='copy';
   event.currentTarget.classList.add('sidebar-file-insert-target');
+  clearMoveMarker();showInlineMoveGuide(event.clientX,event.clientY);
 },true);
 onPreviews('dragleave',event=>{
-  if(!event.currentTarget.contains(event.relatedTarget))event.currentTarget.classList.remove('sidebar-file-insert-target');
+  if(!sidebarDragItem||event.currentTarget.contains(event.relatedTarget))return;
+  event.currentTarget.classList.remove('sidebar-file-insert-target');clearMoveMarker();
 },true);
 onPreviews('drop',async event=>{
   const file=sidebarDraggedFile(sidebarDragItem);if(!file)return;
   event.preventDefault();event.stopImmediatePropagation();
   placeInsertionAtPointer(event);
-  sidebarDragItem=null;event.currentTarget.classList.remove('sidebar-file-insert-target');els.app.classList.remove('drag');
+  sidebarDragItem=null;clearMoveMarker();event.currentTarget.classList.remove('sidebar-file-insert-target');els.app.classList.remove('drag');
   await insertFilesIntoDocument([file]);
 },true);
 const documentDropZones=$('document-drop-zones');
@@ -18404,15 +18425,7 @@ function customFormatEditor(preset=null,source=null){
     [colorOpacity,inlineOpacity].forEach(input=>input.addEventListener('input',event=>setCustomFormatOpacity(event.target.value)));
     colorOpacityNumber.addEventListener('input',event=>setCustomFormatOpacity(event.target.value));
     function syncCustomFormatColorSliders(color){
-      const rgb=hexToRgb(color);
-      if(!rgb)return;
-      const hsv=rgbToHsv(rgb);
-      if(hsv.s>.001||!colorPicker.dataset.hue)colorPicker.dataset.hue=String(hsv.h);
-      const hue=Number(colorPicker.dataset.hue)||0;
-      colorPicker.querySelector('.cp-sv').style.backgroundColor=`hsl(${hue} 100% 50%)`;
-      colorPicker.querySelector('.cp-sv-handle').style.left=(hsv.s*100)+'%';
-      colorPicker.querySelector('.cp-sv-handle').style.top=((1-hsv.v)*100)+'%';
-      colorPicker.querySelector('.cp-hue-handle').style.top=((hue/360)*100)+'%';
+      if(hexToRgb(color))placePickerHandles(colorPicker,color);
     }
     wrap.querySelectorAll('[data-custom-color-open]').forEach(button=>button.addEventListener('click',event=>{
       event.stopPropagation();
@@ -18434,20 +18447,8 @@ function customFormatEditor(preset=null,source=null){
       event.preventDefault();event.stopPropagation();
       part.setPointerCapture(event.pointerId);
       const update=pointerEvent=>{
-        const current=rgbToHsv(hexToRgb(values[colorChannel]==='transparent'?'#ffffff':values[colorChannel])||{r:255,g:0,b:0});
-        let hue=Number(colorPicker.dataset.hue)||current.h,saturation=current.s,brightness=current.v;
-        const rect=part.getBoundingClientRect();
-        if(part.classList.contains('cp-hue')){
-          hue=Math.max(0,Math.min(360,((pointerEvent.clientY-rect.top)/rect.height)*360));
-          colorPicker.dataset.hue=String(hue);
-          if(saturation<.08)saturation=1;
-          if(brightness<.12)brightness=1;
-        }else{
-          saturation=Math.max(0,Math.min(1,(pointerEvent.clientX-rect.left)/rect.width));
-          brightness=1-Math.max(0,Math.min(1,(pointerEvent.clientY-rect.top)/rect.height));
-        }
-        const rgb=hsvToRgb(hue,saturation,brightness);
-        setCustomFormatColor(rgbToHex(rgb.r,rgb.g,rgb.b));
+        const current=values[colorChannel]==='transparent'?'#ffffff':values[colorChannel];
+        setCustomFormatColor(movePickerHsv(colorPicker,part,pointerEvent,hexToRgb(current)?current:'#ff0000'));
       };
       update(event);
       const move=moveEvent=>update(moveEvent);
@@ -23187,6 +23188,9 @@ function closeGuideModal(wrap){
   wrap.remove();
 }
 const EN_TEXT={
+  '기록':'History','닫은 문서':'Closed docs','열린 문서':'Open docs','문서 이름이나 내용':'Name or content','닫기 직전':'Just before closing','고친 뒤 저장 안 함':'Not saved','지금 열려 있음':'Open right now','이 모습으로 다시 열기':'Reopen this version','이 문서 다시 열기':'Reopen this document',
+  '기록에서 지우기':'Remove from history','기록에서 지웠습니다.':'Removed from history.','지운 문서는 다시 열 수 없습니다.':'Removed documents cannot be reopened.','닫은 문서가 없습니다.':'No closed documents.','열려 있는 문서가 없습니다.':'No open documents.','맞는 문서가 없습니다.':'No matching documents.','닫을 때와 내용이 같습니다.':'Same content as when it was closed.','지금 내용은 기록에 남습니다.':'The current content stays in the history.',
+  '닫은 문서는 이 브라우저에 최근 1,000개까지 남습니다.':'This browser keeps the last 1,000 closed documents.','닫은 문서는 버전 기록에서 다시 열 수 있습니다.':'Closed documents can be reopened from Version history.','저장된 시각':'Saved times',
   '내용을 선으로 나눕니다.':'Separates content with a line.','같은 문단에서 줄만 바꿉니다.':'Starts a new line in the same paragraph.','다음 내용을 새 장에서 시작합니다.':'Starts what follows on a new page.','다른 사람의 글을 옮겨 적습니다.':'Quotes someone else\'s words.','인용 안에 인용을 한 번 더 넣습니다.':'Places a quote inside a quote.','보충 설명을 문서 아래에 답니다.':'Adds a note at the end of the document.','글의 출처를 표시합니다.':'Shows where a statement comes from.','인용한 출처를 목록으로 모읍니다.':'Lists the sources you cited.','문장 안에 코드를 씁니다.':'Writes code within a sentence.','여러 줄의 코드를 넣습니다.':'Adds several lines of code.','순서 없이 항목을 나열합니다.':'Lists items in no set order.','번호를 붙여 항목을 나열합니다.':'Lists items with numbers.','제목을 모아 목차를 만듭니다.':'Builds a table of contents from headings.','같은 내용을 여러 곳에서 함께 고칩니다.':'Keeps the same content in step in several places.','다른 문서를 줄여서 보여 줍니다.':'Shows another document in small form.','중요한 내용을 눈에 띄게 표시합니다.':'Makes important content stand out.','다른 문서로 가는 링크를 넣습니다.':'Adds a link to another document.','다른 파일의 내용을 넣습니다.':'Places the content of another file here.','글자를 형광펜처럼 칠합니다.':'Colors text like a highlighter.','끝낸 일을 표시합니다.':'Marks what is done.','여러 개 중 하나를 고릅니다.':'Picks one of several choices.','목록을 펼쳐 하나를 고릅니다.':'Opens a list to pick one.','글을 직접 입력합니다.':'Lets you type in text.','누를 수 있는 단추를 넣습니다.':'Adds a button to press.',
   '이어서 쓰기':'Continue','이 모습으로 되돌리기':'Restore this version','표시된 곳이 지금과 다릅니다.':'Marked parts differ from the current document.','지금':'Now',
   '지금 보고 있는 문서입니다.':'This is the current document.',
@@ -23203,7 +23207,7 @@ const EN_TEXT={
   '행 × 열':'Rows × columns','표 크기':'Table size','숫자로 직접 입력':'Enter numbers','붙여넣은 데이터로 표 만들기':'Create from pasted data',
   '아래에 새 줄':'New line below','커서가 줄 가운데 있어도 그 줄을 나누지 않고 아래에 새 줄 추가':'Add a line below without splitting the current line, wherever the cursor is','찾기, 줄 추가와 실행 취소·다시 실행':'Find, add lines, undo and redo','연도':'Year','연도 늘리기':'Next year','연도 줄이기':'Previous year',
   '삽입 방식':'How to insert','켜면 저장한 서식을 고를 때 그 서식의 행·열 수로 바뀝니다.\n끄면 지금 정한 행·열 수를 그대로 둡니다.':'On: choosing a saved style also sets its rows and columns.\nOff: the rows and columns you set stay as they are.',
-  '이 모습으로 되돌렸습니다.':'Restored this version.','함께 열기':'Open alongside','이전 문서를 함께 열었습니다.':'Earlier documents are now open too.','이미 모두 열려 있는 문서입니다.':'These documents are already open.','지금 문서는 그대로 두었습니다.':'Your current documents were left as they are.','내용이 다른 문서는 지금 내용을 두고, 예전 내용은 버전 기록에 넣었습니다.':'Where the text differs, the current text was kept and the earlier text was added to the version history.','이전에 열었던 문서':'Previously open:','되돌아올 내용':'Will return:','없어질 내용':'Will be removed:','지금과 내용이 같습니다.':'Same content as now.','되돌리기 전':'Before restoring','쓰는 동안 5분마다, 저장할 때마다 기록합니다. 최근 30개까지 남습니다.':'Recorded every 5 minutes while you write and each time you save. The latest 30 are kept.',
+  '이 모습으로 되돌렸습니다.':'Restored this version.','이전 문서를 함께 열었습니다.':'Earlier documents are now open too.','이미 모두 열려 있는 문서입니다.':'These documents are already open.','지금 문서는 그대로 두었습니다.':'Your current documents were left as they are.','내용이 다른 문서는 지금 내용을 두고, 예전 내용은 버전 기록에 넣었습니다.':'Where the text differs, the current text was kept and the earlier text was added to the version history.','되돌아올 내용':'Will return:','없어질 내용':'Will be removed:','지금과 내용이 같습니다.':'Same content as now.','되돌리기 전':'Before restoring','쓰는 동안 5분마다, 저장할 때마다 기록합니다. 최근 30개까지 남습니다.':'Recorded every 5 minutes while you write and each time you save. The latest 30 are kept.',
   '이 문서의 최근 30개만 보관합니다. 저장할 때마다, 쓰는 동안에는 5분에 하나씩 남습니다.':'Only the latest 30 for this document are kept: one each time you save, and one every 5 minutes while you write.',
   '문장 안에 놓기':'Place within the text',
   '따로 한 줄로 놓기':'Place on its own line',
@@ -23437,7 +23441,7 @@ const EN_TEXT={
   '전용 서식 출력은 PDF 저장만 지원합니다. MD 저장에는 Obsidian 문법 원문이 보존됩니다.':'Rich formatting is supported only when saving as PDF. The original Obsidian syntax is preserved when saving as MD.',
   '문서 추가':'Add document','새 문서를 만들거나 기존 파일을 불러올 수 있습니다.':'Create a new document or open an existing file.','빈 Markdown 문서를 새로 만듭니다.':'Create a blank Markdown document.','MD, 코드, 이미지 등의 파일을 불러옵니다.':'Open Markdown, code, image, and other files.',
   '라이트·다크·사용자 지정 테마는 PDF로 저장할 때 적용됩니다. MD 파일로 저장할 때는 배경색과 글자색이 문서 내용에 포함되지 않습니다.':'Light, dark, and custom themes are applied when saving as PDF. Background and text colors are not included in document content when saving as MD.',
-  '저장되지 않은 변경사항':'Unsaved changes','현재 문서에 저장되지 않은 수정사항이 있습니다.':'The current document has unsaved changes.','의 변경사항이 저장되지 않았습니다.':' has unsaved changes.','저장하지 않고 닫으면 변경 내용을 되돌릴 수 없습니다.':'Closing without saving will permanently discard those changes.','현재 문서에 저장되지 않은 수정사항이 있습니다. 계속하기 전에 어떻게 처리할까요?':'The current document has unsaved changes. What would you like to do before continuing?','저장 후 닫기':'Save and close','저장하지 않고 닫기':'Close without saving','병합 결과가 저장되지 않았습니다':'Merged document not saved','을(를) 저장하지 않고 다른 문서를 열까요?':'Open another document without saving it?','다른 문서 열기':'Open another document',
+  '저장되지 않은 변경사항':'Unsaved changes','현재 문서에 저장되지 않은 수정사항이 있습니다.':'The current document has unsaved changes.','의 변경사항이 저장되지 않았습니다.':' has unsaved changes.','현재 문서에 저장되지 않은 수정사항이 있습니다. 계속하기 전에 어떻게 처리할까요?':'The current document has unsaved changes. What would you like to do before continuing?','저장 후 닫기':'Save and close','저장하지 않고 닫기':'Close without saving','병합 결과가 저장되지 않았습니다':'Merged document not saved','을(를) 저장하지 않고 다른 문서를 열까요?':'Open another document without saving it?','다른 문서 열기':'Open another document',
   '파일 닫기':'Close file','파일을 닫았습니다.':'File closed.',
   'PDF를 Markdown으로 변환':'Convert PDF to Markdown','을(를) 편집 가능한 Markdown 문서로 변환할까요?':' Convert to an editable Markdown document?','원본 PDF는 파일 목록에 그대로 보관됩니다.':'The original PDF remains in the file list.','폴더에 있던 문서는 기존 폴더 위치 그대로 저장됩니다.':'Documents from folders keep their existing folder paths.','파일 상태 알림':'File status alerts','PDF 변환 문서 표시':'Show converted PDF documents','PDF에서 Markdown으로 변환된 문서에 상태 아이콘을 표시합니다.':'Show a status icon on documents converted from PDF to Markdown.','스프레드시트를 읽는 중…':'Reading spreadsheet…','파일이 크면 시트와 셀 정보를 준비하는 데 시간이 걸릴 수 있습니다.':'Large files may take time while sheets and cells are prepared.','스프레드시트를 열 수 없음':'Could not open spreadsheet','파일 형식이나 손상 여부를 확인해 주세요.':'Check the file format and whether the file is damaged.'
   ,'스포이드 사용 불가':'Eyedropper unavailable','현재 브라우저에서는 화면 색 선택을 지원하지 않습니다. 최신 Chrome 또는 Edge에서 사용해 주세요.':'Screen color picking is not supported in this browser. Use the latest Chrome or Edge.','스포이드 오류':'Eyedropper error','색을 선택하지 못했습니다. 브라우저에서 화면 색 선택이 허용되는지 확인해 주세요.':'Could not pick a color. Check that the browser allows screen color selection.',
@@ -23467,7 +23471,7 @@ const EN_TEXT={
   ,'빈 행·열 자동 제외':'Remove empty rows and columns automatically','수식 결과만 가져오기':'Import formula results only','날짜·숫자 표시 형식 유지':'Keep date and number formatting','숨긴 행·열 포함':'Include hidden rows and columns','병합 셀 값을 빈 셀에도 채우기':'Fill merged-cell values into empty cells','첫 행 고정':'Freeze first row','첫 열 고정':'Freeze first column','범위를 선택하세요':'Select a range','전체 화면':'Full screen','셀 크기 초기화':'Reset cell sizes','빈 시작 행·열 표시':'Show empty starting rows and columns','선택 범위 가장자리의 비어 있는 행과 열을 삽입할 때 제거합니다.':'Removes empty rows and columns at the edges of the selected range when inserting.','수식 대신 화면에 계산된 값을 가져옵니다.':'Imports the calculated values shown on screen instead of formulas.','날짜, 통화, 백분율 등 원본 표시 형식을 유지합니다.':'Keeps the original display format for dates, currency, percentages, and more.','원본에서 숨겨진 행과 열도 선택 및 삽입 대상에 포함합니다.':'Includes rows and columns hidden in the source when selecting and inserting.','병합 영역의 값을 영역 안의 각 셀에 반복해 넣습니다.':'Repeats the merged-area value in each cell within that area.','삽입한 표를 세로로 스크롤할 때 첫 행이 상단에 남습니다.':'Keeps the first row at the top while vertically scrolling the inserted table.','삽입한 표를 가로로 스크롤할 때 첫 열이 왼쪽에 남습니다.':'Keeps the first column on the left while horizontally scrolling the inserted table.','저장한 표 서식과 같은 설정을 사용합니다.':'Uses the same settings as your saved table styles.','표로 가져올 내용 없음':'Nothing to import as a table','선택한 범위에 가져올 셀이 없습니다.':'There are no cells to import in the selected range.'
   ,'변경할 단축키를 선택한 뒤 새 키 조합을 누르세요.':'Select a shortcut, then press a new key combination.','기본값':'Default','전체 초기화':'Reset all','브라우저 기본 글꼴이 운영체제 기본값과 다르게 설정되어 있습니다.':'The browser default font differs from the operating system default.'
   ,'파일 이름 변경':'Rename file','새 파일 이름':'New file name','변경':'Rename','개별 파일 저장':'Save file','파일 다운로드':'Download file','저장 형식 선택':'Choose a save format','현재 문서를 어떤 형식으로 저장할까요?':'How would you like to save this document?','MD로 저장':'Save as MD','PDF로 저장':'Save as PDF','편집 가능한 마크다운 문서':'Editable Markdown document','인쇄 및 공유용 문서':'Document for printing and sharing',
-  '전체 복원':'Restore all','복원':'Restore','복원 데이터를 확인하는 중…':'Checking recovery data…','투명':'Transparent',
+  '복원':'Restore','복원 데이터를 확인하는 중…':'Checking recovery data…','투명':'Transparent',
   '화면 테마는 PDF에 적용됩니다.\nMD 파일에는 테마 정보가 저장되지 않습니다.':'The display theme is applied to PDF output.\nTheme information is not saved in MD files.',
   '문서의 제목을 찾아 클릭 가능한 이동 목록을 만듭니다. 제목을 바꾸면 목차도 함께 바뀝니다.':'Creates a clickable navigation list from document headings. The table of contents updates when headings change.','포함할 제목':'Headings to include','큰 제목만 (제목 1-2)':'Major headings only (Heading 1–2)','일반 목차 (제목 2-4)':'Standard contents (Heading 2–4)','모든 제목 (제목 1-6)':'All headings (Heading 1–6)','숫자가 클수록 더 작은 하위 제목까지 포함합니다.':'Higher numbers include smaller nested headings.','항목 방향':'Item direction','세로':'Vertical','가로':'Horizontal','목차 항목이 이어지는 방향을 정합니다.':'Choose the direction in which contents items flow.','목차 모양':'Contents style','세로 목록':'Vertical list','간단한 2열':'Compact two-column','번호와 연결선':'Numbers and connector lines','문서 내용은 바뀌지 않고 목차의 모양만 달라집니다.':'Only the appearance of the contents changes; document content is unchanged.','1, 1.1처럼 번호 붙이기':'Number as 1, 1.1','현재 문서에서 보이는 항목':'Items visible in the current document','이 범위에 해당하는 제목이 없습니다.':'No headings match this range.','적용':'Apply',
   '같은 ID를 사용한 블록은 어느 한 곳을 편집해도 함께 바뀝니다.':'Blocks using the same ID update together when any one is edited.','블록 ID':'Block ID','예: project-summary':'e.g. project-summary','블록 ID를 입력해 주세요.':'Enter a block ID.',
@@ -23515,6 +23519,9 @@ function uiTranslationExcluded(node){
 // Korean copy that carries a name or a number. Each rule returns the English
 // sentence; fragments that are UI terms themselves go back through the map.
 const EN_PATTERNS=[
+  [/^(.+)에 닫음$/,m=>`Closed ${m[1]}`],
+  [/^(\d+)개 다시 열기$/,m=>`Reopen ${enCount(m[1],'document')}`],
+  [/^(\d+)개 선택$/,m=>`${m[1]} selected`],
   [/^(.+) → 코드블록$/,m=>`${m[1]} → Code block`],
   [/^감지됨: (.+)$/,m=>`Detected: ${englishUiText(m[1])}`],
   [/^현재 감지: (.+)$/,m=>`Detected: ${englishUiText(m[1])}`],
@@ -23606,7 +23613,6 @@ function englishUiText(value){
     const foundCount=core.match(/^(\d+)개 찾음$/);if(foundCount)translated=`${foundCount[1]} found`;
     const changedCount=core.match(/^(\d+)개 변경$/);if(changedCount)translated=`${changedCount[1]} replaced`;
     const extraHeadings=core.match(/^외 (\d+)개 제목$/);if(extraHeadings)translated=`${extraHeadings[1]} more heading${extraHeadings[1]==='1'?'':'s'}`;
-    const unsavedRemoval=core.match(/^(.+)의 변경사항이 저장되지 않았습니다\. 저장하지 않고 닫으면 변경 내용을 되돌릴 수 없습니다\.$/);if(unsavedRemoval)translated=`Changes to ${unsavedRemoval[1]} have not been saved. Closing it without saving will permanently discard those changes.`;
     const closeFilePrompt=core.match(/^(.+)을\(를\) 닫을까요\?$/);if(closeFilePrompt)translated=`Close ${englishUiText(closeFilePrompt[1])}?`;
     const recoveryVersion=core.match(/^자동 복구본 · 문서 (\d+)개$/);if(recoveryVersion)translated=`Auto-recovery · ${recoveryVersion[1]} document${recoveryVersion[1]==='1'?'':'s'}`;
     const characterCount=core.match(/^([\d,]+)자$/);if(characterCount)translated=`${characterCount[1]} characters`;
@@ -25473,6 +25479,40 @@ function rgbToHsv({r,g,b}){
   if(h<0)h+=360;
   return {h,s:max?d/max:0,v:max};
 }
+// What was picked is kept beside the colour it gave: read back from the rounded
+// hex, dark colours would move the hue bar while only the square is dragged.
+const pickedHsv=new WeakMap();
+function pickerHsv(picker,color){
+  const kept=pickedHsv.get(picker);
+  if(kept?.color===color.toLowerCase())return kept;
+  const hsv=rgbToHsv(hexToRgb(color));
+  if(hsv.s<=.001&&kept)hsv.h=kept.h;
+  pickedHsv.set(picker,{...hsv,color:color.toLowerCase()});
+  return hsv;
+}
+function movePickerHsv(picker,part,event,color){
+  let {h,s,v}=pickerHsv(picker,color);
+  const rect=part.getBoundingClientRect(),down=Math.max(0,Math.min(1,(event.clientY-rect.top)/rect.height));
+  if(part.classList.contains('cp-hue')){
+    h=down*360;
+    if(s<.08)s=1;
+    if(v<.12)v=1;
+  }else{
+    s=Math.max(0,Math.min(1,(event.clientX-rect.left)/rect.width));
+    v=1-down;
+  }
+  const rgb=hsvToRgb(h,s,v),next=rgbToHex(rgb.r,rgb.g,rgb.b);
+  pickedHsv.set(picker,{h,s,v,color:next.toLowerCase()});
+  return next;
+}
+function placePickerHandles(picker,color){
+  const {h,s,v}=pickerHsv(picker,color),handle=picker.querySelector('.cp-sv-handle');
+  picker.querySelector('.cp-sv').style.backgroundColor=`hsl(${h} 100% 50%)`;
+  handle.style.left=(s*100)+'%';
+  handle.style.top=((1-v)*100)+'%';
+  handle.style.backgroundColor=color;
+  picker.querySelector('.cp-hue-handle').style.top=((h/360)*100)+'%';
+}
 function hsvToRgb(h,s,v){
   const c=v*s,x=c*(1-Math.abs((h/60)%2-1)),m=v-c;
   let rgb=h<60?[c,x,0]:h<120?[x,c,0]:h<180?[0,c,x]:h<240?[0,x,c]:h<300?[x,0,c]:[c,0,x];
@@ -25614,18 +25654,8 @@ function setCustomThemeColor(value,commit=false){
   return true;
 }
 function syncColorSliders(type,color){
-  const rgb=hexToRgb(color);
   const picker=document.querySelector(`.cp-picker-main[data-color-target="${type}"]`);
-  if(!rgb||!picker)return;
-  const hsv=rgbToHsv(rgb);
-  if(hsv.s>.001||!picker.dataset.hue)picker.dataset.hue=String(hsv.h);
-  const hue=Number(picker.dataset.hue)||0;
-  picker.querySelector('.cp-sv').style.backgroundColor=`hsl(${hue} 100% 50%)`;
-  const svHandle=picker.querySelector('.cp-sv-handle');
-  svHandle.style.left=(hsv.s*100)+'%';
-  svHandle.style.top=((1-hsv.v)*100)+'%';
-  svHandle.style.backgroundColor=color;
-  picker.querySelector('.cp-hue-handle').style.top=((hue/360)*100)+'%';
+  if(picker&&hexToRgb(color))placePickerHandles(picker,color);
 }
 $('apply-text-color').onclick=e=>{e.preventDefault();applyPickedColor('text',getHexInputValue($('fmt-color')))};
 $('apply-bg-color').onclick=e=>{e.preventDefault();applyPickedColor('bg',getHexInputValue($('fmt-bg')))};
@@ -25662,22 +25692,7 @@ document.querySelectorAll('.cp-picker-main').forEach(picker=>{
   const type=picker.dataset.colorTarget;
   const input=$(type==='text'?'fmt-color':type==='bg'?'fmt-bg':'custom-theme-color');
   const update=(part,e)=>{
-    const rgb=hexToRgb(getHexInputValue(input))||{r:255,g:0,b:0};
-    const current=rgbToHsv(rgb);
-    let h=Number(picker.dataset.hue)||current.h,s=current.s,v=current.v;
-    const rect=part.getBoundingClientRect();
-    if(part.classList.contains('cp-hue')){
-      h=Math.max(0,Math.min(360,((e.clientY-rect.top)/rect.height)*360));
-      picker.dataset.hue=String(h);
-      picker.querySelector('.cp-sv').style.backgroundColor=`hsl(${h} 100% 50%)`;
-      if(s<.08)s=1;
-      if(v<.12)v=1;
-    }else{
-      s=Math.max(0,Math.min(1,(e.clientX-rect.left)/rect.width));
-      v=1-Math.max(0,Math.min(1,(e.clientY-rect.top)/rect.height));
-    }
-    const next=hsvToRgb(h,s,v);
-    const nextColor=rgbToHex(next.r,next.g,next.b);
+    const current=getHexInputValue(input),nextColor=movePickerHsv(picker,part,e,hexToRgb(current)?current:'#ff0000');
     setHexInputValue(input,nextColor);
     syncColorSliders(type,nextColor);
     if(type==='theme')setCustomThemeColor(nextColor,false);
@@ -25919,6 +25934,74 @@ async function removeCustomFont(id){
   if(next)localStorage.setItem(CUSTOM_FONT_ACTIVE_KEY,next.id);else localStorage.removeItem(CUSTOM_FONT_ACTIVE_KEY);
   applyCustomDocumentFont();
 }
+function storedDocument(file){
+  return{
+    name:file.name,displayName:file.displayName,path:file.path,dir:file.dir,text:file.text,
+    savedText:file.savedText,source:file.source,convertedFromCode:file.convertedFromCode,
+    convertedFromPdf:file.convertedFromPdf,originalName:file.originalName,codeLanguage:file.codeLanguage,
+    viewState:file.viewState,bookmarked:!!file.bookmarked,
+    pageOrientation:file.pageOrientation,pageColumns:file.pageColumns,pageMargin:file.pageMargin,pageColumnRule:file.pageColumnRule
+  };
+}
+// Closed documents stay in this browser, one record for all that were closed
+// together, so that any of them can be opened again from the history.
+const CLOSED_DOCUMENT_LIMIT=1000,CLOSED_RANGE=()=>IDBKeyRange.bound('closed:','closed;');
+const documentKey=file=>`${file?.source==='local'?'local':'uploaded'}:${String(file?.path||file?.name||'').replace(/\\/g,'/').toLocaleLowerCase()}`;
+let closedDocumentWork=Promise.resolve(),lastClosedAt=0;
+async function readClosedBatches(){
+  const db=await zzDb();
+  return new Promise((resolve,reject)=>{
+    const request=db.transaction('session').objectStore('session').getAll(CLOSED_RANGE());
+    request.onsuccess=()=>resolve(request.result.sort((a,b)=>b.at-a.at));
+    request.onerror=()=>reject(request.error);
+  });
+}
+async function writeClosedBatches(batches){
+  const db=await zzDb();
+  return new Promise((resolve,reject)=>{
+    const tx=db.transaction('session','readwrite'),store=tx.objectStore('session');
+    batches.forEach(batch=>batch.files.length?store.put(batch,`closed:${batch.at}`):store.delete(`closed:${batch.at}`));
+    tx.oncomplete=()=>resolve();tx.onerror=tx.onabort=()=>reject(tx.error);
+  });
+}
+// The same text closed twice is kept once, and the oldest leave first.
+async function tidyClosedBatches(){
+  const seen=new Set(),changed=[];let count=0;
+  for(const batch of await readClosedBatches()){
+    const files=batch.files.filter(file=>{
+      const key=documentKey(file)+'\0'+file.text;
+      if(count>=CLOSED_DOCUMENT_LIMIT||seen.has(key))return false;
+      seen.add(key);count++;return true;
+    });
+    if(files.length!==batch.files.length)changed.push({...batch,files});
+  }
+  if(changed.length)await writeClosedBatches(changed);
+}
+function changeClosedBatches(work){
+  closedDocumentWork=closedDocumentWork.then(work).catch(error=>console.warn('Closed documents could not be kept',error));
+  return closedDocumentWork;
+}
+// Call before the documents leave state.files: the open ones are read from their editors.
+function keepClosedDocuments(files,{at=Date.now(),assets=[],assetRoots={},sidebarFolders=[]}={}){
+  leavePaneContext();syncOpenDocumentSources();
+  const kept=files.filter(file=>String(file?.text||'').trim()).map(storedDocument);
+  if(!kept.length)return closedDocumentWork;
+  lastClosedAt=Math.max(at,lastClosedAt+1);
+  const batch={at:at<lastClosedAt-1000?at:lastClosedAt,files:kept,assets,assetRoots,sidebarFolders};
+  return changeClosedBatches(async()=>{
+    for(;;){
+      try{await writeClosedBatches([batch]);break}
+      catch(error){
+        // The browser is out of room: images first, then the oldest documents.
+        if(batch.assets.length){batch.assets=[];continue}
+        const oldest=(await readClosedBatches()).at(-1);
+        if(!oldest)throw error;
+        await writeClosedBatches([{...oldest,files:[]}]);
+      }
+    }
+    await tidyClosedBatches();
+  });
+}
 function serializableWorkspace(){
   leavePaneContext();
   return{
@@ -25929,13 +26012,11 @@ function serializableWorkspace(){
     sidebarOrder:state.sidebarOrder,
     assetRoots:state.assetRoots,
     assets:[...state.assets],
-    files:state.files.map(file=>({
-      name:file.name,displayName:file.displayName,path:file.path,dir:file.dir,text:file.text,
-      savedText:file.savedText,source:file.source,convertedFromCode:file.convertedFromCode,
-      convertedFromPdf:file.convertedFromPdf,originalName:file.originalName,codeLanguage:file.codeLanguage,
-      viewState:file.viewState,bookmarked:!!file.bookmarked,
-      pageOrientation:file.pageOrientation,pageColumns:file.pageColumns,pageMargin:file.pageMargin,pageColumnRule:file.pageColumnRule
-    }))
+    files:state.files.map(storedDocument),
+    split:documentSplitState.secondaryFile?{
+      file:state.files.indexOf(documentSplitState.secondaryFile),leftView:currentEditView(),rightView:documentSplitState.secondaryView,
+      ratio:els.documentSplit.style.getPropertyValue('--document-left-ratio'),active:documentSplitState.activePane,maximized:documentSplitState.maximizedPane
+    }:null
   };
 }
 function writeEmergencyWorkspace(){
@@ -26029,7 +26110,7 @@ function saveWorkspaceSession(){
   const snapshot=serializableWorkspace();
   if(!snapshot.files.length&&retainedRecoverySnapshot?.files?.length)return workspaceSaveInFlight||Promise.resolve();
   if(snapshot.files.length&&retainedRecoverySnapshot){
-    if(!workspaceRecovered)keepPreviousWorkspace(retainedRecoverySnapshot);
+    if(!workspaceRecovered)previousWorkspaceWork=keepPreviousWorkspace(retainedRecoverySnapshot);
     retainedRecoverySnapshot=null;
   }
   writeEmergencyWorkspace();
@@ -26110,18 +26191,30 @@ function applyWorkspaceSnapshot(snapshot){
   setMode('edit',false);
   renderAll({deferPreview:true,visibleOnly:true});
   restoreFileViewState(state.files[state.active]);
+  restoreDocumentSplit(snapshot);
   updateUndoRedoButtons();
   return true;
+}
+// Two documents that were open side by side come back side by side.
+function restoreDocumentSplit(snapshot){
+  const split=snapshot.split,index=split?state.files.indexOf(snapshot.files[split.file]):-1;
+  if(index<0||index===state.active)return;
+  setEditView(split.leftView,{persist:false});
+  openFileInSecondary(index,{activate:false,focus:false});
+  if(documentSplitState.secondaryFile!==state.files[index])return;
+  setDocumentSplitRatio(split.ratio);
+  setSecondaryView(split.rightView,{persist:false,deferRender:true});
+  setDocumentActivePane(split.active);
+  if(['primary','secondary'].includes(split.maximized))toggleDocumentPaneMaximize(split.maximized);
 }
 // Earlier documents join the open ones. A document that is already open keeps
 // its text, and what it said earlier goes to its version history.
 async function addWorkspaceSnapshot(snapshot){
   leavePaneContext();
-  const keyOf=file=>`${file?.source==='local'?'local':'uploaded'}:${String(file?.path||file?.name||'').replace(/\\/g,'/').toLocaleLowerCase()}`;
-  const open=new Map(state.files.map(file=>[keyOf(file),file])),added=[];let differing=0;
+  const open=new Map(state.files.map(file=>[documentKey(file),file])),added=[];let differing=0;
   for(const file of snapshot.files){
-    const current=open.get(keyOf(file));
-    if(!current){open.set(keyOf(file),file);added.push(file);continue}
+    const current=open.get(documentKey(file));
+    if(!current){open.set(documentKey(file),file);added.push(file);continue}
     if(current.text===file.text)continue;
     differing++;
     const key=current.path||current.name,versions=await zzStoreGet('versions',key)||[];
@@ -26174,11 +26267,13 @@ function finishDocumentSheet(page){
   decorateCodeBlocks(page);runHighlight(page);runMermaid(page);
   page.querySelectorAll('button').forEach(button=>button.tabIndex=-1);
 }
-let workspaceRecovered=false;
+let workspaceRecovered=false,previousWorkspaceWork=Promise.resolve();
 function readPreviousWorkspace(){return zzStoreGet('session','previous').catch(()=>null)}
 // Work that was never continued stays available after a new document replaces it.
 async function keepPreviousWorkspace(snapshot){
   if(!snapshot?.files?.length)return;
+  const older=await readPreviousWorkspace(),same=new Set(snapshot.files.map(file=>documentKey(file)+'\0'+file.text));
+  if(older?.files?.length)await keepClosedDocuments(older.files.filter(file=>!same.has(documentKey(file)+'\0'+file.text)),{at:older.savedAt,assets:older.assets||[],assetRoots:older.assetRoots||{},sidebarFolders:older.sidebarFolders||[]});
   try{await zzStorePut('session','previous',snapshot)}
   catch{await zzStorePut('session','previous',{...snapshot,assets:[]}).catch(()=>{})}
 }
@@ -26214,123 +26309,327 @@ function showRestoredNotice(title,detail,undo=null){
   recoveryToast=toast;document.body.appendChild(toast);
   setTimeout(()=>{if(recoveryToast===toast)hideRecoveryToast()},8000);
 }
+// Names that differ only by the number at the end are one series.
+const documentTitle=file=>String(documentPaneFileName(file)).replace(/\.(?:md|markdown|txt)$/i,'');
+function documentSeries(entries){
+  const series=new Map();
+  entries.forEach(entry=>{
+    const base=documentTitle(entry.file).match(/^(.*?\S)[\s_.\-(]*\d+\)?$/)?.[1]||'';
+    entry.series=base;
+    if(base)series.set(base,[...(series.get(base)||[]),entry]);
+  });
+  const placed=new Set();
+  return entries.flatMap(entry=>{
+    const members=series.get(entry.series);
+    if(!members||members.length<4)return[entry];
+    if(placed.has(entry.series))return[];
+    placed.add(entry.series);return[{name:entry.series,members}];
+  });
+}
+let versionHistoryTab='';
 async function showVersionHistory(){
   leavePaneContext();
-  const secondary=documentSplitState.activePane==='secondary'&&documentSplitState.secondaryFile,file=secondary||state.files[state.active];
-  flushPreviewEdits(secondary);
+  const secondary=documentSplitState.activePane==='secondary'&&documentSplitState.secondaryFile;
+  flushPreviewEdits(secondary);syncOpenDocumentSources();
+  const current=secondary||state.files[state.active]||null;
+  await closedDocumentWork;
   // The newest snapshot is this very session while documents are open, so
   // restoring it would change nothing. Only earlier work is offered.
   const snapshot=retainedRecoverySnapshot||(state.files.length?null:recoveryWorkspaceSnapshot(await readDurableWorkspaceSnapshot(),readEmergencyWorkspace()));
-  const versions=file?await zzStoreGet('versions',file.path||file.name)||[]:[];
-  const previous=await readPreviousWorkspace(),locale=uiLocale();
-  const workspaces=[snapshot,previous].filter((item,index,list)=>item?.files?.length&&list.findIndex(other=>other?.savedAt===item.savedAt)===index);
+  const previous=await readPreviousWorkspace(),batches=await readClosedBatches().catch(()=>[]),locale=uiLocale();
   document.querySelector('.version-stage')?.remove();
-  // Newest first, below the document as it is now.
-  const now=file?String((secondary?els.secondaryEditor:els.editor).value??''):'';
-  const items=[...versions];
-  while(items.length&&items[0].text===now)items.shift();
-  if(file)items.unshift({time:Date.now(),text:now,current:true});
   const time=(value,options)=>new Date(value).toLocaleString(locale,options);
   const clock={hour:'numeric',minute:'2-digit'},day={month:'long',day:'numeric'};
-  const reasons={'MD 저장':'직접 저장','되돌리기 전':'되돌리기 전'};
-  const linesOf=text=>text.split('\n').map(line=>line.trim()).filter(Boolean);
-  const plain=line=>line.replace(/<[^>]*>/g,' ').replace(/[*_`~|\\]|^[\s#>+-]+/g,' ').replace(/\s+/g,' ').trim();
-  // Each entry is told apart by what was written or removed since the one before.
-  items.forEach((item,index)=>{
-    const lines=linesOf(item.text),older=items[index+1]&&linesOf(items[index+1].text);
-    const had=new Set(older),has=new Set(lines),added=older?lines.filter(line=>!had.has(line)):lines,removed=older?older.filter(line=>!has.has(line)):[];
-    const line=added.map(plain).find(Boolean),gone=line?'':removed.map(plain).find(Boolean)||'';
-    item.step={line:(line||gone).slice(0,90),gone:!!gone,added:older?added.length:0,removed:removed.length};
-  });
   const dayStart=value=>new Date(value).setHours(0,0,0,0),today=dayStart(Date.now()),nearDay=new Intl.RelativeTimeFormat(locale,{numeric:'auto'});
   const dayName=value=>{const back=Math.round((today-dayStart(value))/864e5);return back<2?nearDay.format(-back,'day'):time(value,new Date(value).getFullYear()===new Date().getFullYear()?day:{...day,year:'numeric'})};
-  const row=(item,index)=>{
-    const heading=!index||dayStart(items[index-1].time)!==dayStart(item.time)?`<h4>${htmlEsc(dayName(item.time))}</h4>`:'',{line,gone,added,removed}=item.step;
-    return`${heading}<button type="button" class="version-item" role="option" aria-selected="false" data-version-index="${index}"><span><b>${item.current?'지금':htmlEsc(time(item.time,clock))}</b>${item.current?'':`<small>${reasons[item.reason]||'자동 저장'}</small>`}<em translate="no">${added?`<ins>+${added}</ins>`:''}${removed?`<del>−${removed}</del>`:''}</em></span>${line?`<span class="user-content${gone?' is-gone':''}" translate="no">${htmlEsc(line)}</span>`:''}</button>`;
+  const moment=value=>`${dayName(value)} ${time(value,clock)}`;
+  const sameText=file=>documentKey(file)+'\0'+file.text;
+  // Work that was left without closing its documents is listed with the rest.
+  const readGroups=()=>{
+    const seen=new Set(state.files.map(sameText));
+    const groups=[...batches.map(batch=>({at:batch.at,source:batch})),...[...new Set([snapshot,previous])].filter(item=>item?.files?.length).map(item=>({at:item.savedAt,source:item,workspace:true}))].sort((a,b)=>b.at-a.at);
+    groups.forEach(group=>{
+      group.entries=group.source.files.filter(file=>{const key=sameText(file);if(!String(file.text||'').trim()||seen.has(key))return false;seen.add(key);return true}).map(file=>({file,source:group.source,workspace:group.workspace,at:group.at}));
+    });
+    // Documents closed one after another within a minute read as one group.
+    return groups.filter(group=>group.entries.length).reduce((list,group)=>{
+      const last=list.at(-1);
+      if(last&&moment(last.at)===moment(group.at))last.entries.push(...group.entries);else list.push(group);
+      return list;
+    },[]);
   };
+  let groups=readGroups(),opened=state.files.map(file=>({file,open:true}));
+  let tab=versionHistoryTab||(groups.length?'closed':'open'),query='',selected=null,items=[],selectedVersion=-1,settleTimer=0,baseUnits=null,rows=[];
+  const picked=new Set(),expanded=new Set(),versionCounts=new Map();
+  const versionsOf=file=>zzStoreGet('versions',file.path||file.name).then(found=>found||[]).catch(()=>[]);
+  const closedEntries=()=>groups.flatMap(group=>group.entries);
+  const reasons={'MD 저장':'직접 저장','되돌리기 전':'되돌리기 전'};
+  const plain=line=>line.replace(/<[^>]*>/g,' ').replace(/[*_`~|\\]|^[\s#>+-]+/g,' ').replace(/\s+/g,' ').trim();
+  const icon=path=>`<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${path}"/></svg>`;
   const wrap=document.createElement('div');
   wrap.className='modal-backdrop version-stage';
   wrap.innerHTML=`<section class="version-viewer" role="dialog" aria-modal="true" aria-label="버전 기록" tabindex="-1">
-    <div class="version-paper"><p class="version-about" aria-live="polite"></p><div class="version-page"></div></div>
-    <aside>
-      <header><h3>버전 기록</h3><button class="find-replace-close" type="button" data-close-version aria-label="닫기">×</button></header>
-      ${file?'<p class="version-basis">이 문서의 최근 30개만 보관합니다. 저장할 때마다, 쓰는 동안에는 5분에 하나씩 남습니다.</p>':''}
-      <div class="version-list" role="listbox" aria-label="버전 기록">${items.map(row).join('')}${items.length>1?'':'<p class="version-empty">저장된 버전이 없습니다.</p>'}</div>
-      ${items.length>1?'<button class="version-restore" type="button" data-restore-version>이 모습으로 되돌리기</button>':''}
-      ${workspaces.length?`<div class="version-workspaces"><h4>이전에 열었던 문서</h4>${workspaces.map((item,index)=>`<div class="version-workspace"><span><span class="user-content" translate="no">${htmlEsc(item.files.map(entry=>documentPaneFileName(entry)).join(', '))}</span><small>${htmlEsc(time(item.savedAt,{...day,...clock}))}</small></span><button type="button" data-recover-workspace="${index}">${state.files.length?'함께 열기':'전체 복원'}</button></div>`).join('')}</div>`:''}
+    <aside class="version-side">
+      <header><h3>기록</h3><button class="find-replace-close version-side-close" type="button" data-close-version aria-label="닫기">×</button></header>
+      <div class="version-tabs" role="tablist"><button type="button" role="tab" data-history-tab="closed"><span>닫은 문서</span> <small></small></button><button type="button" role="tab" data-history-tab="open"><span>열린 문서</span> <small></small></button></div>
+      <label class="version-search"><input type="search" placeholder="문서 이름이나 내용" aria-label="문서 이름이나 내용" autocomplete="off" spellcheck="false">${icon('M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14ZM16 16l4.5 4.5')}</label>
+      <div class="version-docs"></div>
     </aside>
+    <main class="version-paper">
+      <header><button class="version-back" type="button" data-history-back aria-label="돌아가기">${icon('M15 5l-7 7 7 7')}</button><p class="version-about" aria-live="polite"></p><button class="find-replace-close" type="button" data-close-version aria-label="닫기">×</button></header>
+      <div class="version-page"></div>
+      <footer><p></p><button class="version-forget" type="button" data-forget>기록에서 지우기</button><button class="version-restore" type="button" data-restore-version></button></footer>
+    </main>
+    <nav class="version-rail" aria-label="저장된 시각"></nav>
   </section>`;
-  const viewer=wrap.firstElementChild,frame=wrap.querySelector('.version-page'),list=wrap.querySelector('.version-list');
+  const viewer=wrap.firstElementChild,docs=wrap.querySelector('.version-docs'),rail=wrap.querySelector('.version-rail'),frame=wrap.querySelector('.version-page'),search=wrap.querySelector('.version-search input');
+  const foot=wrap.querySelector('footer p'),forgetButton=wrap.querySelector('[data-forget]'),restoreButton=wrap.querySelector('[data-restore-version]');
   const units='h1,h2,h3,h4,h5,h6,p,li,tr,pre',textOf=node=>node.textContent.replace(/\s+/g,' ').trim();
-  let selected=-1,settleTimer=0,currentUnits=null;
   // The smallest pieces that carry text: a paragraph, a list item, a table row.
   const pieces=page=>[...page.querySelectorAll(units)].map(node=>({node,text:textOf(node)})).filter(piece=>piece.text&&!piece.node.querySelector(units));
-  const shownWidth=(secondary?els.secondaryPreview:els.preview).clientWidth||720;
-  const close=()=>{document.removeEventListener('keydown',onKey,true);clearTimeout(settleTimer);wrap.classList.add('is-leaving');setTimeout(()=>wrap.remove(),reducedMotion.matches?0:200)};
+  const close=()=>{document.removeEventListener('keydown',onKey,true);clearTimeout(settleTimer);countWatcher.disconnect();wrap.classList.add('is-leaving');setTimeout(()=>wrap.remove(),reducedMotion.matches?0:200)};
+
+  // ---- documents
+  // How many versions a document has is read only for the rows on screen.
+  const showCount=(button,count)=>{button.querySelector('small').textContent=`[${count}]`};
+  const countWatcher=new IntersectionObserver(seen=>seen.forEach(async({target,isIntersecting})=>{
+    if(!isIntersecting)return;
+    countWatcher.unobserve(target);
+    const {file}=rows[Number(target.dataset.entry)];
+    if(!versionCounts.has(file))versionCounts.set(file,(await versionsOf(file)).filter((version,index)=>index||version.text!==file.text).length);
+    if(target.isConnected)target.querySelector('.version-doc-note').textContent=versionCounts.get(file)?`[${versionCounts.get(file)}]`:'';
+  }),{root:docs});
+  const matches=entry=>{
+    if(!query)return true;
+    if(documentTitle(entry.file).toLocaleLowerCase().includes(query))return true;
+    return entry.file.text.toLocaleLowerCase().includes(query);
+  };
+  const excerpt=entry=>{
+    if(!query)return'';
+    const text=entry.file.text,at=text.toLocaleLowerCase().indexOf(query);
+    if(at<0)return'';
+    const start=text.lastIndexOf('\n',at)+1,end=text.indexOf('\n',at),line=plain(text.slice(Math.max(start,at-24),end<0?at+80:Math.min(end,at+80))),hit=line.toLocaleLowerCase().indexOf(query);
+    return hit<0?htmlEsc(line):`${htmlEsc(line.slice(0,hit))}<mark>${htmlEsc(line.slice(hit,hit+query.length))}</mark>${htmlEsc(line.slice(hit+query.length))}`;
+  };
+  const checkbox=(entries,label,at)=>{
+    const count=entries.filter(entry=>picked.has(entry)).length;
+    return`<button type="button" class="version-check" role="checkbox" aria-checked="${count===entries.length?'true':count?'mixed':'false'}" aria-label="${htmlEsc(label)}" ${at}>${icon('M6 12.5l4 4 8-9')}</button>`;
+  };
+  let bundles=[];
+  const entryRow=(entry,names)=>{
+    const at=rows.push(entry)-1,title=documentTitle(entry.file),folder=names.get(title)>1?entry.file.dir||'':'',found=excerpt(entry);
+    return`<div class="version-doc${entry===selected?' is-current':''}" data-entry="${at}" title="${htmlEsc(entry.file.path||entry.file.name||'')}">${entry.open?'':checkbox([entry],title,`data-take="${at}"`)}<button type="button" class="version-doc-name user-content" translate="no" data-show="${at}" ${entry===selected?'aria-current="true"':''}><span>${htmlEsc(title)}${folder?` <small>${htmlEsc(folder)}</small>`:''}</span>${found?`<small class="version-found">${found}</small>`:''}</button><small class="version-doc-note">${!entry.open&&markdownFileChanged(entry.file)?'고친 뒤 저장 안 함':''}</small></div>`;
+  };
+  const listRows=(entries,names)=>(query?entries:documentSeries(entries)).map(item=>{
+    if(item.file)return entryRow(item,names);
+    const at=bundles.push(item)-1,key=`${item.members[0].at||''}:${item.name}`,isOpen=expanded.has(key),count=item.members.filter(entry=>picked.has(entry)).length;
+    item.key=key;
+    return`<div class="version-doc is-series">${item.members[0].open?'':checkbox(item.members,item.name,`data-take-series="${at}"`)}<button type="button" class="version-doc-name" data-series="${at}" aria-expanded="${isOpen}"><span><span class="user-content" translate="no">${htmlEsc(item.name)}</span> <small>[${count&&count<item.members.length?`${count}/`:''}${item.members.length}]</small></span>${icon('M9 6l6 6-6 6')}</button></div>${isOpen?`<div class="version-series">${item.members.map(entry=>entryRow(entry,names)).join('')}</div>`:''}`;
+  }).join('');
+  const renderDocs=()=>{
+    const top=docs.scrollTop,shown=tab==='closed'?groups:[{entries:opened}];
+    rows=[];bundles=[];
+    countWatcher.disconnect();
+    docs.innerHTML=shown.map((group,index)=>{
+      const entries=group.entries.filter(matches),names=new Map();
+      if(!entries.length)return'';
+      entries.forEach(entry=>{const title=documentTitle(entry.file);names.set(title,(names.get(title)||0)+1)});
+      group.shown=entries;
+      const all=entries.every(entry=>picked.has(entry));
+      return`${tab==='closed'?`<h4><span>${htmlEsc(moment(group.at))}에 닫음</span><button type="button" data-take-group="${index}"><span>${all?'모두 해제':'모두 선택'}</span> [${entries.length}]</button></h4>`:'<h4><span>지금 열려 있음</span></h4>'}${listRows(entries,names)}`;
+    }).join('')||`<p class="version-empty">${query?'맞는 문서가 없습니다.':tab==='closed'?'닫은 문서가 없습니다.':'열려 있는 문서가 없습니다.'}</p>`;
+    docs.scrollTop=top;
+    if(tab==='open')docs.querySelectorAll('[data-entry]').forEach(row=>countWatcher.observe(row));
+    wrap.querySelectorAll('[data-history-tab]').forEach(button=>{
+      const mine=button.dataset.historyTab;
+      button.setAttribute('aria-selected',String(mine===tab));
+      showCount(button,mine==='closed'?closedEntries().length:opened.length);
+    });
+    renderFoot();
+  };
+  const renderFoot=()=>{
+    const names=[...picked].map(entry=>documentTitle(entry.file)),version=items[selectedVersion];
+    viewer.classList.toggle('has-picked',tab==='closed'&&!!picked.size);
+    forgetButton.hidden=tab!=='closed'||!picked.size;
+    restoreButton.hidden=!(tab==='closed'&&picked.size)&&!selected;
+    if(tab==='closed'){
+      foot.innerHTML=picked.size?`<b>${picked.size}개 선택</b> <span class="user-content" translate="no">${htmlEsc(names.slice(0,12).join(', '))}</span>`:'<span>닫은 문서는 이 브라우저에 최근 1,000개까지 남습니다.</span>';
+      restoreButton.textContent=picked.size?`${picked.size}개 다시 열기`:version&&!version.closing?'이 모습으로 다시 열기':'이 문서 다시 열기';
+      restoreButton.disabled=false;
+    }else{
+      foot.innerHTML=selected?'<span>지금 내용은 기록에 남습니다.</span>':'';
+      restoreButton.textContent='이 모습으로 되돌리기';
+      restoreButton.disabled=!version||!!version.current;
+    }
+  };
+
+  // ---- one document
   const show=sheet=>{frame.replaceChildren(sheet);finishDocumentSheet(sheet)};
-  // The whole document, with what differs from now marked.
+  const describe=()=>{
+    const item=items[selectedVersion],about=wrap.querySelector('.version-about');
+    if(!item){about.textContent='';return}
+    const [returning,leaving]=item.change||[],{added,removed}=item.step;
+    const when=item.current?'지금 보고 있는 문서입니다.':moment(item.time);
+    about.innerHTML=`<b class="user-content" translate="no">${htmlEsc(documentTitle(selected.file))}</b><span>${htmlEsc(when)}</span>${item.closing?'<span>닫기 직전</span>':item.current?'':`<span>${reasons[item.reason]||'자동 저장'}</span>`}${added||removed?`<em translate="no">${added?`+${added}`:''}${removed?` −${removed}`:''}</em>`:''}${item.change&&!returning&&!leaving?`<span>${selected.open?'지금과 내용이 같습니다.':'닫을 때와 내용이 같습니다.'}</span>`:''}${returning?`<span class="is-returning"><span>되돌아올 내용</span> ${returning}</span>`:''}${leaving?`<span class="is-leaving"><span>없어질 내용</span> ${leaving}</span>`:''}`;
+  };
+  // The whole document, with what differs from its last text marked.
   const settle=()=>{
-    const item=items[selected],paper=documentSheet(item.text);
-    if(!item.current){
-      currentUnits||=pieces(documentSheet(now)).map(piece=>piece.text);
-      const known=new Set(currentUnits),there=pieces(paper),returning=there.filter(piece=>!known.has(piece.text));
-      const kept=new Set(there.map(piece=>piece.text)),leaving=currentUnits.filter(text=>!kept.has(text)).length;
+    const item=items[selectedVersion],paper=documentSheet(item.text);
+    if(selectedVersion){
+      baseUnits||=pieces(documentSheet(items[0].text)).map(piece=>piece.text);
+      const known=new Set(baseUnits),there=pieces(paper),returning=there.filter(piece=>!known.has(piece.text));
+      const kept=new Set(there.map(piece=>piece.text));
       returning.forEach(piece=>piece.node.classList.add('is-different'));
-      item.change=[returning.length,leaving];describe();
+      item.change=[returning.length,baseUnits.filter(text=>!kept.has(text)).length];describe();
     }
     show(paper);
     const first=paper.querySelector('.is-different');
     if(first)frame.scrollTop=Math.max(0,first.getBoundingClientRect().top-frame.getBoundingClientRect().top-frame.clientHeight/3);
   };
-  const describe=()=>{
-    const item=items[selected],[returning,leaving]=item.change||[],when=item.current?'지금 보고 있는 문서입니다.':time(item.time,{...day,...clock});
-    wrap.querySelector('.version-about').innerHTML=`<b class="user-content" translate="no">${htmlEsc(documentPaneFileName(file))}</b><span>${htmlEsc(when)}</span>${item.change&&!returning&&!leaving?'<span>지금과 내용이 같습니다.</span>':''}${returning?`<span class="is-returning"><span>되돌아올 내용</span> ${returning}</span>`:''}${leaving?`<span class="is-leaving"><span>없어질 내용</span> ${leaving}</span>`:''}`;
-  };
-  const select=index=>{
-    const next=Math.max(0,Math.min(items.length-1,index));
-    if(next===selected)return;
-    selected=next;
-    const item=items[selected],buttons=[...list.querySelectorAll('.version-item')];
-    buttons.forEach((button,at)=>{button.setAttribute('aria-selected',String(at===selected));button.tabIndex=at===selected?0:-1});
-    buttons[selected].scrollIntoView({block:'nearest'});
-    if(wrap.contains(document.activeElement))buttons[selected].focus({preventScroll:true});
-    wrap.querySelector('.version-paper').dataset.older=Math.min(2,items.length-1-selected);
-    describe();
-    const restoreButton=wrap.querySelector('[data-restore-version]');if(restoreButton)restoreButton.disabled=!!item.current;
-    // Lines break where they do in the document, as far as they stay readable.
-    frame.style.setProperty('--sheet-zoom',Math.max(.72,Math.min(1,frame.clientWidth/shownWidth)));
-    frame.scrollTop=0;show(documentSheet(item.text,4000));
+  const selectVersion=index=>{
+    selectedVersion=Math.max(0,Math.min(items.length-1,index));
+    const buttons=[...rail.querySelectorAll('.version-time')];
+    buttons.forEach((button,at)=>{button.setAttribute('aria-pressed',String(at===selectedVersion))});
+    buttons[selectedVersion]?.scrollIntoView({block:'nearest',inline:'nearest'});
+    if(rail.contains(document.activeElement))buttons[selectedVersion].focus({preventScroll:true});
+    describe();renderFoot();
+    frame.scrollTop=0;show(documentSheet(items[selectedVersion].text,4000));
     clearTimeout(settleTimer);settleTimer=setTimeout(settle,120);
   };
-  const restore=async()=>{
-    const version=items[selected];if(!version||version.current)return;
+  const renderRail=()=>{
+    // Each moment is told apart by how much was written or removed since the one before.
+    const linesOf=text=>text.split('\n').map(line=>line.trim()).filter(Boolean);
+    items.forEach((item,index)=>{
+      const lines=linesOf(item.text),older=items[index+1]&&linesOf(items[index+1].text),had=new Set(older),has=new Set(lines);
+      const added=older?lines.filter(line=>!had.has(line)):[],removed=older?older.filter(line=>!has.has(line)):[];
+      item.step={added:added.length,removed:removed.length,line:(added.map(plain).find(Boolean)||removed.map(plain).find(Boolean)||'').slice(0,90)};
+    });
+    rail.innerHTML=items.map((item,index)=>{
+      const heading=index&&dayStart(items[index-1].time)!==dayStart(item.time)?`<h4>${htmlEsc(dayName(item.time))}</h4>`:'',{added,removed,line}=item.step;
+      return`${heading}<button type="button" class="version-time" aria-pressed="false" data-version-index="${index}" title="${htmlEsc(line)}" translate="no"><span translate="yes">${item.current?'지금':item.closing?'닫기 직전':htmlEsc(time(item.time,clock))}</span><i style="--change:${Math.min(1,Math.log2(1+added+removed)/6).toFixed(2)}"></i></button>`;
+    }).join('')+`<p>${items.length>1?'이 문서의 최근 30개만 보관합니다. 저장할 때마다, 쓰는 동안에는 5분에 하나씩 남습니다.':'저장된 버전이 없습니다.'}</p>`;
+  };
+  const selectEntry=async entry=>{
+    selected=entry;items=[];selectedVersion=-1;baseUnits=null;clearTimeout(settleTimer);
+    viewer.classList.toggle('has-no-document',!entry);
+    docs.querySelectorAll('[data-entry]').forEach(row=>{const mine=rows[Number(row.dataset.entry)]===entry;row.classList.toggle('is-current',mine);mine?row.lastElementChild.previousElementSibling.setAttribute('aria-current','true'):row.lastElementChild.previousElementSibling.removeAttribute('aria-current')});
+    if(!entry){frame.replaceChildren();rail.replaceChildren();describe();renderFoot();return}
+    const versions=await versionsOf(entry.file);
+    if(selected!==entry||!wrap.isConnected)return;
+    while(versions.length&&versions[0].text===entry.file.text)versions.shift();
+    items=[{time:entry.open?Date.now():entry.at,text:String(entry.file.text||''),current:entry.open,closing:!entry.open},...versions];
+    renderRail();selectVersion(0);
+  };
+  const showTab=next=>{
+    tab=versionHistoryTab=next;renderDocs();
+    const first=tab==='closed'?groups[0]?.entries[0]:opened.find(entry=>entry.file===current)||opened[0];
+    selectEntry(first||null);
+  };
+
+  // ---- opening again
+  const storeFiles=async(source,files)=>{
+    source.files=files;
+    if(batches.includes(source)){await changeClosedBatches(()=>writeClosedBatches([source]));return}
+    source.active=0;source.split=null;
+    await previousWorkspaceWork;
+    const stored=await readPreviousWorkspace();
+    if(stored?stored.savedAt===source.savedAt:source===previous)await zzStorePut('session','previous',{...source,assets:stored?.assets||source.assets||[]});
+    // With nothing open, the last session is what the next start would offer.
+    if(state.files.length||source!==snapshot)return;
+    retainedRecoverySnapshot=files.length?source:null;hideRecoveryToast();
+    localStorage.removeItem(ZZ_EMERGENCY_WORKSPACE_KEY);
+    await zzStorePut('session','latest',{...source,assets:[]});
+  };
+  // Takes documents out of every place that lists them; returns the way back.
+  const forget=async entries=>{
+    const gone=new Set(entries.map(entry=>sameText(entry.file))),before=[];
+    for(const source of new Set([...batches,snapshot,previous])){
+      const files=source?.files?.filter(file=>!gone.has(sameText(file)));
+      if(!files||files.length===source.files.length)continue;
+      before.push([source,source.files]);await storeFiles(source,files);
+    }
+    return async()=>{for(const [source,files] of before)await storeFiles(source,files)};
+  };
+  const reopen=async()=>{
+    const entries=picked.size?closedEntries().filter(entry=>picked.has(entry)):[selected],version=picked.size?null:items[selectedVersion];
+    if(!entries[0])return;
     close();
+    const {source:whole,workspace}=entries[0],sources=[...new Set(entries.map(entry=>entry.source))];
+    if(workspace&&!state.files.length&&sources.length===1&&entries.length===whole.files.length&&(!version||version.closing))await restoreWorkspaceFrom(whole);
+    else{
+      const files=entries.map(entry=>entry.file);
+      if(version&&!version.closing){await saveVersionSnapshotForFile(files[0],'되돌리기 전');files[0]={...files[0],text:version.text}}
+      const finishBusy=beginBusyNotice(uiLanguage!=='ko'?localized('Restoring document…'):'문서를 복원하는 중…');
+      await waitForBusyNoticePaint();
+      try{
+        await addWorkspaceSnapshot({savedAt:entries[0].at,files,sidebarFolders:sources.flatMap(source=>source.sidebarFolders||[]),assets:sources.flatMap(source=>source.assets||[]),assetRoots:Object.assign({},...sources.map(source=>source.assetRoots))});
+        await waitForActivePreviewRender();
+      }finally{finishBusy()}
+    }
+    // Only what is safely stored as an open document leaves the history.
+    await saveWorkspaceSession();
+    await forget(entries);
+  };
+  const forgetPicked=async()=>{
+    const undo=await forget(closedEntries().filter(entry=>picked.has(entry)));
+    const refresh=()=>{groups=readGroups();picked.clear();renderDocs();if(tab==='closed')selectEntry(groups[0]?.entries[0]||null)};
+    refresh();
+    showRestoredNotice('기록에서 지웠습니다.','지운 문서는 다시 열 수 없습니다.',async()=>{await undo();if(wrap.isConnected)refresh()});
+  };
+  const restore=async()=>{
+    const version=items[selectedVersion],file=selected?.file;if(!version||version.current)return;
+    const now=file.text;
+    close();
+    if(file===documentSplitState.secondaryFile)setDocumentActivePane('secondary');
+    else if(file!==state.files[state.active])openFile(state.files.indexOf(file));
+    else setDocumentActivePane('primary');
     await saveVersionSnapshotForFile(file,'되돌리기 전');
     const finishBusy=beginBusyNotice(uiLanguage!=='ko'?localized('Restoring document…'):'문서를 복원하는 중…');
     await waitForBusyNoticePaint();
     // The restored text opens a new stretch, so what is written next cannot replace it.
     const put=async text=>{await replaceDocumentText(file,text);recordedVersionText.delete(file);await saveVersionSnapshotForFile(file)};
     try{await put(version.text)}finally{finishBusy()}
-    showVersionRestored(time(version.time,{...day,...clock}),()=>put(now));
+    showVersionRestored(moment(version.time),()=>put(now));
   };
   const onKey=event=>{
-    if(event.key==='Escape'){event.preventDefault();event.stopPropagation();close();return}
-    const step={ArrowUp:-1,ArrowLeft:-1,ArrowDown:1,ArrowRight:1}[event.key];
-    if(step&&items.length>1){event.preventDefault();event.stopPropagation();select(selected+step)}
+    if(event.key==='Escape'){
+      event.preventDefault();event.stopPropagation();
+      if(search.value){search.value='';query='';renderDocs()}else close();
+      return;
+    }
+    const step={ArrowUp:-1,ArrowDown:1}[event.key];
+    if(!step||event.target===search&&event.key==='ArrowUp')return;
+    event.preventDefault();event.stopPropagation();
+    if(wrap.querySelector('.version-side').contains(event.target)){
+      const buttons=[...docs.querySelectorAll('.version-doc-name')],at=buttons.indexOf(event.target.closest('.version-doc')?.querySelector('.version-doc-name')),next=buttons[Math.max(0,Math.min(buttons.length-1,at+step))];
+      next?.focus();if(next?.dataset.show)selectEntry(rows[Number(next.dataset.show)]);
+    }else if(items.length>1)selectVersion(selectedVersion+step);
+  };
+  const pick=entries=>{
+    const all=entries.every(entry=>picked.has(entry));
+    entries.forEach(entry=>all?picked.delete(entry):picked.add(entry));renderDocs();
   };
   wrap.onclick=event=>{
-    const item=event.target.closest('[data-version-index]');
-    if(item)select(Number(item.dataset.versionIndex));
-    else if(event.target.closest('[data-close-version]'))close();
-    else if(event.target.closest('[data-restore-version]'))restore();
-    else{const button=event.target.closest('[data-recover-workspace]');if(button){close();restoreWorkspaceFrom(workspaces[Number(button.dataset.recoverWorkspace)])}}
+    const button=event.target.closest('button');if(!button)return;
+    const {historyTab,show:row,take:one,takeSeries,takeGroup,series,versionIndex}=button.dataset;
+    const again=selector=>docs.querySelector(selector)?.focus({preventScroll:true});
+    if(historyTab)showTab(historyTab);
+    else if(row!==undefined){selectEntry(rows[Number(row)]);viewer.classList.add('is-reading')}
+    else if(one!==undefined){pick([rows[Number(one)]]);again(`[data-take="${one}"]`)}
+    else if(takeSeries!==undefined){pick(bundles[Number(takeSeries)].members);again(`[data-take-series="${takeSeries}"]`)}
+    else if(takeGroup!==undefined){pick(groups[Number(takeGroup)].shown);again(`[data-take-group="${takeGroup}"]`)}
+    else if(series!==undefined){const {key}=bundles[Number(series)];expanded.has(key)?expanded.delete(key):expanded.add(key);renderDocs();again(`[data-series="${series}"]`)}
+    else if(versionIndex!==undefined)selectVersion(Number(versionIndex));
+    else if('historyBack' in button.dataset)viewer.classList.remove('is-reading');
+    else if('closeVersion' in button.dataset)close();
+    else if('forget' in button.dataset)forgetPicked();
+    else if('restoreVersion' in button.dataset)tab==='closed'?reopen():restore();
   };
-  const sidebar=document.querySelector('.sidebar')?.getBoundingClientRect();
-  if(sidebar&&sidebar.left>=0&&sidebar.width&&innerWidth-sidebar.right>760)wrap.style.setProperty('--stage-left',`${Math.round(sidebar.right)}px`);
+  search.oninput=()=>{query=search.value.trim().toLocaleLowerCase();renderDocs()};
   document.addEventListener('keydown',onKey,true);
-  document.body.appendChild(wrap);viewer.classList.toggle('has-no-document',!file);
+  document.body.appendChild(wrap);
   viewer.focus();
-  if(file)select(items.length>1?1:0);
+  showTab(tab);
 }
 async function restoreWorkspaceSession(){
   const finishLookup=beginBusyNotice(uiLanguage!=='ko'?localized('Checking recovery data…'):'복원 데이터를 확인하는 중…',{longLabel:uiLanguage!=='ko'?localized('There are many documents. Recovery data is being checked safely.'):'문서가 많아 확인에 시간이 걸리고 있어요. 복구 데이터를 안전하게 확인하는 중입니다.'});
@@ -26977,6 +27276,7 @@ async function shortcutRemoveChecked(list){
   const files=[...list.querySelectorAll('input:checked')].map(input=>state.files[Number(input.value)]).filter(Boolean);
   if(!files.length)return;
   if(!await confirmFileRemoval(files,`선택한 문서 ${files.length}개`))return;
+  keepClosedDocuments(files);
   const active=state.files[state.active];state.files=state.files.filter(file=>!files.includes(file));
   state.active=state.files.indexOf(active);
   if(state.active<0)clearOpenDocument();
