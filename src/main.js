@@ -82,6 +82,7 @@ function applyDocumentPageView(){
   document.body.classList.toggle('document-page-view',documentPageViewEnabled);
   // The other page settings have no effect without page view.
   document.querySelectorAll('#page-layout-panel :is(select,button,input:not(#enable-document-page-view))').forEach(control=>control.disabled=!documentPageViewEnabled);
+  syncOptionPicks();
 }
 const collapsedOutlineSections={structure:false,tags:false};
 const collapsedOutlineHeadings=new Set();
@@ -1859,6 +1860,7 @@ function applyDocumentPageLayout(){
     custom.hidden=marginPreset!=='custom';
     custom.querySelectorAll('[data-side]').forEach(value=>value.textContent=pageMarginText(margin[value.dataset.side]));
   }
+  syncOptionPicks();
   if($('page-layout-target'))$('page-layout-target').textContent=secondaryFile?documentPaneFileName(file):'';
 }
 function activePageSettingsFile(){
@@ -2132,6 +2134,7 @@ function setDocumentSplitEnabled(enabled,{persist=true}={}){
   const wrapCheckbox=$('enable-split-preview-wrap');
   if(wrapCheckbox)wrapCheckbox.disabled=mobile||!documentSplitEnabled;
   $('document-split-options')?.classList.toggle('mobile-unavailable',mobile);
+  syncOptionPicks();
   if((mobile||!documentSplitEnabled)&&documentSplitState.secondaryFile)closeSecondaryDocument();
   if(persist)localStorage.setItem('md-option-document-split',documentSplitEnabled?'1':'0');
 }
@@ -21227,130 +21230,117 @@ document.addEventListener('click',e=>{
 });
 
 const acPanelHtml=`
-<div id="ac-panel" class="ac-panel hidden">
+<div id="ac-panel" class="ac-panel hidden" role="dialog" aria-label="옵션">
   <div class="ac-panel-head">
-    <strong>옵션</strong>
-    <label class="ac-search"><span aria-hidden="true">⌕</span><input type="search" id="option-search" placeholder="기능 찾기" autocomplete="off" aria-label="기능 찾기"></label>
+    <nav class="ac-tabs" aria-label="옵션 분류"><button type="button" data-option-tab="write">글쓰기</button><button type="button" data-option-tab="view">화면</button><button type="button" data-option-tab="split">분할</button><button type="button" data-option-tab="tools">도구</button></nav>
+    <label class="ac-search"><input type="search" id="option-search" placeholder="기능 찾기" autocomplete="off" aria-label="기능 찾기"></label>
   </div>
-  <details class="ac-group" data-option-group open>
-    <summary><span>편집</span><small data-option-count>7</small></summary>
+  <div class="ac-main">
+  <section class="ac-group" data-option-group="write" hidden>
+    <h4 class="ac-group-title">글쓰기</h4>
     <div class="ac-group-body">
-    <label title="Enter를 누르면 마크다운 강제 줄바꿈 문법인 공백 두 칸 + 줄바꿈을 넣습니다.">
-      <input type="checkbox" id="enable-paragraph-break" checked>
-      <span><b>Enter로 줄바꿈</b><div class="ac-desc">Enter를 누른 위치에서 바로 줄바꿈</div></span>
-    </label>
-    <label title="색상이나 강조가 있는 줄을 목록으로 바꿀 때 서식 유지 여부를 확인합니다.">
-      <input type="checkbox" id="enable-list-format-confirm" checked>
-      <span><b>목록 변환 전 서식 확인</b><div class="ac-desc">색상·강조가 있는 문장을 목록으로 바꿀 때 확인</div></span>
-    </label>
-    <label title="URL을 붙여넣으면 클릭할 수 있는 링크 서식으로 자동 변환합니다.">
-      <input type="checkbox" id="enable-auto-link" checked>
-      <span><b>URL 자동 링크</b><div class="ac-desc">붙여넣은 주소를 링크로 자동 변환</div></span>
-    </label>
-    <label title="마크다운 편집창 왼쪽에 행 번호를 표시합니다.">
-      <input type="checkbox" id="enable-line-numbers">
-      <span><b>행 번호 보기</b><div class="ac-desc">Markdown 편집창 왼쪽에 행 번호 표시</div></span>
-    </label>
-    <label title="Markdown 편집창의 긴 줄을 창 너비에 맞춰 줄바꿈합니다. 문서 내용은 바뀌지 않습니다.">
-      <input type="checkbox" id="enable-markdown-wrap" checked>
-      <span><b>Markdown 창 줄바꿈</b><div class="ac-desc">긴 줄을 칸 너비에 맞춤</div></span>
-    </label>
+    <label class="opt-row"><span><b>Enter로 줄바꿈</b><small>누른 자리에서 바로 다음 줄로 넘어갑니다.</small></span><input type="checkbox" id="enable-paragraph-break"></label>
+    <label class="opt-row"><span><b>미리보기에서 Markdown 쓰기</b><small>문법을 입력하면 바로 서식이 됩니다.</small></span><input type="checkbox" id="enable-preview-markdown"></label>
+    <label class="opt-row"><span><b>주소를 링크로 바꾸기</b><small>붙여넣은 주소를 누를 수 있게 만듭니다.</small></span><input type="checkbox" id="enable-auto-link"></label>
+    <label class="opt-row"><span><b>기호 안 공백 정리</b><small>잘못 들어간 공백 때문에 서식이 깨지지 않습니다.</small></span><input type="checkbox" id="enable-autocorrect"></label>
+    <label class="opt-row"><span><b>목록으로 바꿀 때 서식 확인</b><small>색상이나 강조가 있으면 먼저 물어봅니다.</small></span><input type="checkbox" id="enable-list-format-confirm"></label>
+    </div>
+  </section>
+  <section class="ac-group" data-option-group="view" hidden>
+    <h4 class="ac-group-title">화면</h4>
+    <div class="ac-group-body">
+    <div class="ac-subhead">미리보기</div>
+    <label class="opt-row"><span><b>제목 아래 구분선</b><small>제목 1과 제목 2 아래에 선을 긋습니다.</small></span><input type="checkbox" id="enable-preview-heading-dividers" checked></label>
+    <label class="opt-row"><span><b>제목별 접기</b><small>다음 같은 단계 제목까지 접습니다.</small></span><input type="checkbox" id="enable-heading-fold"></label>
+    <label class="opt-row"><span><b>구분선별 접기</b><small>다음 구분선까지 접습니다.</small></span><input type="checkbox" id="enable-divider-fold"></label>
+    <label class="opt-row"><span><b>글자색 보정</b><small>배경에 묻히는 글자색을 읽기 쉽게 바꿉니다.</small></span><input type="checkbox" id="enable-color-correct"></label>
+    <div class="ac-subhead">Markdown 창</div>
+    <label class="opt-row"><span><b>행 번호</b><small>줄 왼쪽에 번호를 붙입니다.</small></span><input type="checkbox" id="enable-line-numbers"></label>
+    <label class="opt-row"><span><b>긴 줄 줄바꿈</b><small>가로로 밀지 않아도 한눈에 보입니다.</small></span><input type="checkbox" id="enable-markdown-wrap"></label>
+    </div>
+  </section>
+  <section class="ac-group" id="document-split-options" data-option-group="split" hidden>
+    <h4 class="ac-group-title">분할</h4>
+    <div class="ac-group-body">
+    <div class="ac-subhead">한 문서</div>
+    <div class="opt-row"><span><b>미리보기 자리</b><small>Markdown 창의 어느 쪽에 둘까요?</small></span><input type="checkbox" class="opt-native" id="enable-swap-panes" tabindex="-1" aria-hidden="true"><div class="opt-pick" role="radiogroup" aria-label="미리보기 자리" data-pick="enable-swap-panes"><button type="button" role="radio" data-value="0"><i class="opt-panes" aria-hidden="true"><s></s><s></s></i><span>왼쪽</span></button><button type="button" role="radio" data-value="1"><i class="opt-panes is-end" aria-hidden="true"><s></s><s></s></i><span>오른쪽</span></button></div></div>
+    <label class="opt-row"><span><b>함께 스크롤</b><small>한쪽을 내리면 같은 내용을 따라갑니다.</small></span><input type="checkbox" id="enable-sync-scroll"></label>
+    <label class="opt-row"><span><b>선택한 곳 표시</b><small>고른 글을 반대쪽에서도 찾아 줍니다.</small></span><input type="checkbox" id="enable-split-selection-link"></label>
+    <div class="ac-subhead">두 문서</div>
+    <div class="opt-row"><label for="enable-document-split"><b>문서 분할 편집</b><small>다른 문서를 옆에 두고 함께 편집합니다.</small></label><button type="button" class="ac-next" id="open-document-split" title="분할할 문서 선택" aria-label="분할할 문서 선택">›</button><input type="checkbox" id="enable-document-split"></div>
+    <div class="ac-dependent-options">
+    <label class="opt-row"><span><b>함께 스크롤</b><small>한쪽을 내린 만큼 다른 쪽도 움직입니다.</small></span><input type="checkbox" id="enable-document-sync-scroll"></label>
+    <div class="opt-row"><span><b>미리보기 자리</b><small>각 문서 안에서 어디에 둘까요?</small></span><input type="checkbox" class="opt-native" id="enable-split-preview-first" tabindex="-1" aria-hidden="true"><div class="opt-pick" role="radiogroup" aria-label="미리보기 자리" data-pick="enable-split-preview-first"><button type="button" role="radio" data-value="1"><i class="opt-panes is-stacked" aria-hidden="true"><s></s><s></s></i><span>위</span></button><button type="button" role="radio" data-value="0"><i class="opt-panes is-stacked is-end" aria-hidden="true"><s></s><s></s></i><span>아래</span></button></div></div>
+    <label class="opt-row"><span><b>긴 줄 줄바꿈</b><small>가로로 밀지 않아도 한눈에 보입니다.</small></span><input type="checkbox" id="enable-split-preview-wrap"></label>
+    </div>
+    </div>
+  </section>
+  <section class="ac-group" data-option-group="tools" hidden>
+    <h4 class="ac-group-title">도구</h4>
+    <div class="ac-group-body">
     <div class="ac-option-block">
-      <label title="미리보기의 글씨에 설정한 시간 동안 마우스를 올리면 원문을 수정할 수 있는 작은 창을 표시합니다.">
-        <input type="checkbox" id="enable-source-syntax-hover" checked>
-        <span><b>문법 빠른 편집</b><div class="ac-desc">문장에 마우스를 올려 원문 수정</div></span>
-      </label>
+    <label class="opt-row"><span><b>문법 빠른 편집</b><small>문장에 마우스를 올려 원문을 고칩니다.</small></span><input type="checkbox" id="enable-source-syntax-hover"></label>
       <div class="ac-hover-delay" id="source-syntax-hover-delay-wrap">
         <span>창 표시까지</span><div class="ac-delay-number-control"><input type="number" id="source-syntax-hover-delay" min="1" max="30" step="1" value="5" inputmode="numeric" aria-label="빠른 편집 대기 시간"><span class="size-stepper ac-delay-stepper" aria-label="빠른 편집 대기 시간 조절"><button class="size-up" type="button" data-source-delay-step="1" aria-label="대기 시간 1초 늘리기"></button><button class="size-down" type="button" data-source-delay-step="-1" aria-label="대기 시간 1초 줄이기"></button></span></div><span>초</span>
       </div>
     </div>
-    <label title="마크다운 기호 안 불필요한 공백을 자동으로 제거합니다.&#10;&#10;예시:&#10;  **김밥 **  →  **김밥**&#10;  * 텍스트 *  →  *텍스트*&#10;  _ 내용 _  →  _내용_&#10;  \` 코드 \`  →  \`코드\`&#10;  [ 링크 ](url)  →  [링크](url)&#10;  ##  제목  →  ## 제목&#10;&#10;* 및 _ 를 입력할 때만 실행됩니다.">
-      <input type="checkbox" id="enable-autocorrect" checked>
-      <span><b>기호 공백 보정</b><div class="ac-desc">MD 기호 안의 불필요한 공백 제거</div></span>
-    </label>
+    <label class="opt-row"><span><b>표 필터·정렬</b><small>표 머리글에서 행을 거르거나 정렬합니다.</small></span><input type="checkbox" id="enable-table-filter"></label>
+    <label class="opt-row"><span><b>해시태그 탐색</b><small>문서의 #태그를 모아 바로 이동합니다.</small></span><input type="checkbox" id="enable-hashtag-navigator"></label>
     </div>
-  </details>
-  <details class="ac-group" data-option-group>
-    <summary><span>미리보기</span><small data-option-count>5</small></summary>
-    <div class="ac-group-body">
-    <label title="프리뷰에서 완성한 마크다운 문법을 굵게, 코드, 제목, 목록 등의 실제 서식으로 바로 변환합니다.">
-      <input type="checkbox" id="enable-preview-markdown" checked>
-      <span><b>프리뷰 MD 문법 적용</b><div class="ac-desc">Preview에 입력한 Markdown 문법을 서식으로 변환</div></span>
-    </label>
-    <label title="라이트 모드에서 흰색/밝은 글씨를 검은색 계열로,&#10;다크 모드에서 검은색/어두운 글씨를 흰색 계열로&#10;자동 변환하여 가독성을 높입니다.&#10;&#10;(미리보기에만 적용, 원본은 변경하지 않음)">
-      <input type="checkbox" id="enable-color-correct" checked>
-      <span><b>색상 가독성 보정</b><div class="ac-desc">화면 테마에 맞춰 읽기 어려운 글자색을 자동 보정</div></span>
-    </label>
-    <div class="ac-subhead">구분선</div>
-    <label title="Preview의 제목 1과 제목 2 아래에 구분선을 표시합니다.">
-      <input type="checkbox" id="enable-preview-heading-dividers" checked>
-      <span><b>제목 아래 구분선</b><div class="ac-desc">제목 1·2 아래에 구분선 표시</div></span>
-    </label>
-    <label title="구분선부터 다음 구분선 또는 문서 끝까지를 접거나 펼칩니다.">
-      <input type="checkbox" id="enable-divider-fold">
-      <span><b>구분선별 내용 접기</b><div class="ac-desc">구분선부터 다음 구분선·문서 끝까지 접기</div></span>
-    </label>
-    <label title="제목 1~6을 기준으로 다음 같은 단계 제목 전까지를 접거나 펼칩니다.">
-      <input type="checkbox" id="enable-heading-fold">
-      <span><b>제목별 내용 접기</b><div class="ac-desc">제목 아래 내용을 다음 같은 단계 제목까지 접기</div></span>
-    </label>
-    </div>
-  </details>
-  <details class="ac-group" id="document-split-options" data-option-group open>
-    <summary><span>분할 화면</span><small data-option-count>7</small></summary>
-    <div class="ac-group-body">
-    <div class="ac-subhead">한 문서</div>
-    <label title="한 문서를 분할해서 볼 때 Preview와 Markdown의 좌우 순서를 바꿉니다.">
-      <input type="checkbox" id="enable-swap-panes">
-      <span><b>한 문서 분할 위치</b><div class="ac-desc">Preview와 Markdown의 좌우 순서 변경</div></span>
-    </label>
-    <label class="ac-feature-highlight" title="분할 보기에서 편집창과 보기창의 세로 스크롤 위치를 서로 맞춥니다.">
-      <input type="checkbox" id="enable-sync-scroll">
-      <span><b>분할 보기 스크롤 동기화</b><div class="ac-desc">편집·보기를 함께 스크롤</div></span>
-    </label>
-    <label title="분할 보기에서 글자를 선택하고 지정 키를 누르면 반대쪽 영역의 해당 위치를 표시합니다.">
-      <input type="checkbox" id="enable-split-selection-link">
-      <span><b>분할 선택 위치 표시</b><div class="ac-desc">선택한 내용의 반대쪽 위치를 강조</div></span>
-    </label>
-    <div class="ac-subhead">두 문서</div>
-    <label class="ac-split-option"><span><span class="ac-option-title-row"><input type="checkbox" id="enable-document-split"><b>문서 분할 편집</b></span><div class="ac-desc">다른 문서를 좌우에 배치해 동시에 편집</div></span><button type="button" class="ac-next" id="open-document-split" title="분할할 문서 선택" aria-label="분할할 문서 선택">›</button></label>
-    <div class="ac-dependent-options">
-      <label title="한 문서를 내린 거리만큼 다른 문서도 함께 이동합니다."><input type="checkbox" id="enable-document-sync-scroll"><span><b>분할 문서 스크롤 동기화</b><div class="ac-desc">한쪽을 내린 거리만큼 다른 쪽도 이동</div></span></label>
-      <label title="두 문서를 열었을 때 각 문서 안에서 미리보기를 위에, 편집창을 아래에 놓습니다."><input type="checkbox" id="enable-split-preview-first"><span><b>두 문서 내부 배치</b><div class="ac-desc">미리보기 위 · 편집 아래</div></span></label>
-      <label title="두 문서의 미리보기에서 긴 줄을 각 칸의 너비에 맞춰 줄바꿈합니다."><input type="checkbox" id="enable-split-preview-wrap"><span><b>두 문서 미리보기 줄바꿈</b><div class="ac-desc">긴 줄을 칸 너비에 맞춤</div></span></label>
-    </div>
-    </div>
-  </details>
-  <details class="ac-group" data-option-group>
-    <summary><span>고급 기능</span><small data-option-count>2</small></summary>
-    <div class="ac-group-body">
-      <label><input type="checkbox" id="enable-table-filter"><span><b>표 필터·정렬</b><div class="ac-desc">표 머리글에서 행을 필터링하거나 정렬하며 원문은 유지</div></span></label>
-      <label title="문서 탐색 하단에 현재 문서에서 사용한 해시태그를 모아서 표시합니다.">
-        <input type="checkbox" id="enable-hashtag-navigator">
-        <span><b>해시태그 탐색</b><div class="ac-desc">문서의 #태그를 모아 빠르게 이동</div></span>
-      </label>
-    </div>
-  </details>
+  </section>
   <div class="ac-search-empty" hidden>일치하는 옵션이 없습니다.</div>
+  </div>
+  <aside class="ac-stage" id="option-stage" aria-live="off"></aside>
 </div>`;
 document.body.insertAdjacentHTML('beforeend',acPanelHtml);
 const pageLayoutPanelHtml=`
 <div id="page-layout-panel" class="page-layout-panel hidden" role="dialog" aria-label="페이지 설정">
   <div class="page-layout-panel-head"><small id="page-layout-target"></small></div>
-  <label title="문서 내용을 종이 크기의 페이지로 보여줍니다."><span><b>페이지 보기</b><small>종이 크기와 여백을 표시합니다.</small></span><input type="checkbox" id="enable-document-page-view"></label>
-  <label><span><b>용지 방향</b><small>가로에서는 분할 화면을 위아래로 배치합니다.</small></span><select id="document-page-orientation" aria-label="용지 방향"><option value="portrait">세로</option><option value="landscape">가로</option></select></label>
-  <label><span><b>여백</b><small>종이 네 면의 간격입니다. (mm)</small></span><select id="document-page-margin" aria-label="여백"><option value="very-narrow">매우 좁게</option><option value="narrow">좁게</option><option value="default">기본</option><option value="wide">넓게</option><option value="custom">직접 입력</option></select></label>
+  <label class="opt-row page-view-row"><span><b>페이지 보기</b><small>종이 크기와 여백을 표시합니다.</small></span><input type="checkbox" id="enable-document-page-view"></label>
+  <div class="opt-row page-pick"><b>용지 방향</b><select class="opt-native" id="document-page-orientation" tabindex="-1" aria-hidden="true"><option value="portrait">세로</option><option value="landscape">가로</option></select><div class="opt-pick" role="radiogroup" aria-label="용지 방향" data-pick="document-page-orientation"><button type="button" role="radio" data-value="portrait"><i class="opt-sheet" aria-hidden="true"><s></s></i><span>세로</span></button><button type="button" role="radio" data-value="landscape"><i class="opt-sheet is-landscape" aria-hidden="true"><s></s></i><span>가로</span></button></div></div>
+  <div class="opt-row page-pick"><b>여백</b><select class="opt-native" id="document-page-margin" tabindex="-1" aria-hidden="true"><option value="very-narrow">매우 좁게</option><option value="narrow">좁게</option><option value="default">기본</option><option value="wide">넓게</option><option value="custom">직접 입력</option></select><div class="opt-pick" role="radiogroup" aria-label="여백" data-pick="document-page-margin"><button type="button" role="radio" data-value="very-narrow"><i class="opt-sheet" style="padding:3px" aria-hidden="true"><s></s></i><span>매우 좁게</span></button><button type="button" role="radio" data-value="narrow"><i class="opt-sheet" style="padding:6px" aria-hidden="true"><s></s></i><span>좁게</span></button><button type="button" role="radio" data-value="default"><i class="opt-sheet" style="padding:8px 9px" aria-hidden="true"><s></s></i><span>기본</span></button><button type="button" role="radio" data-value="wide"><i class="opt-sheet" style="padding:11px 13px" aria-hidden="true"><s></s></i><span>넓게</span></button><button type="button" role="radio" data-value="custom"><i class="opt-sheet is-custom" aria-hidden="true">mm</i><span>직접 입력</span></button></div></div>
   <div class="page-margin-custom" hidden><p>${PAGE_MARGIN_SIDES.map(side=>`<span>${PAGE_MARGIN_NAMES[side]}</span> <b data-side="${side}"></b>`).join('<i> · </i>')}</p><button type="button">수정</button></div>
+  <div class="opt-row page-pick"><b>본문 단</b><select class="opt-native" id="document-page-columns" tabindex="-1" aria-hidden="true"><option value="1">1단</option><option value="2">2단</option><option value="3">3단</option><option value="4">4단</option></select><div class="opt-pick" role="radiogroup" aria-label="본문 단" data-pick="document-page-columns"><button type="button" role="radio" data-value="1"><i class="opt-sheet" aria-hidden="true"><s></s></i><span>1단</span></button><button type="button" role="radio" data-value="2"><i class="opt-sheet" aria-hidden="true"><s></s><s></s></i><span>2단</span></button><button type="button" role="radio" data-value="3"><i class="opt-sheet" aria-hidden="true"><s></s><s></s><s></s></i><span>3단</span></button><button type="button" role="radio" data-value="4"><i class="opt-sheet" aria-hidden="true"><s></s><s></s><s></s><s></s></i><span>4단</span></button></div></div>
   <div class="page-layout-panel-sep"></div>
-  <label><span><b>장 단위로 나누기</b><small>넘치는 내용을 다음 장으로 옮깁니다. PDF도 같게 나뉩니다. 1단에서 사용할 수 있습니다.</small></span><input type="checkbox" id="enable-document-page-guides"></label>
-  <label><span><b>장 나누기 버튼 표시</b><small>${matchMedia('(hover:none)').matches?'문단 사이를 누르면 버튼이 나타납니다.':'문단 사이에 마우스를 올리면 버튼이 나타납니다.'}</small></span><input type="checkbox" id="enable-page-break-hover"></label>
-  <div class="page-layout-panel-sep"></div>
-  <label><span><b>본문 단</b><small>페이지 안의 본문을 최대 네 단으로 나눕니다.</small></span><select id="document-page-columns" aria-label="본문 단 수"><option value="1">1단</option><option value="2">2단</option><option value="3">3단</option><option value="4">4단</option></select></label>
+  <label class="opt-row"><span><b>장 단위로 나누기</b><small>넘치는 내용을 다음 장으로 옮깁니다. PDF도 같게 나뉩니다. 1단에서 사용할 수 있습니다.</small></span><input type="checkbox" id="enable-document-page-guides"></label>
+  <label class="opt-row"><span><b>장 나누기 버튼 표시</b><small>${matchMedia('(hover:none)').matches?'문단 사이를 누르면 버튼이 나타납니다.':'문단 사이에 마우스를 올리면 버튼이 나타납니다.'}</small></span><input type="checkbox" id="enable-page-break-hover"></label>
 </div>`;
 document.body.insertAdjacentHTML('beforeend',pageLayoutPanelHtml);
 PANELS.push('ac-panel','page-layout-panel');TOGGLES.push('autocorrect-toggle','page-layout-toggle');
-const optionSearch=$('option-search'),optionGroups=[...$('ac-panel').querySelectorAll('[data-option-group]')];
-const defaultOpenOptionGroups=new Set(optionGroups.filter(group=>group.open));
+const optionSearch=$('option-search'),optionGroups=[...$('ac-panel').querySelectorAll('[data-option-group]')],optionTabs=[...$('ac-panel').querySelectorAll('[data-option-tab]')];
+const OPTION_TAB_KEY='md-options-tab';
+let optionTab=optionTabs.some(tab=>tab.dataset.optionTab===localStorage.getItem(OPTION_TAB_KEY))?localStorage.getItem(OPTION_TAB_KEY):'write';
+// Choices drawn as pictures stand for a checkbox or a list, which keeps the
+// value and its own change handler. They only show and set it.
+function syncOptionPicks(){
+  document.querySelectorAll('[data-pick]').forEach(group=>{
+    const input=$(group.dataset.pick),value=input.type==='checkbox'?(input.checked?'1':'0'):input.value;
+    group.querySelectorAll('button').forEach(button=>{
+      const chosen=button.dataset.value===value;
+      button.setAttribute('aria-checked',String(chosen));button.tabIndex=chosen?0:-1;button.disabled=input.disabled;
+    });
+  });
+}
+document.querySelectorAll('[data-pick]').forEach(group=>{
+  const input=$(group.dataset.pick),buttons=[...group.querySelectorAll('button')];
+  const choose=button=>{
+    const value=button.dataset.value,checkbox=input.type==='checkbox';
+    // "직접 입력" opens its window every time it is pressed.
+    if((checkbox?(input.checked?'1':'0'):input.value)===value&&value!=='custom')return;
+    if(checkbox)input.checked=value==='1';else input.value=value;
+    input.dispatchEvent(new Event('change',{bubbles:true}));syncOptionPicks();
+  };
+  buttons.forEach((button,index)=>{
+    button.onclick=()=>choose(button);
+    button.onkeydown=event=>{
+      const step={ArrowRight:1,ArrowDown:1,ArrowLeft:-1,ArrowUp:-1}[event.key];
+      if(!step)return;
+      event.preventDefault();event.stopPropagation();
+      const next=buttons[(index+step+buttons.length)%buttons.length];
+      next.focus();if(next.dataset.value!=='custom')choose(next);
+    };
+  });
+});
 function enableOptionsPanelDrag(){
   const panel=$('ac-panel'),handle=panel?.querySelector('.ac-panel-head');
   if(!panel||!handle)return;
@@ -21383,16 +21373,18 @@ function restoreOptionsPanelPosition(){
   return true;
 }
 enableOptionsPanelDrag();
+// One category at a time; a search lists the matches of all of them.
 function filterOptions(query=''){
   const normalized=query.trim().toLocaleLowerCase(uiLanguage);
   let visibleTotal=0;
   optionGroups.forEach(group=>{
     let visibleInGroup=0;
-    group.querySelectorAll('.ac-group-body > label,.ac-option-block,.ac-dependent-options > label').forEach(row=>{
+    group.querySelectorAll('.opt-row').forEach(row=>{
       const visible=!normalized||row.textContent.toLocaleLowerCase(uiLanguage).includes(normalized);
       row.hidden=!visible;
       if(visible)visibleInGroup++;
     });
+    group.querySelectorAll('.ac-option-block').forEach(block=>block.hidden=block.querySelector('.opt-row').hidden);
     // A section label stays only while one of its options is listed.
     group.querySelectorAll('.ac-subhead').forEach(head=>{
       let row=head.nextElementSibling,shown=false;
@@ -21402,42 +21394,47 @@ function filterOptions(query=''){
       }
       head.hidden=!shown;
     });
-    group.hidden=visibleInGroup===0;
-    group.querySelector('[data-option-count]').textContent=String(visibleInGroup);
-    if(normalized&&visibleInGroup)group.open=true;
-    else if(!normalized)group.open=defaultOpenOptionGroups.has(group);
+    group.hidden=normalized?visibleInGroup===0:group.dataset.optionGroup!==optionTab;
     visibleTotal+=visibleInGroup;
   });
+  $('ac-panel').classList.toggle('is-searching',!!normalized);
+  optionTabs.forEach(tab=>{const active=!normalized&&tab.dataset.optionTab===optionTab;tab.classList.toggle('active',active);tab.setAttribute('aria-pressed',String(active))});
   $('ac-panel').querySelector('.ac-search-empty').hidden=visibleTotal!==0;
+  $('ac-panel').querySelector('.ac-main').scrollTop=0;
+  showFirstOptionOnStage();
 }
+optionTabs.forEach(tab=>tab.onclick=()=>{
+  optionTab=tab.dataset.optionTab;localStorage.setItem(OPTION_TAB_KEY,optionTab);
+  optionSearch.value='';hideOptionPreview(true);filterOptions();
+});
 optionSearch.addEventListener('input',()=>filterOptions(optionSearch.value));
 const optionPreviewExamples={
-  'enable-document-page-view':{title:'페이지 보기',body:'<div class="option-live-demo"><small>편집 내용은 그대로 두고 미리보기만 종이 문서처럼 표시합니다. 용지 방향·여백·단은 MD 파일에도 저장되며, 다른 Markdown 앱에서는 표시되지 않습니다.</small><div class="option-page-layout-demo"><i></i><section><b>문서 제목</b><span></span><span></span><span></span></section></div></div>'},
-  'enable-document-page-guides':{title:'장 단위로 나누기',body:'<div class="option-live-demo"><small>한 장에 다 들어가지 않는 문단, 이미지, 표의 행을 다음 장으로 옮깁니다.</small><div class="option-paged-demo"><section><span></span><span></span><span></span><b></b></section><section><b></b><span></span><span></span></section></div></div>'},
-  'enable-page-break-hover':{title:'장 나누기 버튼 표시',body:'<div class="option-live-demo"><small>버튼을 누르면 그 아래 내용이 새 장에서 시작합니다. 나눈 자리에 다시 마우스를 올리면 해제할 수 있습니다.</small><div class="option-break-demo"><section><span></span><span></span><span></span></section><section><span></span><span></span><span></span></section><i>장 나누기</i><u></u></div></div>'},
-  'document-page-orientation':{title:'용지 방향',body:'<div class="option-live-demo"><small>세로는 일반 문서, 가로는 표와 넓은 내용에 적합합니다. 가로 방향에서 분할 보기는 편집과 보기를 위아래로 놓습니다.</small><div class="option-orientation-demo"><section><span></span><span></span><span></span></section><div><b>세로</b><b>가로</b></div></div></div>'},
-  'document-page-margin':{title:'여백',body:'<div class="option-live-demo"><small>종이 가장자리와 내용 사이의 간격을 정합니다. PDF에도 같게 적용됩니다.</small><div class="option-margin-demo"><section><span></span></section><div><b>좁게</b><b>넓게</b></div></div></div>'},
-  'document-page-columns':{title:'본문 단',body:'<div class="option-live-demo"><small>페이지 본문을 1~4개의 세로 단으로 나눕니다.</small><div class="option-columns-demo"><section><span></span><span></span><span></span><span></span></section><div><b>1단</b><b>2단</b><b>3단</b><b>4단</b></div></div></div>'},
-  'enable-heading-fold':{title:'제목별 내용 접기',body:'<div class="option-live-demo"><small>제목 1~6 앞에 화살표가 생기며, 누르면 다음 같은 단계 제목 전까지의 내용이 접힙니다. 본문 문단은 접기 기준이 아닙니다.</small><div class="option-fold-demo"><b>⌄ 제목 1</b><p>제목 아래 내용</p><b>› 제목 2</b></div></div>'},
-  'enable-divider-fold':{title:'구분선별 내용 접기',body:'<div class="option-live-demo"><small>구분선 A부터 다음 구분선 B 직전까지 접습니다. 다음 구분선이 없으면 문서 끝까지 접습니다.</small><div class="option-divider-fold-demo"><i>⌄</i><hr><p>A와 B 사이의 내용</p><hr></div></div>'},
-  'enable-paragraph-break':{title:'Enter로 줄바꿈',body:'<div class="option-live-demo"><small>Enter를 누르면 다음 줄이 바로 만들어집니다.</small><div class="option-enter-animation"><span>첫 번째 줄</span><i>Enter ↵</i><span>두 번째 줄</span><b></b></div></div>'},
-  'enable-preview-markdown':{title:'프리뷰 MD 문법 적용',body:'<div class="option-live-demo"><small>입력한 Markdown 문법이 바로 서식으로 바뀝니다.</small><div class="option-markdown-animation"><div class="option-demo-input"><span>**텍스트**</span><b></b></div><i>서식 적용</i><div class="option-demo-output"><strong>텍스트</strong></div></div></div>'},
-  'enable-list-format-confirm':{title:'목록 변환 전 서식 확인',body:'<div class="option-live-demo"><small>서식이 있는 문장을 목록으로 바꾸기 전에 처리 방법을 확인합니다.</small><div class="option-list-confirm-demo"><div class="option-list-confirm-source"><mark>중요한 문장</mark><i>목록으로 변환</i></div><div class="option-list-confirm-card"><b>서식을 유지할까요?</b><p>강조와 색상을 유지한 채 목록으로 바꿀 수 있습니다.</p><div><span>서식 없이</span><strong>서식 유지</strong></div></div></div></div>'},
-  'enable-auto-link':{title:'URL 자동 링크',body:'<div class="option-live-demo"><small>붙여넣은 주소가 클릭 가능한 링크로 바뀝니다.</small><div class="option-link-animation"><div class="option-demo-input"><span>https://example.com</span><b></b></div><i>붙여넣기</i><div class="option-demo-output"><a>https://example.com</a></div></div></div>'},
-  'enable-source-syntax-hover':{title:'문법 빠른 편집',body:'<div class="option-live-demo"><small>Preview의 문장에 마우스를 올리면 Markdown 원문을 고칠 수 있는 창이 열립니다.</small><div class="option-quick-edit-animation"><div class="option-preview-sentence"><span>중요한 문장입니다.</span><b>마우스</b></div><div class="option-source-editor"><code>**중요한 문장**입니다.</code><i>수정</i></div><div class="option-quick-edit-result"><strong>수정한 문장</strong>입니다.</div></div></div>'},
-  'enable-autocorrect':{title:'기호 공백 보정',body:'<div class="option-live-demo"><small>Markdown 기호 안에 잘못 들어간 공백을 자동으로 정리합니다.</small><div class="option-space-animation"><div><span>**김밥</span><em>&nbsp;</em><span>**</span><b></b></div><i>공백 제거</i><strong>**김밥**</strong></div></div>'},
-  'enable-color-correct':{title:'색상 가독성 보정',body:'<div class="option-live-demo"><small>테마와 비슷해 잘 보이지 않는 글자색을 읽기 쉽게 바꿉니다.</small><div class="option-color-animation"><div class="option-color-scene"><span>LIGHT</span><b>문서 내용</b></div><i>테마 전환</i><div class="option-color-status">글자색 자동 보정</div></div></div>'},
-  'enable-preview-heading-dividers':{title:'제목 아래 구분선',body:'<div class="option-live-demo"><small>Preview의 제목 1과 제목 2 아래에 얇은 구분선을 표시합니다.</small><div class="option-heading-divider-demo"><b>문서 제목</b><span></span><p>본문 내용</p></div></div>'},
-  'enable-table-filter':{title:'표 필터·정렬',get body(){const [,first,second]=scoreSampleRows();return `<div class="option-live-demo"><small>머리글을 누른 뒤 필터 조건이나 정렬 순서를 선택합니다.</small><div class="option-table-animation"><div class="option-table-head"><b>이름</b><button type="button">점수 <i>▾</i></button></div><div class="option-table-menu"><span>높은 점수순</span><span>낮은 점수순</span></div><div class="option-table-rows"><span>${second[0]}</span><span>88</span><span>${first[0]}</span><span>95</span></div></div></div>`}},
-  'enable-document-sync-scroll':{title:'분할 문서 스크롤 동기화',body:`<div class="option-live-demo"><small>한 문서를 내린 거리만큼 나란히 열린 다른 문서도 이동합니다.</small><div class="option-sync-playground option-document-sync-playground"><div><b>문서 A</b><section><div>${Array.from({length:10},(_,i)=>`<p>${i+1}. 왼쪽 문서 내용</p>`).join('')}</div></section></div><i>↔</i><div><b>문서 B</b><section><div>${Array.from({length:10},(_,i)=>`<p>${i+1}. 오른쪽 문서 내용</p>`).join('')}</div></section></div></div></div>`},
-  'enable-split-preview-first':{title:'두 문서 내부 배치',body:'<div class="option-live-demo"><small>각 문서 안의 미리보기와 편집창이 위아래로 배치됩니다.</small><div class="option-dual-inner-layout"><div><b>문서 A</b><span>미리보기</span><span>편집</span></div><div><b>문서 B</b><span>미리보기</span><span>편집</span></div></div></div>'},
-  'enable-markdown-wrap':{title:'Markdown 창 줄바꿈',body:'<div class="option-live-demo"><small>켜면 칸 너비에 맞춰 줄바꿈하고, 끄면 한 줄을 가로로 스크롤합니다.</small><div class="option-wrap-playground"><div><b>자동 줄바꿈</b><section><span>&lt;h2&gt;&lt;u style=&quot;color:#ff6eb4&quot;&gt;ZZ&lt;/u&gt;&lt;/h2&gt;</span></section></div><div><b>가로 스크롤</b><section><span>&lt;h2&gt;&lt;u style=&quot;color:#ff6eb4&quot;&gt;ZZ&lt;/u&gt;&lt;/h2&gt;</span><i></i></section></div></div></div>'},
-  'enable-split-preview-wrap':{title:'두 문서 미리보기 줄바꿈',body:'<div class="option-live-demo"><small>켜면 칸 너비에 맞춰 줄바꿈하고, 끄면 한 줄을 가로로 스크롤합니다.</small><div class="option-wrap-playground"><div><b>자동 줄바꿈</b><section><span>긴 문장을 미리보기 너비에 맞춰 자연스럽게 표시합니다.</span></section></div><div><b>가로 스크롤</b><section><span>긴 문장을 한 줄로 유지하여 가로 스크롤로 확인합니다.</span><i></i></section></div></div></div>'},
-  'enable-sync-scroll':{title:'스크롤 동기화',body:`<div class="option-live-demo"><small>한쪽을 내리면 다른 쪽도 같은 위치로 이동합니다.</small><div class="option-sync-playground"><div><b>Markdown</b><section><div>${Array.from({length:10},(_,i)=>`<p>${i+1}. 문서 내용</p>`).join('')}</div></section></div><i>↔</i><div><b>Preview</b><section><div>${Array.from({length:10},(_,i)=>`<p>${i+1}. 문서 내용</p>`).join('')}</div></section></div></div></div>`},
-  'enable-split-selection-link':{title:'분할 선택 위치 표시',body:'<div class="option-live-demo"><small>한쪽에서 글자를 선택하고 지정 키를 누르면 반대쪽의 같은 내용이 강조됩니다.</small><div class="option-selection-link-animation"><div class="option-selection-pane option-selection-md"><b>Markdown</b><p>오늘 회의에서 <mark>출시 일정</mark>을 확인합니다.</p><span>Shift</span></div><i>→</i><div class="option-selection-pane option-selection-preview"><b>Preview</b><p>오늘 회의에서 <mark>출시 일정</mark>을 확인합니다.</p></div></div></div>'},
-  'enable-line-numbers':{title:'행 번호 보기',body:'<div class="option-example-code"><i>1</i><span># 제목</span><i>2</i><span>본문 내용</span><i>3</i><span>- 목록</span></div>'},
-  'enable-swap-panes':{title:'한 문서 분할 위치',body:'<div class="option-live-demo"><small>한 문서를 분할해서 볼 때 Preview와 Markdown의 좌우 위치를 바꿉니다.</small><div class="option-swap-animation"><div class="option-swap-pane option-swap-preview"><b>Preview</b><strong>문서 내용</strong></div><i>⇄</i><div class="option-swap-pane option-swap-md"><b>Markdown</b><span>**문서 내용**</span></div></div></div>'},
-  'enable-hashtag-navigator':{title:'해시태그 탐색',body:'<div class="option-live-demo"><small>문서의 태그를 모아 보여주고, 선택한 태그가 있는 위치로 이동합니다.</small><div class="option-tag-animation"><div class="option-tag-document"><span>프로젝트 기록 <mark>#프로젝트</mark></span><span>새로운 생각 <mark>#아이디어</mark></span><span>오늘 할 일 <mark>#할일</mark></span></div><div class="option-tag-list"><b>#프로젝트</b><b>#아이디어</b><b>#할일</b></div><i>↖</i></div></div>'}
+  'enable-document-page-view':{body:'<div class="option-live-demo"><small>편집 내용은 그대로 두고 미리보기만 종이 문서처럼 표시합니다. 용지 방향·여백·단은 MD 파일에도 저장되며, 다른 Markdown 앱에서는 표시되지 않습니다.</small><div class="option-page-layout-demo"><i></i><section><b>문서 제목</b><span></span><span></span><span></span></section></div></div>'},
+  'enable-document-page-guides':{body:'<div class="option-live-demo"><small>한 장에 다 들어가지 않는 문단, 이미지, 표의 행을 다음 장으로 옮깁니다.</small><div class="option-paged-demo"><section><span></span><span></span><span></span><b></b></section><section><b></b><span></span><span></span></section></div></div>'},
+  'enable-page-break-hover':{body:'<div class="option-live-demo"><small>버튼을 누르면 그 아래 내용이 새 장에서 시작합니다. 나눈 자리에 다시 마우스를 올리면 해제할 수 있습니다.</small><div class="option-break-demo"><section><span></span><span></span><span></span></section><section><span></span><span></span><span></span></section><i>장 나누기</i><u></u></div></div>'},
+  'document-page-orientation':{body:'<div class="option-live-demo"><small>세로는 일반 문서, 가로는 표와 넓은 내용에 적합합니다. 가로 방향에서 분할 보기는 편집과 보기를 위아래로 놓습니다.</small><div class="option-orientation-demo"><section><span></span><span></span><span></span></section><div><b>세로</b><b>가로</b></div></div></div>'},
+  'document-page-margin':{body:'<div class="option-live-demo"><small>종이 가장자리와 내용 사이의 간격을 정합니다. PDF에도 같게 적용됩니다.</small><div class="option-margin-demo"><section><span></span></section><div><b>좁게</b><b>넓게</b></div></div></div>'},
+  'document-page-columns':{body:'<div class="option-live-demo"><small>페이지 본문을 1~4개의 세로 단으로 나눕니다.</small><div class="option-columns-demo"><section><span></span><span></span><span></span><span></span></section><div><b>1단</b><b>2단</b><b>3단</b><b>4단</b></div></div></div>'},
+  'enable-heading-fold':{body:'<div class="option-live-demo"><small>제목 1~6 앞에 화살표가 생기며, 누르면 다음 같은 단계 제목 전까지의 내용이 접힙니다. 본문 문단은 접기 기준이 아닙니다.</small><div class="option-fold-demo"><b>⌄ 제목 1</b><p>제목 아래 내용</p><b>› 제목 2</b></div></div>'},
+  'enable-divider-fold':{body:'<div class="option-live-demo"><small>구분선 A부터 다음 구분선 B 직전까지 접습니다. 다음 구분선이 없으면 문서 끝까지 접습니다.</small><div class="option-divider-fold-demo"><i>⌄</i><hr><p>A와 B 사이의 내용</p><hr></div></div>'},
+  'enable-paragraph-break':{body:'<div class="option-live-demo"><small>Enter를 누르면 다음 줄이 바로 만들어집니다.</small><div class="option-enter-animation"><span>첫 번째 줄</span><i>Enter ↵</i><span>두 번째 줄</span><b></b></div></div>'},
+  'enable-preview-markdown':{body:'<div class="option-live-demo"><small>입력한 Markdown 문법이 바로 서식으로 바뀝니다.</small><div class="option-markdown-animation"><div class="option-demo-input"><span>**텍스트**</span><b></b></div><i>서식 적용</i><div class="option-demo-output"><strong>텍스트</strong></div></div></div>'},
+  'enable-list-format-confirm':{body:'<div class="option-live-demo"><small>서식이 있는 문장을 목록으로 바꾸기 전에 처리 방법을 확인합니다.</small><div class="option-list-confirm-demo"><div class="option-list-confirm-source"><mark>중요한 문장</mark><i>목록으로 변환</i></div><div class="option-list-confirm-card"><b>서식을 유지할까요?</b><p>강조와 색상을 유지한 채 목록으로 바꿀 수 있습니다.</p><div><span>서식 없이</span><strong>서식 유지</strong></div></div></div></div>'},
+  'enable-auto-link':{body:'<div class="option-live-demo"><small>붙여넣은 주소가 클릭 가능한 링크로 바뀝니다.</small><div class="option-link-animation"><div class="option-demo-input"><span>https://example.com</span><b></b></div><i>붙여넣기</i><div class="option-demo-output"><a>https://example.com</a></div></div></div>'},
+  'enable-source-syntax-hover':{body:'<div class="option-live-demo"><small>Preview의 문장에 마우스를 올리면 Markdown 원문을 고칠 수 있는 창이 열립니다.</small><div class="option-quick-edit-animation"><div class="option-preview-sentence"><span>중요한 문장입니다.</span><b>마우스</b></div><div class="option-source-editor"><code>**중요한 문장**입니다.</code><i>수정</i></div><div class="option-quick-edit-result"><strong>수정한 문장</strong>입니다.</div></div></div>'},
+  'enable-autocorrect':{body:'<div class="option-live-demo"><small>Markdown 기호 안에 잘못 들어간 공백을 자동으로 정리합니다.</small><div class="option-space-animation"><div><span>**김밥</span><em>&nbsp;</em><span>**</span><b></b></div><i>공백 제거</i><strong>**김밥**</strong></div></div>'},
+  'enable-color-correct':{body:'<div class="option-live-demo"><small>테마와 비슷해 잘 보이지 않는 글자색을 읽기 쉽게 바꿉니다.</small><div class="option-color-animation"><div class="option-color-scene"><span>LIGHT</span><b>문서 내용</b></div><i>테마 전환</i><div class="option-color-status">글자색 자동 보정</div></div></div>'},
+  'enable-preview-heading-dividers':{body:'<div class="option-live-demo"><small>Preview의 제목 1과 제목 2 아래에 얇은 구분선을 표시합니다.</small><div class="option-heading-divider-demo"><b>문서 제목</b><span></span><p>본문 내용</p></div></div>'},
+  'enable-table-filter':{get body(){const [,first,second]=scoreSampleRows();return `<div class="option-live-demo"><small>머리글을 누른 뒤 필터 조건이나 정렬 순서를 선택합니다.</small><div class="option-table-animation"><div class="option-table-head"><b>이름</b><button type="button">점수 <i>▾</i></button></div><div class="option-table-menu"><span>높은 점수순</span><span>낮은 점수순</span></div><div class="option-table-rows"><span>${second[0]}</span><span>88</span><span>${first[0]}</span><span>95</span></div></div></div>`}},
+  'enable-document-sync-scroll':{body:`<div class="option-live-demo"><small>한 문서를 내린 거리만큼 나란히 열린 다른 문서도 이동합니다.</small><div class="option-sync-playground option-document-sync-playground"><div><b>문서 A</b><section><div>${Array.from({length:10},(_,i)=>`<p>${i+1}. 왼쪽 문서 내용</p>`).join('')}</div></section></div><i>↔</i><div><b>문서 B</b><section><div>${Array.from({length:10},(_,i)=>`<p>${i+1}. 오른쪽 문서 내용</p>`).join('')}</div></section></div></div></div>`},
+  'enable-split-preview-first':{body:'<div class="option-live-demo"><small>각 문서 안의 미리보기와 편집창이 위아래로 배치됩니다.</small><div class="option-dual-inner-layout"><div><b>문서 A</b><span>미리보기</span><span>편집</span></div><div><b>문서 B</b><span>미리보기</span><span>편집</span></div></div></div>'},
+  'enable-markdown-wrap':{body:'<div class="option-live-demo"><small>켜면 칸 너비에 맞춰 줄바꿈하고, 끄면 한 줄을 가로로 스크롤합니다.</small><div class="option-wrap-playground"><div><b>자동 줄바꿈</b><section><span>&lt;h2&gt;&lt;u style=&quot;color:#ff6eb4&quot;&gt;ZZ&lt;/u&gt;&lt;/h2&gt;</span></section></div><div><b>가로 스크롤</b><section><span>&lt;h2&gt;&lt;u style=&quot;color:#ff6eb4&quot;&gt;ZZ&lt;/u&gt;&lt;/h2&gt;</span><i></i></section></div></div></div>'},
+  'enable-split-preview-wrap':{body:'<div class="option-live-demo"><small>켜면 칸 너비에 맞춰 줄바꿈하고, 끄면 한 줄을 가로로 스크롤합니다.</small><div class="option-wrap-playground"><div><b>자동 줄바꿈</b><section><span>긴 문장을 미리보기 너비에 맞춰 자연스럽게 표시합니다.</span></section></div><div><b>가로 스크롤</b><section><span>긴 문장을 한 줄로 유지하여 가로 스크롤로 확인합니다.</span><i></i></section></div></div></div>'},
+  'enable-sync-scroll':{body:`<div class="option-live-demo"><small>한쪽을 내리면 다른 쪽도 같은 위치로 이동합니다.</small><div class="option-sync-playground"><div><b>Markdown</b><section><div>${Array.from({length:10},(_,i)=>`<p>${i+1}. 문서 내용</p>`).join('')}</div></section></div><i>↔</i><div><b>Preview</b><section><div>${Array.from({length:10},(_,i)=>`<p>${i+1}. 문서 내용</p>`).join('')}</div></section></div></div></div>`},
+  'enable-split-selection-link':{body:'<div class="option-live-demo"><small>한쪽에서 글자를 선택하고 지정 키를 누르면 반대쪽의 같은 내용이 강조됩니다.</small><div class="option-selection-link-animation"><div class="option-selection-pane option-selection-md"><b>Markdown</b><p>오늘 회의에서 <mark>출시 일정</mark>을 확인합니다.</p><span>Shift</span></div><i>→</i><div class="option-selection-pane option-selection-preview"><b>Preview</b><p>오늘 회의에서 <mark>출시 일정</mark>을 확인합니다.</p></div></div></div>'},
+  'enable-line-numbers':{body:'<div class="option-example-code"><i>1</i><span># 제목</span><i>2</i><span>본문 내용</span><i>3</i><span>- 목록</span></div>'},
+  'enable-swap-panes':{body:'<div class="option-live-demo"><small>한 문서를 분할해서 볼 때 Preview와 Markdown의 좌우 위치를 바꿉니다.</small><div class="option-swap-animation"><div class="option-swap-pane option-swap-preview"><b>Preview</b><strong>문서 내용</strong></div><i>⇄</i><div class="option-swap-pane option-swap-md"><b>Markdown</b><span>**문서 내용**</span></div></div></div>'},
+  'enable-hashtag-navigator':{body:'<div class="option-live-demo"><small>문서의 태그를 모아 보여주고, 선택한 태그가 있는 위치로 이동합니다.</small><div class="option-tag-animation"><div class="option-tag-document"><span>프로젝트 기록 <mark>#프로젝트</mark></span><span>새로운 생각 <mark>#아이디어</mark></span><span>오늘 할 일 <mark>#할일</mark></span></div><div class="option-tag-list"><b>#프로젝트</b><b>#아이디어</b><b>#할일</b></div><i>↖</i></div></div>'}
 };
 const optionPreview=document.createElement('div');
 optionPreview.className='option-example-popover';
@@ -21445,6 +21442,27 @@ optionPreview.setAttribute('role','tooltip');
 optionPreview.hidden=true;
 document.body.appendChild(optionPreview);
 let optionPreviewTimer=0,optionPreviewCloseTimer=0,activeOptionPreviewLabel=null;
+// The options window shows the example in itself. Where it has no room for that,
+// and beside the page settings, the example opens next to the row.
+const optionStage=$('option-stage');
+let optionStageId='';
+function optionExampleRow(id){return $(id)?.closest('.opt-row')}
+function showOptionStage(id,force=false){
+  const row=optionExampleRow(id);
+  if(!row||optionStageId===id&&!force)return;
+  optionStageId=id;
+  optionStage.innerHTML=`<h3></h3><div class="ac-stage-body">${optionPreviewExamples[id].body}</div>`;
+  if(uiLanguage!=='ko')translateUi(optionStage);
+  optionStage.firstElementChild.textContent=row.querySelector('b').textContent;
+  if(!optionStage.querySelector('small'))optionStage.lastElementChild.append(Object.assign(document.createElement('small'),{textContent:row.querySelector('small').textContent}));
+  $('ac-panel').querySelectorAll('.opt-row').forEach(other=>other.classList.toggle('is-shown',other===row));
+}
+function showFirstOptionOnStage(){
+  if($('ac-panel').classList.contains('hidden'))return;
+  const row=[...$('ac-panel').querySelectorAll('.opt-row')].find(row=>!row.closest('[hidden]'));
+  const id=row&&Object.keys(optionPreviewExamples).find(id=>optionExampleRow(id)===row);
+  if(id)showOptionStage(id,true);
+}
 function positionOptionPreview(label){
   if(!label?.isConnected||optionPreview.hidden)return;
   // Sit beside the whole settings window, not the hovered row, which is inset
@@ -21470,8 +21488,9 @@ function showOptionPreview(label,id){
   const example=optionPreviewExamples[id];
   if(!example)return;
   clearTimeout(optionPreviewTimer);clearTimeout(optionPreviewCloseTimer);
+  if(label.closest('#ac-panel')&&optionStage.getClientRects().length){optionPreviewTimer=setTimeout(()=>showOptionStage(id),90);return}
   optionPreviewTimer=setTimeout(()=>{
-    optionPreview.innerHTML=`<div class="option-example-head"><strong>${example.title}</strong><button type="button" aria-label="가이드 닫기">×</button></div><div>${example.body}</div>`;
+    optionPreview.innerHTML=`<div class="option-example-head"><strong>${htmlEsc(label.querySelector('b').textContent)}</strong><button type="button" aria-label="가이드 닫기">×</button></div><div>${example.body}</div>`;
     if(uiLanguage!=='ko')translateUi(optionPreview);
     optionPreview.querySelector('.option-example-head button').onclick=event=>{event.stopPropagation();hideOptionPreview(true)};
     optionPreview.hidden=false;
@@ -21482,25 +21501,25 @@ function showOptionPreview(label,id){
 optionPreview.addEventListener('mouseenter',()=>clearTimeout(optionPreviewCloseTimer));
 optionPreview.addEventListener('mouseleave',()=>hideOptionPreview());
 Object.keys(optionPreviewExamples).forEach(id=>{
-  const input=$(id),label=input?.closest('label');
+  const label=optionExampleRow(id);
   if(!label)return;
-  label.removeAttribute('title');
   label.addEventListener('mouseenter',()=>showOptionPreview(label,id));
   label.addEventListener('mouseleave',()=>hideOptionPreview());
   label.addEventListener('focusin',()=>showOptionPreview(label,id));
   label.addEventListener('focusout',event=>{if(!label.contains(event.relatedTarget))hideOptionPreview()});
   label.addEventListener('click',()=>{if(window.matchMedia('(hover:none)').matches)showOptionPreview(label,id)});
 });
+filterOptions();syncOptionPicks();
 $('autocorrect-toggle').onclick=e=>{
   e.stopPropagation();
   const open=!$('ac-panel').classList.contains('hidden');
-  if(open){hideOptionPreview(true);closeAllPanels()}else{openPanel('ac-panel','autocorrect-toggle');restoreOptionsPanelPosition()}
+  if(open){hideOptionPreview(true);closeAllPanels()}else{openPanel('ac-panel','autocorrect-toggle');restoreOptionsPanelPosition();syncOptionPicks();showFirstOptionOnStage()}
 };
 $('page-layout-toggle').onclick=e=>{
   e.stopPropagation();
   releasePreviewInteractionReferences();
   const open=!$('page-layout-panel').classList.contains('hidden');
-  if(open)closeAllPanels();else openPanel('page-layout-panel','page-layout-toggle');
+  if(open)closeAllPanels();else{openPanel('page-layout-panel','page-layout-toggle');syncOptionPicks()}
 };
 $('enable-document-split').onchange=e=>setDocumentSplitEnabled(e.target.checked);
 $('open-document-split').onclick=e=>{e.preventDefault();e.stopPropagation();if(!documentSplitEnabled)return;closeAllPanels();showDocumentSplitPicker()};
@@ -21772,7 +21791,7 @@ function showPageMarginDialog(){
     draw();file.pageMargin=undefined;applyDocumentPageLayout();scheduleWorkspaceSave();
   };
   let restorePanel=()=>{};
-  const close=()=>{apply();wrap.remove();restorePanel();(file.pageMargin?document.querySelector('.page-margin-custom button'):$('document-page-margin'))?.focus()};
+  const close=()=>{apply();wrap.remove();restorePanel();(file.pageMargin?document.querySelector('.page-margin-custom button'):document.querySelector('[data-pick="document-page-margin"] [aria-checked="true"]'))?.focus()};
   wrap.addEventListener('input',event=>{if(inputs.includes(event.target))change(event.target)});
   wrap.addEventListener('change',event=>{
     if(inputs.includes(event.target))return apply();
@@ -22208,6 +22227,7 @@ function closeGuideModal(wrap){
   wrap.remove();
 }
 const EN_TEXT={
+  '옵션 분류':'Option categories','글쓰기':'Writing','화면':'Display','도구':'Tools','Markdown 창':'Markdown pane','누른 자리에서 바로 다음 줄로 넘어갑니다.':'Moves to the next line right where you press it.','미리보기에서 Markdown 쓰기':'Write Markdown in the preview','문법을 입력하면 바로 서식이 됩니다.':'What you type turns into formatting right away.','주소를 링크로 바꾸기':'Turn addresses into links','붙여넣은 주소를 누를 수 있게 만듭니다.':'Makes a pasted address clickable.','기호 안 공백 정리':'Tidy spaces inside symbols','잘못 들어간 공백 때문에 서식이 깨지지 않습니다.':'Stray spaces no longer break your formatting.','목록으로 바꿀 때 서식 확인':'Check formatting before making a list','색상이나 강조가 있으면 먼저 물어봅니다.':'Asks first when there is color or emphasis.','제목 1과 제목 2 아래에 선을 긋습니다.':'Draws a line below headings 1 and 2.','제목별 접기':'Fold by headings','다음 같은 단계 제목까지 접습니다.':'Folds up to the next heading of the same level.','구분선별 접기':'Fold by dividers','다음 구분선까지 접습니다.':'Folds up to the next divider.','글자색 보정':'Adjust text colors','배경에 묻히는 글자색을 읽기 쉽게 바꿉니다.':'Makes text that blends into the background readable.','행 번호':'Line numbers','줄 왼쪽에 번호를 붙입니다.':'Numbers each line on the left.','긴 줄 줄바꿈':'Wrap long lines','가로로 밀지 않아도 한눈에 보입니다.':'See it all without scrolling sideways.','미리보기 자리':'Preview position','Markdown 창의 어느 쪽에 둘까요?':'Which side of the Markdown pane?','함께 스크롤':'Scroll together','한쪽을 내리면 같은 내용을 따라갑니다.':'The other side follows to the same content.','선택한 곳 표시':'Show what you select','고른 글을 반대쪽에서도 찾아 줍니다.':'Finds the selected text on the other side too.','다른 문서를 옆에 두고 함께 편집합니다.':'Edit another document side by side.','한쪽을 내린 만큼 다른 쪽도 움직입니다.':'The other document moves by the same distance.','각 문서 안에서 어디에 둘까요?':'Where inside each document?','위':'Top','아래':'Bottom','문장에 마우스를 올려 원문을 고칩니다.':'Rest the pointer on a sentence to edit its source.','표 머리글에서 행을 거르거나 정렬합니다.':'Filter or sort rows from the table header.','문서의 #태그를 모아 바로 이동합니다.':'Gathers the #tags in a document and jumps to them.',
   '달력 설정':'Calendar','장 단위로 나누기':'Split into pages','넘치는 내용을 다음 장으로 옮깁니다. PDF도 같게 나뉩니다. 1단에서 사용할 수 있습니다.':'Moves overflowing content to the next page. The PDF breaks at the same places. Works with one column.','한 장에 다 들어가지 않는 문단, 이미지, 표의 행을 다음 장으로 옮깁니다.':'Moves paragraphs, images and table rows that do not fit to the next page.','장 나누기 버튼 표시':'Show page break button','장 나누기 모드 사용 중':'Page break mode is on','종료':'Turn off','나눌 문단 사이에 마우스를 올리세요.':'Point between the paragraphs to split.','나눌 문단 사이를 누르세요.':'Tap between the paragraphs to split.','보기나 분할 화면에서 나눌 수 있습니다.':'Pages can be split in Preview or Split view.','문단 사이에 마우스를 올리면 버튼이 나타납니다.':'Shows a button when you point between paragraphs.','문단 사이를 누르면 버튼이 나타납니다.':'Shows a button when you tap between paragraphs.','버튼을 누르면 그 아래 내용이 새 장에서 시작합니다. 나눈 자리에 다시 마우스를 올리면 해제할 수 있습니다.':'Click the button to start a new page there. Point at the break again to remove it.','나누기 해제':'Remove break','페이지 보기 전환':'Toggle page view','종이 모양 페이지 보기를 켜거나 끄기':'Turn paper page view on or off','용지 방향 전환':'Toggle orientation','선택한 문서의 세로·가로 방향 바꾸기':'Switch the selected document between portrait and landscape','장 나누기':'Page break','편집 화면에서 현재 위치 아래에 장 나누기 삽입':'Insert a page break below the current line','페이지':'Page','페이지 보기와 장 나누기':'Page view and page breaks','구분선':'Dividers','한 문서':'Single document','두 문서':'Two documents',
   '데이터 앞의 빈 행·열까지 A1부터 보여줍니다. 삽입할 범위는 바뀌지 않습니다.':'Show empty rows and columns before the data, starting at A1. The inserted range does not change.','끔':'Off','켬':'On',
   '분할 및 병합':'Split & merge','분할 및 병합 작업':'Split and merge tasks','문서 분할':'Split document','문서 병합':'Merge documents','원본 문서':'Source document','분할할 문서':'Document to split','분할할 파일':'Files to split','분할 결과':'Split results','분할 지점을 추가하세요.':'Add split points.','분할 위치':'Split points','텍스트나 개체를 누르면 그 뒤에서 나뉩니다.':'Click text or an object to split after it.','이 개체 뒤에서 분할':'Split after this object','저장할 문서':'Documents to save','파일 형식':'File format','ZIP으로 묶어서 저장':'Save in a ZIP','끄면 문서를 각각 저장합니다.':'Turn off to save each document separately.','분할 문서 저장':'Save split documents','분할 저장':'Save split files','분할할 문서를 먼저 열어 주세요.':'Open a document to split first.','분할할 MD 파일이 없습니다.':'No Markdown files to split.','일치하는 문서가 없습니다.':'No matching documents.','분할 문서명 검색':'Search documents to split','분할 영역 너비 조절':'Resize split panels','열린 문서가 없습니다.':'No document is open.','분할할 문서의 내용을 확인해 주세요.':'Check the contents of the document to split.','분할 저장 설정':'Split export settings','잘린 문서의 파일 형식과 저장 방식을 정합니다.':'Choose the file format and save method for split documents.','편집 가능한 MD 파일로 저장합니다.':'Save as editable Markdown files.','같은 PDF 설정으로 문서마다 인쇄 창을 엽니다.':'Open a print dialog for each document using the same PDF settings.','PDF 저장 안내':'PDF export notice','브라우저 인쇄로 만드는 PDF는 ZIP에 바로 담을 수 없습니다. ZIP 선택을 끄고 PDF를 각각 저장해 주세요.':'PDFs created through browser printing cannot be placed directly in a ZIP. Turn off ZIP and save each PDF separately.',
@@ -22258,15 +22278,13 @@ const EN_TEXT={
   '이미지':'Images','업로드한 이미지가 없습니다.':'No uploaded images.','이미지 정보':'Image details','파일명':'File name','확장자':'Extension','경로':'Path','파일 크기':'File size','이미지 크기':'Dimensions','확인 중...':'Checking...','확인할 수 없음':'Unavailable','사용 중인 업로드 MD':'Uploaded Markdown files using this image','업로드된 MD에서 이 이미지를 참조하지 않습니다.':'No uploaded Markdown file references this image.',
   '닫기':'Close','완료':'Done','취소':'Cancel','확인':'OK','복구':'Restore','작업 복구':'Restore workspace',
   '브라우저 저장소가 지워지기 전까지 이 기록을 복구할 수 있습니다.':'This workspace can be restored until the browser storage is cleared.','복구하지 않아도 이 기록은 브라우저 저장소를 지우기 전까지 남아 있습니다.':'This recovery copy remains available until browser storage is cleared.','에 저장된 문서':' · saved documents:','를 찾았습니다.':' found.',
-  '작성 옵션':'Writing options','보기 옵션':'View options','분할 옵션':'Split options','기능 찾기':'Find a feature','미리보기':'Preview','분할 화면':'Split screen','고급 기능':'Advanced','일치하는 옵션이 없습니다.':'No matching options.','Enter로 줄바꿈':'Line break with Enter','Enter를 누른 위치에서 바로 줄바꿈':'Insert a line break where Enter is pressed',
-  '문서 분할 편집':'Split document editing','다른 문서를 좌우에 배치해 동시에 편집':'Place documents side by side and edit them together','분할할 문서 선택':'Choose a document for split view','문서 분할 편집은 데스크톱 화면에서만 사용할 수 있습니다.':'Split document editing is available on desktop screens only.',
-  '분할 문서 스크롤 동기화':'Sync split document scrolling','한쪽을 내린 거리만큼 다른 쪽도 이동':'Move the other document by the same scroll distance','한 문서를 내린 거리만큼 다른 문서도 함께 이동합니다.':'Moves the other document by the same distance you scroll one document.',
-  '두 문서 내부 배치':'Two-document inner layout','미리보기 위 · 편집 아래':'Preview above · Edit below','두 문서를 열었을 때 각 문서 안에서 미리보기를 위에, 편집창을 아래에 놓습니다.':'Places Preview above and Edit below inside each document when two documents are open.','각 문서 안의 미리보기와 편집창이 위아래로 배치됩니다.':'Preview and Edit are stacked inside each document.','문서 A':'Document A','문서 B':'Document B',
-  '두 문서 미리보기 줄바꿈':'Wrap two-document previews','긴 줄을 칸 너비에 맞춤':'Fit long lines to each pane','두 문서의 미리보기에서 긴 줄을 각 칸의 너비에 맞춰 줄바꿈합니다.':'Wraps long lines to each pane width in two-document previews.','켜면 칸 너비에 맞춰 줄바꿈하고, 끄면 한 줄을 가로로 스크롤합니다.':'Wrap to the pane width when on; scroll horizontally on one line when off.',
+  '작성 옵션':'Writing options','보기 옵션':'View options','분할 옵션':'Split options','기능 찾기':'Find a feature','미리보기':'Preview','분할 화면':'Split screen','일치하는 옵션이 없습니다.':'No matching options.','Enter로 줄바꿈':'Line break with Enter',
+  '문서 분할 편집':'Split document editing','분할할 문서 선택':'Choose a document for split view','문서 분할 편집은 데스크톱 화면에서만 사용할 수 있습니다.':'Split document editing is available on desktop screens only.',
+  '각 문서 안의 미리보기와 편집창이 위아래로 배치됩니다.':'Preview and Edit are stacked inside each document.','문서 A':'Document A','문서 B':'Document B',
+  '켜면 칸 너비에 맞춰 줄바꿈하고, 끄면 한 줄을 가로로 스크롤합니다.':'Wrap to the pane width when on; scroll horizontally on one line when off.',
   '켜면 영역 너비에 맞춰 줄바꿈하고, 끄면 한 줄을 유지한 채 가로로 스크롤합니다.':'When enabled, long lines wrap to the pane width. When disabled, they stay on one line and scroll horizontally.','자동 줄바꿈':'Wrap lines','가로 스크롤':'Horizontal scroll','확대해도 긴 문장을 미리보기 너비에 맞춰 자연스럽게 표시합니다.':'Long lines wrap naturally to the preview width even when zoomed in.','확대해도 긴 문장을 한 줄로 유지하여 가로 스크롤로 확인합니다.':'Long lines remain on one line when zoomed in and can be viewed by scrolling horizontally.',
   'Markdown·Preview 스크롤 동기화':'Sync Markdown and Preview scrolling','한 문서의 편집창과 미리보기를 함께 스크롤':'Scroll a document’s editor and preview together',
-  '분할 보기 스크롤 동기화':'Sync split-view scrolling','편집·보기를 함께 스크롤':'Scroll Edit and View together','분할 보기에서 편집창과 보기창의 세로 스크롤 위치를 서로 맞춥니다.':'Keeps Edit and View at matching vertical positions in Split view.',
-  '분할 선택 위치 표시':'Show split selection location','선택한 내용의 반대쪽 위치를 강조':'Highlight the matching location in the other pane','분할 보기에서 글자를 선택하고 지정 키를 누르면 반대쪽 영역의 해당 위치를 표시합니다.':'Select text in Split view and press the assigned key to show its matching location in the other pane.',
+  '분할 선택 위치 표시':'Show split selection location',
   '한 문서를 내린 거리만큼 나란히 열린 다른 문서도 이동합니다.':'The side-by-side document moves by the same distance you scroll one document.','문서 A':'Document A','문서 B':'Document B','왼쪽 문서 내용':'Left document content','오른쪽 문서 내용':'Right document content',
   '새 분할에서 열기':'Open in split view','함께 편집할 문서를 선택하세요.':'Choose a document to edit side by side.','왼쪽 분할에 열기':'Open in left pane','오른쪽 분할에 열기':'Open in right pane',
   '이 문서 닫기':'Close this document','왼쪽 문서 닫기':'Close left document','오른쪽 문서 닫기':'Close right document','크게 보기':'Maximize','분할 보기로 복귀':'Return to split view','왼쪽 문서 크게 보기':'Maximize left document','오른쪽 문서 크게 보기':'Maximize right document',
@@ -22274,18 +22292,14 @@ const EN_TEXT={
   '더블클릭하여 100%로 초기화':'Double-click to reset to 100%','문서 분할 너비 조절':'Resize document panes','편집·미리보기 너비 조절':'Resize editor and preview','편집·미리보기 높이 조절':'Resize editor and preview heights','끌어서 문서 위치 바꾸기':'Drag to swap document positions','문서 없음':'No document','분할 문서':'Split document',
   '현재 문서는 이미 왼쪽 편집 영역에 열려 있습니다. 다른 문서를 선택해 주세요.':'The current document is already open in the left pane. Choose another document.','분할해서 열 다른 문서를 먼저 추가해 주세요.':'Add another document before opening split view.',
   '문서 닫기':'Close documents','문서 저장':'Save documents','닫을 문서를 선택하세요.':'Choose the documents to close.','저장할 문서를 선택하세요.':'Choose the documents to save.','선택 문서 닫기':'Close selected documents','선택 문서 저장':'Save selected documents','닫을 문서를 하나 이상 선택해 주세요.':'Select at least one document to close.','저장할 문서를 하나 이상 선택해 주세요.':'Select at least one document to save.',
-  '프리뷰 MD 문법 적용':'Render Markdown in Preview','Preview에 입력한 Markdown 문법을 서식으로 변환':'Render Markdown syntax entered in Preview',
-  '목록 변환 전 서식 확인':'Confirm formatting before list conversion','색상·강조가 있는 문장을 목록으로 바꿀 때 확인':'Ask before converting formatted text into a list','서식이 있는 문장을 목록으로 바꾸기 전에 처리 방법을 확인합니다.':'Choose how formatting is handled before converting styled text into a list.','중요한 문장':'Important sentence','목록으로 변환':'Convert to list','서식을 유지할까요?':'Keep the formatting?','강조와 색상을 유지한 채 목록으로 바꿀 수 있습니다.':'Convert to a list while keeping emphasis and colors.','서식 없이':'Without formatting','서식 유지':'Keep formatting',
-  'URL 자동 링크':'Automatic URL links','붙여넣은 주소를 링크로 자동 변환':'Convert pasted URLs into links',
-  '문법 빠른 편집':'Quick syntax editing','문장에 마우스를 올려 원문 수정':'Hover over a sentence to edit its source',
-  '창 표시까지':'Show after','초':'sec','기호 공백 보정':'Fix syntax spacing','MD 기호 안의 불필요한 공백 제거':'Remove unnecessary spaces inside Markdown syntax',
-  '색상 가독성 보정':'Improve color readability','화면 테마에 맞춰 읽기 어려운 글자색을 자동 보정':'Adjust hard-to-read text colors for the current theme',
-  '제목 아래 구분선':'Heading dividers','제목 1·2 아래에 구분선 표시':'Show dividers below headings 1 and 2','Preview의 제목 1과 제목 2 아래에 구분선을 표시합니다.':'Show dividers below heading levels 1 and 2 in Preview.','Preview의 제목 1과 제목 2 아래에 얇은 구분선을 표시합니다.':'Shows a thin divider below heading levels 1 and 2 in Preview.','문서 제목':'Document title',
-  '표 필터·정렬':'Table filter and sort','표 머리글에서 행을 필터링하거나 정렬하며 원문은 유지':'Filter or sort rows from table headers without changing the source',
-  '스크롤 동기화':'Sync scrolling','Markdown과 Preview를 함께 스크롤':'Scroll Markdown and Preview together',
-  '행 번호 보기':'Show line numbers','Markdown 편집창 왼쪽에 행 번호 표시':'Show line numbers beside the Markdown editor',
-  '한 문서 분할 위치':'Single-document split layout','Preview와 Markdown의 좌우 순서 변경':'Swap the horizontal order of Preview and Markdown','한 문서를 분할해서 볼 때 Preview와 Markdown의 좌우 순서를 바꿉니다.':'Swaps Preview and Markdown horizontally when viewing one document in split mode.','한 문서를 분할해서 볼 때 Preview와 Markdown의 좌우 위치를 바꿉니다.':'Swaps the left and right positions of Preview and Markdown in a single-document split.','Markdown과 Preview의 좌우 순서가 서로 바뀝니다.':'Swaps the left and right positions of Markdown and Preview.',
-  '해시태그 탐색':'Hashtag navigation','문서의 #태그를 모아 빠르게 이동':'Collect document hashtags for quick navigation',
+  '서식이 있는 문장을 목록으로 바꾸기 전에 처리 방법을 확인합니다.':'Choose how formatting is handled before converting styled text into a list.','중요한 문장':'Important sentence','목록으로 변환':'Convert to list','서식을 유지할까요?':'Keep the formatting?','강조와 색상을 유지한 채 목록으로 바꿀 수 있습니다.':'Convert to a list while keeping emphasis and colors.','서식 없이':'Without formatting','서식 유지':'Keep formatting',
+  '문법 빠른 편집':'Quick syntax editing',
+  '창 표시까지':'Show after','초':'sec',
+  '제목 아래 구분선':'Heading dividers','Preview의 제목 1과 제목 2 아래에 얇은 구분선을 표시합니다.':'Shows a thin divider below heading levels 1 and 2 in Preview.','문서 제목':'Document title',
+  '표 필터·정렬':'Table filter and sort',
+  'Markdown과 Preview를 함께 스크롤':'Scroll Markdown and Preview together',
+  '한 문서를 분할해서 볼 때 Preview와 Markdown의 좌우 위치를 바꿉니다.':'Swaps the left and right positions of Preview and Markdown in a single-document split.','Markdown과 Preview의 좌우 순서가 서로 바뀝니다.':'Swaps the left and right positions of Markdown and Preview.',
+  '해시태그 탐색':'Hashtag navigation',
   '새 문서':'New document','열기':'Open','파일 삽입':'Insert file','버전 기록':'Version history','저장':'Save','찾기':'Find','찾기 및 바꾸기':'Find and replace',
   '사이드바 열기':'Open sidebar','사이드바 닫기':'Close sidebar','서식 도구 접기':'Collapse formatting tools','서식 도구 펼치기':'Expand formatting tools',
   '새 폴더 추가':'Add folder','폴더에 파일 업로드':'Upload files to folder','폴더에 폴더 업로드':'Upload folder here','복제':'Duplicate','이름 변경':'Rename','제거':'Remove',
@@ -22344,11 +22358,10 @@ const EN_TEXT={
   '완성된 결과는 저장하거나 편집 화면에서 계속 다듬을 수 있습니다.':'Save the finished result or continue refining it in the editor.',
   '문서 항목.md':'Document item.md','마우스':'Pointer','문서 미리보기':'Document preview','제목과 본문 내용을 열기 전에 확인합니다.':'Review the title and body before opening the document.',
   '고급 기능을 더 쉽게 확인하세요':'Explore advanced features more easily','동기화 블록이나 사용자 지정 서식처럼 설명이 필요한 기능 위에 잠시 마우스를 올리면 사용법과 결과 예시가 나타납니다.':'Hover briefly over features such as synchronized blocks or custom formatting to see instructions and examples.','동기화 블록이나 사용자 지정 서식처럼 설명이 필요한 기능을 길게 누르면 사용법과 결과 예시가 나타납니다.':'Press and hold features such as synchronized blocks or custom formatting to see instructions and examples.',
-  '여백':'Margins','종이 네 면의 간격입니다. (mm)':'Space on each side of the paper (mm).','좁게':'Narrow','넓게':'Wide','종이 가장자리와 내용 사이의 간격을 정합니다. PDF에도 같게 적용됩니다.':'Sets the space between the paper edge and the content. The PDF uses the same margins.',
+  '여백':'Margins','좁게':'Narrow','넓게':'Wide','종이 가장자리와 내용 사이의 간격을 정합니다. PDF에도 같게 적용됩니다.':'Sets the space between the paper edge and the content. The PDF uses the same margins.',
   '페이지 보기를 켠 뒤 사용해 주세요.':'Turn on page view first.',
   '여백 직접 입력':'Custom margins',
   '매우 좁게':'Very narrow','네 여백을 같은 비율로 조절':'Scale all margins together',
-  'Markdown 창 줄바꿈':'Wrap long Markdown lines','Markdown 편집창의 긴 줄을 창 너비에 맞춰 줄바꿈합니다. 문서 내용은 바뀌지 않습니다.':'Wraps long lines in the Markdown editor to its width. The document itself does not change.',
   '동기화 블록':'Synchronized block','같은 ID의 내용 연결':'Link content with the same ID',
   '서식':'Style','크기':'Size','양식':'Form','구분':'Separator','문법':'Syntax',
   'Enter를 누르면 다음 줄이 바로 만들어집니다.':'Press Enter to create the next line immediately.','첫 번째 줄':'First line','두 번째 줄':'Second line',
@@ -22418,7 +22431,7 @@ const EN_TEXT={
   '링크 수정':'Edit link','링크 삽입':'Insert link','미리보기':'Preview','표시할 텍스트':'Display text','비워두면 링크 주소를 표시':'Leave blank to display the link URL','링크 주소':'Link URL','표시 형식':'Display style','일반 링크':'Standard link','기존 밑줄 링크':'Standard underlined link','출처 칩':'Source chip','둥근 출처 표시':'Rounded source label','링크 주소를 입력해 주세요.':'Enter a link URL.',
   '수식 입력':'Insert equation','수식은 표준 Markdown의 $...$ 또는 $$...$$ 형태로 저장됩니다.':'Equations are saved as standard Markdown using $...$ or $$...$$.','인라인':'Inline','블록':'Block','행렬':'Matrix','수식을 입력해 주세요.':'Enter an equation.','수식 문법을 확인해 주세요.':'Check the equation syntax.','수식 찾기':'Find an equation','이름으로 수식 찾기':'Find an equation by name','이름·기호로 찾기':'Find by name or symbol','수식 대분류':'Equation group','수식 종류':'Equation type','수식 템플릿 검색':'Search equation templates','★ 즐겨찾기':'★ Favorites','전체':'All','최근':'Recent','최근 사용':'Recent','기본':'Basic','첨자':'Scripts','미적분':'Calculus','일치하는 수식이 없습니다.':'No matching equations.','템플릿의 빈칸은 Tab으로 이동합니다.':'Press Tab to move between template fields.','원하는 모양을 누른 뒤 파란 빈칸에 값을 입력하세요. Tab을 누르면 다음 빈칸으로 이동합니다.':'Choose a layout, then type in the blue fields. Press Tab to move to the next field.','중요 파일만 보기':'Show starred files only','중요 표시':'Mark as important','중요 표시 해제':'Remove important mark','즐겨찾기 추가':'Add to favorites','즐겨찾기 해제':'Remove from favorites',
   '빠른 입력':'Quick insert','분수':'Fraction','제곱근':'Square root','거듭제곱':'Power','아래 첨자':'Subscript','템플릿 더 보기':'More templates',
-  '이미지 보기':'Image view','문서 사용 상태':'Document usage','파일 확장자':'File extension','이미지 필터':'Image filters','전체 이미지':'All images','현재 문서에서 사용':'Used in current document','다른 문서에서 사용':'Used in other documents','어느 문서에서도 사용 안 함':'Not used in any document','조건에 맞는 이미지가 없습니다.':'No images match these filters.','현재 문서':'Current document','다른 문서':'Other documents','미사용 이미지':'Unused images','미사용 이미지 모두 삭제':'Delete all unused images','삭제할 이미지 없음':'No images to delete','사용되지 않는 이미지가 없습니다.':'There are no unused images.','미사용 이미지 삭제':'Unused images deleted',
+  '이미지 보기':'Image view','문서 사용 상태':'Document usage','파일 확장자':'File extension','이미지 필터':'Image filters','전체 이미지':'All images','다른 문서에서 사용':'Used in other documents','어느 문서에서도 사용 안 함':'Not used in any document','조건에 맞는 이미지가 없습니다.':'No images match these filters.','현재 문서':'Current document','다른 문서':'Other documents','미사용 이미지':'Unused images','미사용 이미지 모두 삭제':'Delete all unused images','삭제할 이미지 없음':'No images to delete','사용되지 않는 이미지가 없습니다.':'There are no unused images.','미사용 이미지 삭제':'Unused images deleted',
   '라디오 단추':'Radio button','콤보 상자':'Combo box','입력 상자':'Text field','명령 단추':'Command button','기본 선택':'Default selection','표시명':'Display name','저장값':'Stored value','옵션 삭제':'Delete option','기본':'Default','옵션 추가':'Add option','입력':'Enter text'
   ,'문서의 제목을 찾아 이동할 수 있는 목차를 현재 위치에 만듭니다.':'Creates a table of contents here for navigating to document headings.','# 시작하기':'# Getting started','## 설치':'## Installation','## 사용법':'## Usage','시작하기':'Getting started','설치':'Installation','사용법':'Usage','1. 시작하기':'1. Getting started','1.1 설치':'1.1 Installation','1.2 사용법':'1.2 Usage',
   '한 블록을 수정하면 같은 ID를 사용하는 다른 블록의 내용도 함께 바뀝니다.':'Editing one block also updates other blocks that use the same ID.','profile · 첫 번째 블록':'profile · first block','profile · 두 번째 블록':'profile · second block','공통 안내':'Shared notice','문구':'Text','같은 ID로 연결':'Linked by the same ID','한쪽 수정 → 같은 ID의 다른 블록도 자동 변경':'Edit one → all blocks with the same ID update automatically',
@@ -22446,7 +22459,7 @@ const EN_TEXT={
   '파일 닫기':'Close file','파일을 닫았습니다.':'File closed.',
   'PDF를 Markdown으로 변환':'Convert PDF to Markdown','을(를) 편집 가능한 Markdown 문서로 변환할까요?':' Convert to an editable Markdown document?','원본 PDF는 파일 목록에 그대로 보관됩니다.':'The original PDF remains in the file list.','폴더에 있던 문서는 기존 폴더 위치 그대로 저장됩니다.':'Documents from folders keep their existing folder paths.','파일 상태 알림':'File status alerts','PDF 변환 문서 표시':'Show converted PDF documents','PDF에서 Markdown으로 변환된 문서에 상태 아이콘을 표시합니다.':'Show a status icon on documents converted from PDF to Markdown.','스프레드시트를 읽는 중…':'Reading spreadsheet…','파일이 크면 시트와 셀 정보를 준비하는 데 시간이 걸릴 수 있습니다.':'Large files may take time while sheets and cells are prepared.','스프레드시트를 열 수 없음':'Could not open spreadsheet','파일 형식이나 손상 여부를 확인해 주세요.':'Check the file format and whether the file is damaged.'
   ,'스포이드 사용 불가':'Eyedropper unavailable','현재 브라우저에서는 화면 색 선택을 지원하지 않습니다. 최신 Chrome 또는 Edge에서 사용해 주세요.':'Screen color picking is not supported in this browser. Use the latest Chrome or Edge.','스포이드 오류':'Eyedropper error','색을 선택하지 못했습니다. 브라우저에서 화면 색 선택이 허용되는지 확인해 주세요.':'Could not pick a color. Check that the browser allows screen color selection.',
-  'Enter를 누르면 마크다운 강제 줄바꿈 문법인 공백 두 칸 + 줄바꿈을 넣습니다.':'Pressing Enter inserts two spaces and a line break, the Markdown hard-break syntax.','프리뷰에서 완성한 마크다운 문법을 굵게, 코드, 제목, 목록 등의 실제 서식으로 바로 변환합니다.':'Immediately converts completed Markdown syntax in Preview into formatting such as bold, code, headings, and lists.','색상이나 강조가 있는 줄을 목록으로 바꿀 때 서식 유지 여부를 확인합니다.':'Asks whether to preserve formatting when converting a line with color or emphasis into a list.','URL을 붙여넣으면 클릭할 수 있는 링크 서식으로 자동 변환합니다.':'Automatically converts pasted URLs into clickable links.','미리보기의 글씨에 설정한 시간 동안 마우스를 올리면 원문을 수정할 수 있는 작은 창을 표시합니다.':'Shows a small source editor after you hover over Preview text for the selected delay.','편집창과 미리보기의 세로 스크롤 위치를 서로 맞춥니다.':'Keeps the vertical scroll positions of Markdown and Preview in sync.','마크다운 편집창 왼쪽에 행 번호를 표시합니다.':'Shows line numbers beside the Markdown editor.','분할 보기에서 Preview와 Markdown의 위아래 순서를 바꿉니다.':'Swaps the vertical order of Preview and Markdown in split view.','문서 탐색 하단에 현재 문서에서 사용한 해시태그를 모아서 표시합니다.':'Lists hashtags used in the current document at the bottom of Document navigation.',
+  '편집창과 미리보기의 세로 스크롤 위치를 서로 맞춥니다.':'Keeps the vertical scroll positions of Markdown and Preview in sync.','분할 보기에서 Preview와 Markdown의 위아래 순서를 바꿉니다.':'Swaps the vertical order of Preview and Markdown in split view.',
   '확장자 필터':'Filter by extension','파일 검색':'Search files','홈':'Home','글씨색':'Text color','글씨 색상 코드':'Text color code','선택한 글자의 색상 지정을 제거':'Clear the selected text color','배경 색상 코드':'Background color code','빠른 편집 대기 시간 조절':'Adjust quick-edit delay','대기 시간 1초 늘리기':'Increase delay by 1 second','대기 시간 1초 줄이기':'Decrease delay by 1 second','색상 팔레트 · PC에서 더블클릭하면 저장된 글자색 창 열기':'Color palette · Double-click on PC to open saved text colors','색상 팔레트 · PC에서 더블클릭하면 저장된 배경색 창 열기':'Color palette · Double-click on PC to open saved background colors','단축키 분류':'Shortcut categories',
   '직접 입력':'Enter manually','언어 적용':'Apply language','드래그해서 위치 이동':'Drag to move','코드블록 접기':'Collapse code block','코드블록 펼치기':'Expand code block','언어 없음':'No language','코드 블록 위치 이동':'Move code block','표 위치 이동':'Move table','인용 위치 이동':'Move quote','다중 보기':'Multiple views','각주·참고문헌':'Footnotes and bibliography','임베드':'Embed',
   '출처 문구 수정':'Edit source label','이 양식만 드래그해서 이동':'Drag to move only this control','양식 위치 이동':'Move form control','클릭해서 선택 · 드래그해서 위치 이동 · 우클릭해서 변경':'Click to select · drag to move · right-click to edit','왼쪽 손잡이로 이 양식만 이동':'Use the left handle to move only this control','양식 표시 문구':'Form control label',
@@ -22482,9 +22495,9 @@ const EN_TEXT={
   '브라우저 기본 글꼴이 운영체제의 기본 설정과 다릅니다.':'The browser default font differs from the operating system default.','브라우저 사용자 글꼴 감지':'Detect browser user font','새 창에서 다음 주소를 엽니다.':'Opens the following address in a new window.','선택 1':'Option 1','선택 문법 편집':'Edit selected syntax','선택 영역 전체에 동일하게 적용된 항목만 복사할 수 있습니다.':'Only formatting applied consistently across the selection can be copied.','선택한 글이 있으면 자동으로 들어옵니다. 만든 뒤에도 본문에서 수정할 수 있습니다.':'Selected text is inserted automatically and can still be edited in the document.','선택한 셀에 표를 어떤 방식으로 넣을까요?':'How should the table be inserted into the selected cell?',
   '셀 덮어쓰기':'Overwrite cells','셀 안에 표':'Nested table','셀을 드래그해 표시 범위를 선택하세요':'Drag across cells to choose the display range.','스크롤 허용':'Allow scrolling','시간 순서':'Timeline','시간 순서의 항목을 작성해 주세요.':'Enter timeline items.','시트':'Sheet','시트당 페이지':'Pages per sheet','PDF 세부설정':'PDF settings','쪽 표시':'Page numbers','세부설정':'Details','위치':'Position','상단':'Top','하단':'Bottom','1/8 페이지':'1/8 page','아래에 새 표':'New table below','연결된 위키 링크나 해시태그가 없습니다.':'No linked wiki links or hashtags.','요약할 문장이 없습니다.':'There are no sentences to summarize.','용도':'Purpose','원문':'Source','이동':'Move','이동…':'Move…','이미지 확인':'Check image',
   '일반 참고문헌':'Standard bibliography','읽기 전용':'Read only','저장될 MD 원문을 일반 Markdown 기준으로 표시합니다. 실제 모양은 파일을 여는 앱의 Markdown·HTML 지원 범위에 따라 달라질 수 있습니다.':'Shows the MD source that will be saved using standard Markdown. Its appearance may vary depending on the app’s Markdown and HTML support.','저장하고 닫기':'Save and close','질문과 답':'Questions and answers','참고문헌만':'Bibliography only','초기 크기':'Initial size','출처 정보':'Source details','출처 키':'Citation key','표 붙여넣기':'Paste table','표시 범위':'Display range','표시 위치':'Display position','한 번 작성한 내용을 원문, 요약, 관련 항목으로 전환해 볼 수 있습니다.':'Switch the same content between source, summary, and related-item views.','항목 비교':'Compare items','핵심 요약':'Key summary','행·열 머리글':'Row and column headers','형식':'Format','호환성 확인':'Compatibility check',
-  '문서 보기':'Document view','페이지 ▾':'Page ▾','페이지 설정':'Page settings','화면 표시 전용 · Markdown 저장 제외':'Display only · excluded from Markdown saves','용지 방향과 단, 내용 접기를 설정합니다':'Set page orientation, columns, and content folding','페이지 보기':'Page view','문서 내용을 종이 크기의 페이지로 보여줍니다.':'Show the document as paper-sized pages.','종이 크기와 여백을 표시합니다.':'Show paper size and margins.','한글 문서처럼 종이 크기와 여백 표시 · MD 저장 제외':'Show paper size and margins like a word processor · excluded from MD saves','용지 방향':'Page orientation','가로에서는 분할 화면을 위아래로 배치합니다.':'In landscape mode, Split stacks Edit and Preview vertically.','가로 모드의 분할 화면은 세로로 두 칸 배치':'In landscape mode, Split stacks Edit and Preview vertically','본문 단':'Text columns','페이지 안의 본문을 한 단 또는 두 단으로 나눕니다.':'Arrange page content in one or two columns.','페이지 안의 본문을 최대 네 단으로 나눕니다.':'Arrange page content in up to four columns.','페이지 안에서 내용을 1단 또는 2단으로 배치':'Arrange page content in one or two columns','1단':'One column','2단':'Two columns','3단':'Three columns','4단':'Four columns','제목별 내용 접기':'Fold by heading','제목 1~6을 기준으로 아래 내용을 접거나 펼칩니다.':'Fold or expand content under Headings 1–6.','제목 1~6을 기준으로 다음 같은 단계 제목 전까지를 접거나 펼칩니다.':'Fold or expand until the next heading of the same level.','제목 아래 내용을 다음 같은 단계 제목까지 접기':'Fold heading content until the next heading of the same level','본문 문단은 접기 기준에서 제외합니다.':'Body paragraphs are not used as fold boundaries.','제목 1~6을 기준으로 아래 내용 접기·펼치기':'Fold or expand content under Headings 1–6','구분선별 내용 접기':'Fold by divider','구분선 다음부터 다음 구분선 또는 제목 전까지 접거나 펼칩니다.':'Fold from a divider to the next divider or heading.','구분선부터 다음 구분선 또는 문서 끝까지를 접거나 펼칩니다.':'Fold from a divider to the next divider or the end of the document.','구분선부터 다음 구분선·문서 끝까지 접기':'Fold from a divider to the next divider or document end','구분선(---) 다음 영역을 접거나 펼칩니다.':'Fold or expand the area after a divider (---).','구분선 다음 영역을 접기·펼치기':'Fold or expand the area after a divider','페이지 본문을 1~4개의 세로 단으로 나눕니다.':'Split page content into one to four columns.','구분선 A부터 다음 구분선 B 직전까지 접습니다. 다음 구분선이 없으면 문서 끝까지 접습니다.':'Fold from divider A to just before divider B, or to the document end.','A와 B 사이의 내용':'Content between A and B','데이터':'Data','빈 시작 칸':'Empty starting cell',
+  '문서 보기':'Document view','페이지 ▾':'Page ▾','페이지 설정':'Page settings','화면 표시 전용 · Markdown 저장 제외':'Display only · excluded from Markdown saves','용지 방향과 단, 내용 접기를 설정합니다':'Set page orientation, columns, and content folding','페이지 보기':'Page view','종이 크기와 여백을 표시합니다.':'Show paper size and margins.','한글 문서처럼 종이 크기와 여백 표시 · MD 저장 제외':'Show paper size and margins like a word processor · excluded from MD saves','용지 방향':'Page orientation','가로 모드의 분할 화면은 세로로 두 칸 배치':'In landscape mode, Split stacks Edit and Preview vertically','본문 단':'Text columns','페이지 안의 본문을 한 단 또는 두 단으로 나눕니다.':'Arrange page content in one or two columns.','페이지 안에서 내용을 1단 또는 2단으로 배치':'Arrange page content in one or two columns','1단':'One column','2단':'Two columns','3단':'Three columns','4단':'Four columns','제목 1~6을 기준으로 아래 내용을 접거나 펼칩니다.':'Fold or expand content under Headings 1–6.','본문 문단은 접기 기준에서 제외합니다.':'Body paragraphs are not used as fold boundaries.','제목 1~6을 기준으로 아래 내용 접기·펼치기':'Fold or expand content under Headings 1–6','구분선 다음부터 다음 구분선 또는 제목 전까지 접거나 펼칩니다.':'Fold from a divider to the next divider or heading.','구분선(---) 다음 영역을 접거나 펼칩니다.':'Fold or expand the area after a divider (---).','구분선 다음 영역을 접기·펼치기':'Fold or expand the area after a divider','페이지 본문을 1~4개의 세로 단으로 나눕니다.':'Split page content into one to four columns.','구분선 A부터 다음 구분선 B 직전까지 접습니다. 다음 구분선이 없으면 문서 끝까지 접습니다.':'Fold from divider A to just before divider B, or to the document end.','A와 B 사이의 내용':'Content between A and B','데이터':'Data','빈 시작 칸':'Empty starting cell',
   '편집 내용은 그대로 두고 미리보기만 종이 문서처럼 표시합니다. 용지 방향·여백·단은 MD 파일에도 저장되며, 다른 Markdown 앱에서는 표시되지 않습니다.':'Keeps editing content unchanged and presents Preview like a paper document. Orientation, margins, and columns are saved in the MD file but not displayed in other Markdown apps.','세로는 일반 문서, 가로는 표와 넓은 내용에 적합합니다. 가로 방향에서 분할 보기는 편집과 보기를 위아래로 놓습니다.':'Portrait suits regular documents; landscape suits tables and wide content. In landscape, Split stacks Edit and Preview vertically.','한 페이지 안의 본문 흐름을 1단 또는 2단으로 나눕니다. 쪽 나누기(***)는 다음 페이지를 시작합니다.':'Flows the page body through one or two columns. A page break (***) starts the next page.','제목 1~6 앞에 화살표가 생기며, 누르면 다음 같은 단계 제목 전까지의 내용이 접힙니다. 본문 문단은 접기 기준이 아닙니다.':'Adds an arrow before Headings 1–6. Selecting it folds content until the next heading of the same level. Body paragraphs are not fold boundaries.','⌄ 제목 1':'⌄ Heading 1','제목 아래 내용':'Content under the heading','› 제목 2':'› Heading 2','구분선(---)부터 다음 구분선이나 제목 전까지를 하나의 영역으로 접고 펼칩니다. 쪽 나누기(***)와는 별개입니다.':'Folds the area after a divider (---) until the next divider or heading. This is separate from a page break (***).','구분선 다음 내용':'Content after the divider','날짜':'Date','금액':'Amount','서울':'Seoul','B2부터 보기':'Show from B2','A1부터 보기':'Show from A1',
-  '문서 내용을 종이 크기의 페이지로 보여줍니다. 화면 표시만 바뀌며 Markdown 파일에는 저장되지 않습니다.':'Shows document content on a paper-sized page. Only the display changes; this is not saved in Markdown.','세로는 일반 문서, 가로는 넓은 문서에 적합합니다. 가로에서 분할 보기를 사용하면 편집과 보기를 위아래로 배치합니다.':'Portrait suits regular documents and landscape suits wide documents. In landscape Split view, Edit and Preview are stacked vertically.','한 페이지 안의 본문을 한 단 또는 두 단으로 나눕니다. Markdown 원문은 바뀌지 않습니다.':'Divides the page body into one or two columns without changing the Markdown source.','본문 단 수':'Number of text columns','제목 1~6 앞의 화살표로 해당 제목 아래 내용을 접거나 펼칩니다. 본문 문단은 접기 기준에서 제외됩니다.':'Use the arrow before Headings 1–6 to fold or expand their content. Body paragraphs are excluded as fold boundaries.','구분선(---) 옆의 화살표로 다음 구분선 또는 제목 전까지의 내용을 접거나 펼칩니다.':'Use the arrow beside a divider (---) to fold or expand content until the next divider or heading.','읽기':'Read','수정을 잠그고 문서를 읽기만 합니다':'Lock editing and read the document only',
+  '문서 내용을 종이 크기의 페이지로 보여줍니다. 화면 표시만 바뀌며 Markdown 파일에는 저장되지 않습니다.':'Shows document content on a paper-sized page. Only the display changes; this is not saved in Markdown.','세로는 일반 문서, 가로는 넓은 문서에 적합합니다. 가로에서 분할 보기를 사용하면 편집과 보기를 위아래로 배치합니다.':'Portrait suits regular documents and landscape suits wide documents. In landscape Split view, Edit and Preview are stacked vertically.','한 페이지 안의 본문을 한 단 또는 두 단으로 나눕니다. Markdown 원문은 바뀌지 않습니다.':'Divides the page body into one or two columns without changing the Markdown source.','제목 1~6 앞의 화살표로 해당 제목 아래 내용을 접거나 펼칩니다. 본문 문단은 접기 기준에서 제외됩니다.':'Use the arrow before Headings 1–6 to fold or expand their content. Body paragraphs are excluded as fold boundaries.','구분선(---) 옆의 화살표로 다음 구분선 또는 제목 전까지의 내용을 접거나 펼칩니다.':'Use the arrow beside a divider (---) to fold or expand content until the next divider or heading.','읽기':'Read','수정을 잠그고 문서를 읽기만 합니다':'Lock editing and read the document only',
   '기타 파일':'Other files','파이프':'Pipe','지원하지 않는 파일':'Unsupported files','숫자':'Number','다른 언어':'Other languages','언어 또는 나라 검색':'Search by language or country','일치하는 언어가 없습니다.':'No matching languages.','언어 변경':'Change language','언어 파일을 불러오지 못했습니다. 인터넷 연결을 확인해 주세요.':'Could not load the language file. Check your internet connection.','이름, 점수\n민지, 95\n서준, 88':'Name, Score\nJamie, 95\nAlex, 88','읽기 종료':'Exit reading','읽기 모드를 종료하고 편집으로 돌아갑니다':'Exit reading mode and return to editing','읽기 모드: 문서 수정이 잠겼습니다.':'Reading mode: editing is locked.',
   '읽기 모드를 종료했습니다.':'Reading mode is off.','얇은 테두리와 단정한 머리글':'Thin borders and a simple header','줄무늬':'Striped','행을 번갈아 구분합니다.':'Alternates the row background.','가로선':'Horizontal lines','세로선 없이 행만 구분합니다.':'Separates rows without vertical lines.',
   '강조 머리글':'Bold header','첫 행을 강하게 표시합니다.':'Emphasizes the first row.','컴팩트':'Compact','정보가 많은 표에 적합합니다.':'Suits tables with a lot of data.','카드형':'Separated cells','셀 사이를 분리해 보여줍니다.':'Shows cells with gaps between them.',
@@ -23226,7 +23239,7 @@ function showMobileEditOptions(){
   wrap.className='modal-backdrop mobile-options-modal';
   wrap.innerHTML='<div class="modal-card mobile-options-card" role="dialog" aria-modal="true" aria-labelledby="mobile-options-title"><div class="mobile-options-head"><h3 id="mobile-options-title">편집 설정</h3><button type="button" aria-label="닫기">×</button></div><div class="mobile-options-body"></div></div>';
   wrap.querySelector('.mobile-options-body').appendChild(panel);
-  panel.classList.remove('hidden');
+  panel.classList.remove('hidden');syncOptionPicks();
   wrap.querySelector('.mobile-options-head button').onclick=()=>closeGuideModal(wrap);
   wrap.addEventListener('click',event=>{if(event.target===wrap)closeGuideModal(wrap)});
   document.body.appendChild(wrap);

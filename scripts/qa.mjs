@@ -379,7 +379,7 @@ assert(styleSource.includes('.feature-guide-format-choice > div { display:flex;f
   assert(mainSource.includes("const text=host.textContent.replace(/\\b(?:StartFragment|EndFragment)\\b/gi,'')"),'Copying a mixed text/equation selection still drops equation syntax from plain text.');
   assert(mainSource.includes("block.nextElementSibling?.matches('table')"),'An empty paragraph immediately before a table cannot be removed.');
   assert(mainSource.includes('quoteColorTarget.values?.set')&&mainSource.includes('const saved=quoteColorTarget.values?.get(kind)'),'Quote/list color tabs do not preserve their latest edited values.');
-  assert(mainSource.includes('id="option-search"')&&mainSource.includes('data-option-group')&&mainSource.includes('function filterOptions('),'Editor options are missing searchable accordion groups.');
+  assert(mainSource.includes('id="option-search"')&&mainSource.includes('data-option-group')&&mainSource.includes('function filterOptions('),'Editor options are missing searchable categories.');
   assert(mainSource.includes('placeholder="기능 찾기"')&&mainSource.includes("'기능 찾기':'Find a feature'"),'Option search wording is still redundant with the panel title.');
   assert(mainSource.includes('function enableOptionsPanelDrag(')&&mainSource.includes("md-options-panel-position"),'Editor options panel cannot be dragged or restore its position.');
   assert(mainSource.includes('let top=beside?rect.top')&&mainSource.includes('edge.right+gap'),'Option previews are not aligned directly beside their option row.');
@@ -393,7 +393,7 @@ assert(styleSource.includes('.feature-guide-format-choice > div { display:flex;f
   assert(mainSource.includes('retainedRecoverySnapshot')&&mainSource.includes('[durableSnapshot,retainedRecoverySnapshot]'),'Dismissing startup recovery can still make its snapshot disappear from Version history.');
   assert(mainSource.includes('function scheduleEmergencyWorkspace(')&&mainSource.includes('now-emergencySaveStartedAt>=1000?0:180')&&mainSource.includes('scheduleEmergencyWorkspace();'),'Emergency recovery still serializes every open document on each keystroke.');
   assert(mainSource.includes('class="ac-dependent-options"')&&styleSource.includes('.ac-dependent-options'),'Document split dependencies are not visually grouped beneath their parent option.');
-  assert(styleSource.includes('.ac-panel label:hover .ac-desc'),'Option descriptions are still permanently visible instead of appearing on demand.');
+  assert(mainSource.includes('function showOptionStage(')&&!styleSource.includes('.ac-desc'),'Option descriptions must stay visible in every row, with the example beside them.');
   assert(styleSource.includes('width:168px')&&styleSource.includes('font:12px var(--font)'),'The main table menu is not compact or does not use Pretendard.');
   assert(styleSource.includes('.cp-save-row { margin-top:14px;'),'Saved palette colors are still crowded against the reset/save actions.');
   assert(styleSource.includes('color:var(--t1);font:11.5px var(--font)'),'Table submenu text does not follow the selected theme text color or use Pretendard.');
