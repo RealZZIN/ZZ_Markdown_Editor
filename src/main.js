@@ -111,6 +111,14 @@ const codeLanguageByExt={
 };
 const codeLanguageByName={dockerfile:'dockerfile',makefile:'makefile'};
 const els={app:$('app'),sidebar:$('sidebar'),list:$('file-list'),outline:$('outline-list'),fileSearch:$('sidebar-file-search'),fileSearchWrap:$('sidebar-file-search-wrap'),count:$('file-count'),status:$('status'),editor:$('editor'),markdownHighlight:$('markdown-highlight'),preview:$('preview'),convertPreview:$('convert-preview'),convertList:$('convert-list'),convertSearch:$('convert-search'),home:$('home'),homeMergeList:$('home-merge-list'),homeUploadedFiles:$('home-uploaded-files'),homeImageSummary:$('home-image-summary'),mergeList:$('merge-list'),mergeOrderList:$('merge-order-list'),mergeOrderCount:$('merge-order-count'),mergeSearch:$('merge-search'),mergeResult:$('merge-result'),editSplit:$('edit-split'),documentSplit:$('document-split'),primaryDocumentPane:$('primary-document-pane'),secondaryDocumentPane:$('secondary-document-pane'),secondaryEditor:$('secondary-editor'),secondaryPreview:$('secondary-preview'),secondaryEditSplit:$('secondary-edit-split'),hoverPreview:$('hover-preview'),lineGutter:$('line-gutter'),previewLineGutter:$('preview-line-gutter'),folderInput:$('folder-input'),openDocumentInput:$('open-document-input'),fileInput:$('file-input'),imageInput:$('image-input'),pdfInput:$('pdf-input'),homeSource:$('home-source-name'),homeOutput:$('home-output-name'),homeOutputExt:$('home-output-ext')};
+// Two documents can be open side by side. What a pane does is registered for
+// both here; while an event of the right one is handled, els.editor, els.preview
+// and the history in `state` stand for it (see enterPaneContext).
+const onPreviews=(type,handler,options)=>[els.preview,els.secondaryPreview].forEach(preview=>preview?.addEventListener(type,handler,options));
+const onEditors=(type,handler,options)=>[els.editor,els.secondaryEditor].forEach(editor=>editor?.addEventListener(type,handler,options));
+// A callback belongs to no pane unless it was made with inThisPane.
+const setTimeout=(callback,...rest)=>window.setTimeout(()=>{leavePaneContext();callback()},...rest);
+const requestAnimationFrame=callback=>window.requestAnimationFrame(time=>{leavePaneContext();callback(time)});
 function installMobilePreviewScrollDrag(preview){
   const body=preview?.parentElement;if(!body)return;
   const horizontal=document.createElement('div'),vertical=document.createElement('div');
@@ -317,8 +325,7 @@ async function insertCodeFilesIntoActiveDocument(files){
   const payloads=(await Promise.all(files.map(codeFilePayload))).filter(Boolean);
   if(!payloads.length)return false;
   const markdown=payloads.map(payload=>payload.text.trimEnd()).join('\n\n')+'\n';
-  if(insertPreviewHtml(markdownHtml(markdown)))return true;
-  replaceSelectionWithBlock(markdown);
+  insertBlockHere(markdown);
   return true;
 }
 function canInsertCodeIntoActiveDocument(){
@@ -368,7 +375,7 @@ function markdownTableFromDelimited(rows,{header=true,rowNames=false}={}){
 }
 // Shared by the CSV and spreadsheet windows.
 const importSwitch=(id,label,on=false)=>`<label class="switch-row"><span>${label}</span><input type="checkbox" role="switch" id="${id}"${on?' checked':''}></label>`;
-const importSection=(title,body)=>`<details class="table-template-collapse" open><summary>${title}</summary><div class="table-template-collapse-body">${body}</div></details>`;
+const importSection=(title,body,open=true)=>`<details class="table-template-collapse"${open?' open':''}><summary>${title}</summary><div class="table-template-collapse-body">${body}</div></details>`;
 const importTemplateButton='<button type="button" class="import-template" data-import-template><span class="table-template-thumb" inert></span><b></b><em>바꾸기</em></button>';
 function paintImportTemplate(button,template){
   button.querySelector('.table-template-thumb').innerHTML=tableTemplateSample(template);button.querySelector('b').textContent=previewUiText(template.name||'기본');
@@ -392,14 +399,14 @@ async function insertDelimitedFile(file){
   });
   if(!dialog)return false;
   const mode=dialog.querySelector('[name="zz-csv-mode"]:checked')?.value||'source';
-  if(mode==='source'){replaceSelectionWithBlock(fencedCodeMarkdown(text,extension==='tsv'?'tsv':'csv').trimEnd());return true}
+  if(mode==='source'){insertBlockHere(fencedCodeMarkdown(text,extension==='tsv'?'tsv':'csv'));return true}
   const selected=dialog.querySelector('#zz-csv-delimiter').value;
   const separator=selected==='auto'?detected:selected==='tab'?'\t':selected==='space'?' ':selected==='semicolon'?';':selected==='pipe'?'|':',';
   const rows=parseCsvRows(text,separator),useHeaders=dialog.querySelector('#zz-csv-header').checked,rowNames=dialog.querySelector('#zz-csv-row-names').checked;
   if(!rows.length||!rows.some(row=>row.length)){showInfoNotice('표로 변환할 내용 없음','CSV 파일에서 행과 열을 찾지 못했습니다.');return false}
   const table=document.createElement('table'),body=table.createTBody();
   rows.forEach((values,rowIndex)=>{const row=body.insertRow();values.forEach((value,columnIndex)=>{const cell=document.createElement(useHeaders&&rowIndex===0?'th':'td');cell.textContent=String(value??'');if(rowNames&&columnIndex===0&&rowIndex>0)cell.style.fontWeight='700';row.appendChild(cell)})});
-  styleTableFromTemplate(table,chosenCsvTemplate);replaceSelectionWithBlock(table.outerHTML);return true;
+  styleTableFromTemplate(table,chosenCsvTemplate);insertBlockHere(table.outerHTML);return true;
 }
 const CUSTOM_THEME_VARS=['--bg','--white','--s1','--s2','--s3','--b1','--b2','--t1','--t2','--t3','--ink','--on-ink','--ink-soft','--check-off','--check-mark','--accent','--on-accent','--code-bg','--code-head','--code-text','--code-head-text','--code-border','--sb','--sb2','--sb3','--sbb','--sbt','--sbt2','--sbt3'];
 function mixThemeColor(from,to,amount){
@@ -1565,7 +1572,9 @@ function paperPrintFactor(preview){return Number(preview.style.getPropertyValue(
 function fitDocumentPaper(preview,turningOn=false){
   // Only page view reads these values, and writing them restyles the whole document.
   if(!turningOn&&!document.body.classList.contains('document-page-view')||!preview?.clientWidth)return;
-  const width=preview.clientWidth;
+  // clientWidth is rounded; at a browser zoom other than 100% it can be a
+  // fraction wider than the pane, and the sheet would then scroll sideways.
+  const width=preview.clientWidth-2;
   const paper=(preview.closest('.document-pane.page-landscape')?1123:794)/paperPrintFactor(preview);
   // Narrow (split) panes give less room to the gray margin around the paper.
   // Fold arrows beside the sheet need room there in proportion to its size.
@@ -1997,6 +2006,7 @@ function updateDocumentPaneViewButtons(){
 }
 function setDocumentActivePane(pane){
   if(pane==='secondary'&&!documentSplitState.secondaryFile)pane='primary';
+  if(pane!==documentSplitState.activePane){leavePaneContext();flushPreviewEdits(documentSplitState.activePane==='secondary')}
   if(documentSplitState.activePane==='primary'&&pane!=='primary')storePrimaryHistoryState(state.files[state.active],{flush:true});
   if(documentSplitState.activePane==='secondary'&&pane!=='secondary')flushSecondaryHistory();
   documentSplitState.activePane=pane;
@@ -2006,6 +2016,21 @@ function setDocumentActivePane(pane){
   updateDocumentPaneViewButtons();
   updateUndoRedoButtons();
   renderList();
+}
+let secondaryEnhancementToken=0;
+function enhanceSecondaryPreview(roots){
+  const token=++secondaryEnhancementToken,file=documentSplitState.secondaryFile;
+  inRightPane(()=>roots.filter(root=>root.isConnected).forEach(decorateCodeBlocks));
+  if(roots.some(root=>scopedElements(root,'.zz-math').length))scheduleMathDomRepair(els.secondaryPreview);
+  if(roots.some(root=>scopedElements(root,'.mermaid,code.language-mermaid').length))runMermaid(els.secondaryPreview);
+  // A long document gets its handles a few blocks at a time.
+  const next=()=>{
+    if(token!==secondaryEnhancementToken||file!==documentSplitState.secondaryFile||!roots.length)return;
+    const part=roots.splice(0,40).filter(root=>root.isConnected);
+    if(part.length)inRightPane(()=>enhancePreviewRoots(part));
+    if(roots.length)setTimeout(next,0);
+  };
+  requestAnimationFrame(next);
 }
 function renderSecondaryPreview({defer=false}={}){
   if(!documentSplitState.secondaryFile||!els.secondaryPreview)return;
@@ -2022,7 +2047,7 @@ function renderSecondaryPreview({defer=false}={}){
       applyDocumentFolding(els.secondaryPreview);
       if(colorCorrectEnabled&&/color\s*:/i.test(text))(changed||[els.secondaryPreview]).forEach(fixSpanColors);
       rememberPreviewBlocks(els.secondaryPreview,sources);
-      addImageResize(els.secondaryPreview);
+      enhanceSecondaryPreview(changed||[...els.secondaryPreview.children]);
       els.secondaryPreview._zzRenderFile=file;
       els.secondaryPreview._zzRenderText=text;
     }catch(error){
@@ -2044,6 +2069,7 @@ function setSecondaryView(view,{persist=true,deferRender=false}={}){
   updateDocumentPaneViewButtons();
 }
 function closeSecondaryDocument(){
+  leavePaneContext();flushPreviewEdits(true);
   clearTimeout(documentSplitState.secondaryTimer);
   flushSecondaryHistory();
   if(documentSplitState.secondaryRenderFrame)cancelAnimationFrame(documentSplitState.secondaryRenderFrame);
@@ -2066,6 +2092,7 @@ function closeSecondaryDocument(){
 }
 function openFileInSecondary(index,{activate=true,focus=true}={}){
   if(matchMedia('(max-width: 860px)').matches)return;
+  leavePaneContext();flushPreviewEdits(true);
   const file=state.files[index];
   if(!file)return;
   if(index===state.active){
@@ -2461,7 +2488,7 @@ function scheduleEditableCodeHighlight(code){
   if(!code||code.closest('.code-head'))return;
   pendingEditableCode={code,index:[...els.preview.querySelectorAll('pre code')].indexOf(code),language:codeLanguage(code)};
   clearTimeout(editableCodeHighlightTimer);
-  editableCodeHighlightTimer=setTimeout(()=>{
+  editableCodeHighlightTimer=setTimeout(inThisPane(()=>{
     editableCodeHighlightTimer=null;
     const pending=pendingEditableCode;
     pendingEditableCode=null;
@@ -2488,7 +2515,7 @@ function scheduleEditableCodeHighlight(code){
     else target.className=`language-${language} code-syntax-invalid`;
     target.style.background='transparent';
     if(caretOffset!==null)placeCaretAtPreviewTextOffset(target,caretOffset);
-  },110);
+  }),110);
 }
 const CODE_LANGUAGES=[
   ['', '없음'],['python','Python'],['java','Java'],['c','C'],['cpp','C++'],['csharp','C#'],
@@ -2885,6 +2912,7 @@ function ensureMathContextMenu(){
     <button type="button" data-math-context-action="paste">붙여넣기</button>
     <hr>
     <button type="button" data-math-context-action="edit">수식 변경</button>
+    <button type="button" data-math-context-action="display"></button>
     <button type="button" class="danger" data-math-context-action="remove">제거</button>`;
   mathContextMenu.addEventListener('mousedown',e=>e.preventDefault());
   mathContextMenu.addEventListener('click',async e=>{
@@ -2898,6 +2926,7 @@ function ensureMathContextMenu(){
       if(math.isConnected)replacePreviewMath(math);
     }else if(action==='paste')await pastePreviewMath(math);
     else if(action==='edit')editPreviewMath(math);
+    else if(action==='display')writePreviewMath(math,math.dataset.latex||'',math.dataset.display==='block'?'inline':'block');
     else if(action==='remove')replacePreviewMath(math);
   });
   document.addEventListener('mousedown',e=>{
@@ -2916,6 +2945,7 @@ function showMathContextMenu(e,math){
   hideImageContextMenu();
   hideTextContextMenu();
   const menu=ensureMathContextMenu();
+  menu.querySelector('[data-math-context-action="display"]').textContent=previewUiText(math.dataset.display==='block'?'문장 안에 놓기':'따로 한 줄로 놓기');
   mathContextTarget=math;
   menu.hidden=false;
   menu.style.left=e.clientX+'px';
@@ -3238,7 +3268,7 @@ function usesMobileObjectGesture(){
   return matchMedia('(pointer:coarse)').matches||innerWidth<=680;
 }
 function previewHorizontalRuleAtEvent(event){
-  const direct=event.target.closest?.('#preview hr');
+  const direct=event.target.closest?.(':is(#preview,#secondary-preview) hr');
   if(direct)return direct;
   if(!els.preview.contains(event.target))return null;
   // The painted rule is only one pixel high. Treat the surrounding visual row
@@ -3249,7 +3279,7 @@ function previewHorizontalRuleAtEvent(event){
     return x>=rect.left-4&&x<=rect.right+4&&y>=rect.top-10&&y<=rect.bottom+10;
   })||null;
 }
-els.preview.addEventListener('mousedown',event=>{
+onPreviews('mousedown',event=>{
   if(event.button!==0)return;
   const rule=previewHorizontalRuleAtEvent(event);
   // Keep the thin rule easy to click, but let the click handler distinguish
@@ -3263,7 +3293,7 @@ document.addEventListener('contextmenu',e=>{
     showHorizontalRuleContextMenu(e,horizontalRule);
     return;
   }
-  const form=e.target.closest('#preview .zz-form-control');
+  const form=e.target.closest(':is(#preview,#secondary-preview) .zz-form-control');
   if(form){
     e.preventDefault();
     e.stopPropagation();
@@ -3272,12 +3302,12 @@ document.addEventListener('contextmenu',e=>{
     insertFormControl(form);
     return;
   }
-  const math=e.target.closest('#preview .zz-math');
+  const math=e.target.closest(':is(#preview,#secondary-preview) .zz-math');
   if(math){
     showMathContextMenu(e,math);
     return;
   }
-  const embeddedObject=e.target.closest('#preview .zz-sheet[data-embed-source],#preview .zz-html-embed[data-embed-source],#preview .zz-notebook[data-embed-source],#preview .zz-doc-embed[data-embed-source]');
+  const embeddedObject=e.target.closest(':is(#preview,#secondary-preview) .zz-sheet[data-embed-source],:is(#preview,#secondary-preview) .zz-html-embed[data-embed-source],:is(#preview,#secondary-preview) .zz-notebook[data-embed-source],:is(#preview,#secondary-preview) .zz-doc-embed[data-embed-source]');
   if(embeddedObject){
     showUniqueBlockContextMenu(e,embeddedObject);
     return;
@@ -3288,12 +3318,12 @@ document.addEventListener('contextmenu',e=>{
     showUniqueBlockContextMenu(e,uniqueBlock);
     return;
   }
-  const image=e.target.closest('#preview img');
+  const image=e.target.closest(':is(#preview,#secondary-preview) img');
   if(image){
     showImageContextMenu(e,image);
     return;
   }
-  const link=e.target.closest('#preview a');
+  const link=e.target.closest(':is(#preview,#secondary-preview) a');
   if(link&&!link.classList.contains('zz-wikilink')){
     e.preventDefault();
     e.stopPropagation();
@@ -3302,7 +3332,7 @@ document.addEventListener('contextmenu',e=>{
     editPreviewLink(link);
   }
 },true);
-els.preview.addEventListener('dblclick',event=>{
+onPreviews('dblclick',event=>{
   const block=event.target.closest('.zz-sheet[data-embed-source],.zz-html-embed[data-embed-source],.zz-notebook[data-embed-source],.zz-doc-embed[data-embed-source],.code-block');
   if(!block||!els.preview.contains(block))return;
   event.preventDefault();event.stopPropagation();clearClickMove();
@@ -3313,7 +3343,7 @@ let previewLongPressTimer=0,previewLongPressTarget=null,previewLongPressX=0,prev
 function cancelPreviewLongPress(){
   clearTimeout(previewLongPressTimer);previewLongPressTimer=0;previewLongPressTarget=null;
 }
-els.preview.addEventListener('pointerdown',event=>{
+onPreviews('pointerdown',event=>{
   if(event.pointerType!=='touch'||event.button!==0||event.target.closest('.tbl-resize-handle,.tbl-row-resize-handle,.tbl-table-resize-handle,.block-move-handle,.form-move-handle,input,select,button'))return;
   const target=event.target.closest('hr,td,th,img,.zz-math,.zz-form-control,.zz-doc-embed,.zz-lens,.obsidian-callout,.zz-sync-block,.zz-toc');
   if(!target)return;
@@ -3326,11 +3356,11 @@ els.preview.addEventListener('pointerdown',event=>{
     navigator.vibrate?.(20);cancelPreviewLongPress();
   },550);
 },{passive:true});
-els.preview.addEventListener('pointermove',event=>{
+onPreviews('pointermove',event=>{
   if(previewLongPressTarget&&Math.hypot(event.clientX-previewLongPressX,event.clientY-previewLongPressY)>10)cancelPreviewLongPress();
 },{passive:true});
-['pointerup','pointercancel','pointerleave'].forEach(type=>els.preview.addEventListener(type,cancelPreviewLongPress,{passive:true}));
-els.preview.addEventListener('click',event=>{
+['pointerup','pointercancel','pointerleave'].forEach(type=>onPreviews(type,cancelPreviewLongPress,{passive:true}));
+onPreviews('click',event=>{
   if(!suppressPreviewLongPressClick)return;
   suppressPreviewLongPressClick=false;event.preventDefault();event.stopImmediatePropagation();
 },true);
@@ -3416,7 +3446,7 @@ function saveDraggedTocOrder(toc){
   });
   toc.dataset.tocSource=encodeURIComponent(next);
 }
-els.preview.addEventListener('dragstart',e=>{
+onPreviews('dragstart',e=>{
   const link=e.target.closest('.zz-toc-link');
   if(!link)return;
   if(!e.ctrlKey){e.preventDefault();return}
@@ -3427,7 +3457,7 @@ els.preview.addEventListener('dragstart',e=>{
   e.dataTransfer.effectAllowed='move';
   e.dataTransfer.setData('text/plain','move-toc-item');
 });
-els.preview.addEventListener('dragover',e=>{
+onPreviews('dragover',e=>{
   if(!draggedTocItem)return;
   const target=e.target.closest('.zz-toc-item');
   if(!target||target===draggedTocItem||target.closest('.zz-toc')!==draggedTocItem.closest('.zz-toc'))return;
@@ -3436,7 +3466,7 @@ els.preview.addEventListener('dragover',e=>{
   const rect=target.getBoundingClientRect();
   target.parentNode.insertBefore(draggedTocItem,e.clientY<rect.top+rect.height/2?target:target.nextSibling);
 });
-els.preview.addEventListener('drop',e=>{
+onPreviews('drop',e=>{
   if(!draggedTocItem)return;
   e.preventDefault();
   e.stopImmediatePropagation();
@@ -3445,11 +3475,11 @@ els.preview.addEventListener('drop',e=>{
   draggedTocItem=null;
   if(toc){pushHistory(true);saveDraggedTocOrder(toc);syncFromPreview();renderMarkdown(els.editor.value);pushHistory(true)}
 });
-els.preview.addEventListener('dragend',()=>{
+onPreviews('dragend',()=>{
   if(draggedTocItem)draggedTocItem.classList.remove('moving-element');
   draggedTocItem=null;
 });
-els.preview.addEventListener('mousedown',e=>{
+onPreviews('mousedown',e=>{
   const link=e.target.closest('.zz-toc-link');
   if(e.button!==0||!e.ctrlKey||!link)return;
   const item=link.closest('.zz-toc-item'),toc=item?.closest('.zz-toc');
@@ -3499,7 +3529,7 @@ els.preview.addEventListener('mousedown',e=>{
   document.addEventListener('mousemove',move,true);
   document.addEventListener('mouseup',up,true);
 },true);
-els.preview.addEventListener('dragstart',e=>{
+onPreviews('dragstart',e=>{
   if(e.altKey){e.preventDefault();return}
   if(e.target.closest('.zz-source-chip-editing')){e.preventDefault();return}
   if(e.target.closest('.zz-toc-link')){e.preventDefault();return}
@@ -3513,13 +3543,13 @@ els.preview.addEventListener('dragstart',e=>{
   e.dataTransfer.effectAllowed='move';
   e.dataTransfer.setData('text/plain','move-preview-element');
 });
-els.preview.addEventListener('dragover',e=>{
+onPreviews('dragover',e=>{
   if(!movingElement)return;
   e.preventDefault();
   e.dataTransfer.dropEffect='move';
   showPointerMoveTarget(e.target,e.clientY,e.clientX);
 });
-els.preview.addEventListener('drop',e=>{
+onPreviews('drop',e=>{
   if(!movingElement)return;
   e.preventDefault();
   pushHistory(true);
@@ -3530,7 +3560,7 @@ els.preview.addEventListener('drop',e=>{
   movingElement=null;
   if(moved){syncFromPreview();pushHistory(true)}
 });
-els.preview.addEventListener('dragend',()=>{
+onPreviews('dragend',()=>{
   clearMoveMarker();
   if(movingElement){movingElement.classList.remove('moving-element');if(!movingElement.className)movingElement.removeAttribute('class')}
   movingElement=null;
@@ -3594,7 +3624,7 @@ function commitPointerMove(target,x,y){
   return moved;
 }
 let suppressFormHandleClick=false;
-els.preview.addEventListener('pointerdown',e=>{
+onPreviews('pointerdown',e=>{
   if(e.button!==0)return;
   if(e.target.closest('.zz-source-chip-editing'))return;
   const handle=e.target.closest('.block-move-handle');
@@ -3871,7 +3901,7 @@ function scheduleSourceSyntaxPopover(chip,range){
   const saved=range.cloneRange();
   sourceSyntaxHoverTimer=setTimeout(()=>showSourceSyntaxPopover(chip,saved),sourceSyntaxHoverDelaySeconds*1000);
 }
-els.preview.addEventListener('mousemove',event=>{
+onPreviews('mousemove',event=>{
   const selection=window.getSelection(),range=selection?.rangeCount?selection.getRangeAt(0):null;
   if(!range||range.collapsed||!range.toString().trim()||!els.preview.contains(range.commonAncestorContainer)){
     clearTimeout(sourceSyntaxHoverTimer);sourceSyntaxHoverCandidate=null;
@@ -3884,7 +3914,7 @@ els.preview.addEventListener('mousemove',event=>{
   if(target===sourceSyntaxHoverCandidate||target===sourceSyntaxTarget)return;
   scheduleSourceSyntaxPopover(target,range);
 });
-els.preview.addEventListener('mouseup',event=>setTimeout(()=>{
+onPreviews('mouseup',event=>setTimeout(()=>{
   if(!sourceSyntaxHoverEnabled||sourceSyntaxPinned)return;
   const selection=window.getSelection(),range=selection?.rangeCount?selection.getRangeAt(0):null;
   if(!range||range.collapsed||!range.toString().trim()||!els.preview.contains(range.commonAncestorContainer))return;
@@ -3892,7 +3922,7 @@ els.preview.addEventListener('mouseup',event=>setTimeout(()=>{
   const overSelection=[...range.getClientRects()].some(rect=>event.clientX>=rect.left&&event.clientX<=rect.right&&event.clientY>=rect.top&&event.clientY<=rect.bottom);
   if(target&&overSelection)scheduleSourceSyntaxPopover(target,range);
 },0));
-els.preview.addEventListener('mouseleave',event=>{
+onPreviews('mouseleave',event=>{
   clearTimeout(sourceSyntaxHoverTimer);
   sourceSyntaxHoverCandidate=null;
   if(!sourceSyntaxPinned&&sourceSyntaxPopover&&!sourceSyntaxPopover.contains(event.relatedTarget))sourceSyntaxHideTimer=setTimeout(closeSourceSyntaxPopover,240);
@@ -3998,7 +4028,7 @@ function navigateWikiTarget(fileName,heading=''){
     else if(index>=0)els.preview.scrollTo({top:0,behavior:'smooth'});
   });
 }
-els.preview.addEventListener('mousedown',e=>{
+onPreviews('mousedown',e=>{
   const title=e.target.closest('[data-unique-title]');
   if(!title)return;
   e.preventDefault();
@@ -4019,7 +4049,7 @@ els.preview.addEventListener('mousedown',e=>{
   }
   rememberPreviewRange();
 },true);
-els.preview.addEventListener('click',e=>{
+onPreviews('click',e=>{
   const collapseToggle=e.target.closest('.structured-collapse-toggle');
   if(collapseToggle){
     e.preventDefault();
@@ -4085,7 +4115,7 @@ els.preview.addEventListener('click',e=>{
     return;
   }
 },true);
-els.preview.addEventListener('input',e=>{
+onPreviews('input',e=>{
   const form=e.target.closest?.('.zz-form-control');
   if(form){
     persistFormControlState(form);
@@ -4108,7 +4138,7 @@ els.preview.addEventListener('input',e=>{
     });
   }
 });
-els.preview.addEventListener('change',e=>{
+onPreviews('change',e=>{
   const form=e.target.closest?.('.zz-form-control');
   if(!form)return;
   persistFormControlState(form);
@@ -4141,7 +4171,7 @@ function normalizeClickedPreviewCaret(event){
   state.savedPreviewRange=normalized.cloneRange();
   state.savedSelection=null;
 }
-els.preview.addEventListener('pointerdown',e=>{
+onPreviews('pointerdown',e=>{
   if(e.button!==0||e.target.closest('.block-move-handle,.form-move-handle,.zz-form-control input,.zz-form-control select,.zz-form-control button'))return;
   pendingPreviewTypingFormats.clear();
   const range=previewRangeOutsideMath(document.caretRangeFromPoint?.(e.clientX,e.clientY),e.clientX);
@@ -4151,15 +4181,15 @@ els.preview.addEventListener('pointerdown',e=>{
     state.savedSelection=null;
   }
 },true);
-els.preview.addEventListener('mouseup',normalizeClickedPreviewCaret,true);
-els.preview.addEventListener('pointerdown',e=>{
+onPreviews('mouseup',normalizeClickedPreviewCaret,true);
+onPreviews('pointerdown',e=>{
   const radio=e.target.closest?.('.zz-form-control input[type="radio"]');
   pressedFormRadio=radio?{radio,wasChecked:radio.checked}:null;
   if(!radio?.checked)return;
   e.preventDefault();
   radio.dataset.zzRadioReleased='1';
 },true);
-els.preview.addEventListener('click',e=>{
+onPreviews('click',e=>{
   const radio=e.target.closest?.('.zz-form-control input[type="radio"]');
   if(!radio||pressedFormRadio?.radio!==radio){
     pressedFormRadio=null;
@@ -4169,19 +4199,19 @@ els.preview.addEventListener('click',e=>{
     e.preventDefault();
     if(radio.dataset.zzRadioReleasePending!=='1'){
       radio.dataset.zzRadioReleasePending='1';
-      setTimeout(()=>{
+      setTimeout(inThisPane(()=>{
         if(!radio.isConnected)return;
         radio.checked=false;
         delete radio.dataset.zzRadioReleased;
         delete radio.dataset.zzRadioReleasePending;
         persistFormControlState(radio.closest('.zz-form-control'));
         scheduleSyncFromPreview();
-      },30);
+      }),30);
     }
   }
   pressedFormRadio=null;
 });
-els.preview.addEventListener('keydown',e=>{
+onPreviews('keydown',e=>{
   const title=e.target.closest?.('[data-unique-title]');
   if(!title)return;
   if(e.key==='Enter'){
@@ -4191,13 +4221,13 @@ els.preview.addEventListener('keydown',e=>{
     enterUniqueBlockBody(title);
   }
 });
-els.preview.addEventListener('mousemove',e=>{
+onPreviews('mousemove',e=>{
   if(!clickMoveElement||movingElement||activeSourceChipEdit)return;
     movingElement=mathMovementElement(clickMoveElement);
   showPointerMoveTarget(e.target,e.clientY,e.clientX);
   movingElement=null;
 });
-els.preview.addEventListener('click',e=>{
+onPreviews('click',e=>{
   if(e.target.closest('.code-lang,.tbl-resize-handle,.tbl-row-resize-handle,.tbl-table-resize-handle'))return;
   const sourceChipEdit=e.target.closest('.zz-source-chip-edit');
   if(sourceChipEdit){
@@ -4289,7 +4319,7 @@ els.preview.addEventListener('click',e=>{
   if(moved){syncFromPreview();pushHistory(true)}
 },true);
 document.addEventListener('mousedown',e=>{
-  if(selectedPreviewImage&&!e.target.closest('#preview img,.img-resize-handle'))selectPreviewImage(null);
+  if(selectedPreviewImage&&!e.target.closest(':is(#preview,#secondary-preview) img,.img-resize-handle'))selectPreviewImage(null);
 });
 function setReadingMode(enabled){
   readingModeEnabled=!!enabled;
@@ -4373,7 +4403,7 @@ document.addEventListener('keydown',e=>{
     removeHorizontalRule(selectedHorizontalRule);
   }
 });
-els.preview.addEventListener('beforeinput',e=>{
+onPreviews('beforeinput',e=>{
   if(!/^delete/i.test(e.inputType||'')||!clickMoveElement?.matches?.(atomicPreviewObjectSelector)||!els.preview.contains(clickMoveElement))return;
   e.preventDefault();
   e.stopImmediatePropagation();
@@ -5635,6 +5665,7 @@ let selectPreviewTableForFormatting=()=>{};
   }
   async function requestMultipleTableInsert(){
     const dialog=await showInsertDialog('여러 행·열 추가',`<div class="table-multi-insert-options" role="radiogroup" aria-label="추가 방향"><label><input type="radio" name="zz-table-insert-direction" value="row-above" checked><span>위에 행 추가</span></label><label><input type="radio" name="zz-table-insert-direction" value="row-below"><span>아래에 행 추가</span></label><label><input type="radio" name="zz-table-insert-direction" value="col-left"><span>왼쪽에 열 추가</span></label><label><input type="radio" name="zz-table-insert-direction" value="col-right"><span>오른쪽에 열 추가</span></label></div><label class="table-multi-insert-count"><span>추가할 개수</span><input type="number" min="1" max="100" step="1" value="2" inputmode="numeric"></label>`,'추가',wrap=>requestAnimationFrame(()=>wrap.querySelector('.table-multi-insert-count input')?.select()));
+    enterPaneContext();
     if(!dialog)return null;
     const direction=dialog.querySelector('input[name="zz-table-insert-direction"]:checked')?.value||'row-above';
     const count=Math.max(1,Math.min(100,Math.trunc(Number(dialog.querySelector('.table-multi-insert-count input')?.value)||1)));
@@ -5964,21 +5995,12 @@ let selectPreviewTableForFormatting=()=>{};
       selectTable(null);
     }
   };
-  els.preview.addEventListener('mousedown',handleTableSelectionMouseDown,true);
-  els.secondaryPreview.addEventListener('mousedown',e=>{
-    setDocumentActivePane('secondary');
-    const entered=beginSecondaryFormatContext();
-    try{handleTableSelectionMouseDown(e)}finally{if(entered)endSecondaryFormatContext()}
-  },true);
+  onPreviews('mousedown',handleTableSelectionMouseDown,true);
   const handleTableSelectionMouseOver=e=>{
     if(!cellDragging||!(e.buttons&1)||!(e.ctrlKey||e.metaKey))return;const cell=e.target.closest('td,th');
     if(cell&&cellAnchor?.table===cell.closest('table'))setCellSelection(cellAnchor.cell,cell,{additive:true,base:cellDragBase});
   };
-  els.preview.addEventListener('mouseover',handleTableSelectionMouseOver);
-  els.secondaryPreview.addEventListener('mouseover',e=>{
-    const entered=beginSecondaryFormatContext();
-    try{handleTableSelectionMouseOver(e)}finally{if(entered)endSecondaryFormatContext()}
-  });
+  onPreviews('mouseover',handleTableSelectionMouseOver);
   document.addEventListener('mouseup',()=>{cellDragging=false;cellDragBase=null});
   document.addEventListener('copy',e=>{
     if(selectedCells().length){e.preventDefault();copyCellRange(e);return}
@@ -5991,7 +6013,7 @@ let selectPreviewTableForFormatting=()=>{};
     if(setTableClipboardData(e,selectedTable))deleteSelectedTable(selectedTable);
   });
   let tablePasteAnchor=null;
-  els.preview.addEventListener('pointerdown',event=>{
+  onPreviews('pointerdown',event=>{
     if(event.button!==0||event.target.closest('.block-move-handle,.tbl-resize-handle,.tbl-row-resize-handle,.tbl-table-resize-handle'))return;
     const block=closestPreviewBlock(event.target);
     if(block&&block!==els.preview)tablePasteAnchor=block;
@@ -6023,7 +6045,7 @@ let selectPreviewTableForFormatting=()=>{};
     const internal=new RegExp(`\\b${INTERNAL_TABLE_CLIPBOARD_ATTRIBUTE}\\b`,'i').test(html);
     if(!internal&&!clipboardHtmlIsOnlyTable(html))return;
     if(!selectedTable||!els.preview.contains(selectedTable)){
-      const targetPreview=e.target.closest?.('#preview');
+      const targetPreview=e.target.closest?.('#preview,#secondary-preview');
       if(!targetPreview||!html)return;
       e.preventDefault();pasteWholeTableAtPreview(html,targetPreview);return;
     }
@@ -6663,7 +6685,7 @@ function openTableTemplateStudio(options={}){
 }
 $('table-template-toggle').addEventListener('mousedown',event=>{event.preventDefault();rememberPreviewRange()});
 $('table-template-toggle').addEventListener('click',showTableTemplateStudio);
-els.preview.addEventListener('dblclick',event=>{
+onPreviews('dblclick',event=>{
   const handle=event.target.closest('.block-move-handle'),table=handle?.closest('table');if(!table)return;
   event.preventDefault();event.stopImmediatePropagation();selectPreviewTableForFormatting(table);showTableTemplateStudio();
 },true);
@@ -6727,11 +6749,6 @@ function installImageResizeEvents(root=els.preview){
     const started=beginImageResize(img,e,!!handle,()=>{if(entered)endSecondaryFormatContext()});
     if(entered&&!started)endSecondaryFormatContext();
   });
-  if(root===els.secondaryPreview)root.addEventListener('click',e=>{
-    const image=e.target.closest?.('img.img-resizable,img[data-movable]');
-    if(!image)return;
-    e.preventDefault();e.stopPropagation();selectPreviewImage(image);
-  },true);
 }
 function addImageResize(root){
   const previewRoot=root?.matches?.('#preview,#secondary-preview')?root:root?.closest?.('#preview,#secondary-preview');
@@ -6875,8 +6892,8 @@ function installLazyTableResize(){
     if(!table||!els.preview.contains(table)||table.dataset.resizeReady)return;
     addTableResize({querySelectorAll:selector=>selector==='table'?[table]:[]});
   };
-  els.preview.addEventListener('pointerover',prepare,{passive:true});
-  els.preview.addEventListener('pointerdown',prepare,{passive:true});
+  onPreviews('pointerover',prepare,{passive:true});
+  onPreviews('pointerdown',prepare,{passive:true});
 }
 function cancelPostRenderEnhancements(){
   postRenderEnhancementToken++;
@@ -7073,6 +7090,7 @@ function rememberPreviewBlocks(root,sources){
 [els.preview,els.secondaryPreview].forEach(preview=>preview?.addEventListener('input',()=>previewBlockSources.delete(preview)));
 function renderMarkdown(text,{reuse=false}={}){
   if(state.editingPreview)return;
+  if(secondaryFormatContext){secondaryFormatContext.previewText=text;els.secondaryPreview._zzRenderText=null;renderSecondaryPreview();return}
   releasePreviewInteractionReferences();
   lastRenderedMarkdownText=text;
   let html='';
@@ -8404,6 +8422,9 @@ function normalizedSidebarFileName(value){
   if(name&&!mdExt.test(name))name+='.md';
   return name;
 }
+// The name is typed without its extension, which stays what it was.
+function documentNameParts(name){const found=String(name).match(/\.(?:md|markdown|txt)$/i)?.[0]||'';return{stem:String(name).slice(0,String(name).length-found.length),extension:found||'.md'}}
+function nameWithExtension(value,extension){const stem=normalizedSidebarFileName(value).replace(mdExt,'').replace(/[. ]+$/,'');return stem&&stem+extension}
 function duplicateSidebarFile(index){
   const file=state.files[index];
   if(!file)return;
@@ -8458,17 +8479,18 @@ function showRenameFileDialog(index){
   syncFileBeforeAction(index);
   const wrap=document.createElement('div');
   wrap.className='modal-backdrop file-rename-dialog';
+  const{stem,extension}=documentNameParts(file.name||'document.md');
   wrap.innerHTML=`<div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="file-rename-title">
     <h3 id="file-rename-title">파일 이름 변경</h3>
     <p>${htmlEsc(file.path||file.name)}</p>
-    <input class="file-dialog-input" type="text" value="${htmlEsc(file.name||'document.md')}" aria-label="새 파일 이름">
+    <label class="file-dialog-input file-name-field"><input type="text" value="${htmlEsc(stem)}" aria-label="새 파일 이름"><span translate="no">${htmlEsc(extension)}</span></label>
     <div class="file-dialog-error" aria-live="polite"></div>
     <div class="modal-actions"><button class="tool" type="button" data-action="cancel">취소</button><button class="tool primary" type="button" data-action="rename">변경</button></div>
   </div>`;
   const input=wrap.querySelector('input'),error=wrap.querySelector('.file-dialog-error');
   const close=()=>{document.removeEventListener('keydown',onKey);wrap.remove()};
   const rename=()=>{
-    const name=normalizedSidebarFileName(input.value);
+    const name=nameWithExtension(input.value,extension);
     if(!name){error.textContent='파일 이름을 입력해 주세요.';input.focus();return}
     const path=file.dir?`${file.dir}/${name}`:name;
     const duplicate=state.files.some((entry,i)=>i!==index&&String(entry.path||entry.name).toLowerCase()===path.toLowerCase());
@@ -9437,6 +9459,7 @@ function restoreFileViewState(file){
 }
 function activateFileState(index,{captureView=true}={}){if(captureView&&index!==state.active)captureActiveFileViewState();state.active=index;collapsedOutlineHeadings.clear();documentFoldState.primaryHeading.clear();documentFoldState.primaryDivider.clear();const file=state.files[index];els.editor.value=file?.text||'';loadPrimaryHistoryState(file);state.savedText=file&&Object.hasOwn(file,'savedText')?file.savedText:els.editor.value;state.dirty=els.editor.value!==state.savedText;state.lastInput={type:'md',name:file?.name||'document.md'};state.savedPreviewRange=null;state.savedSelection=null;updateUndoRedoButtons()}
 function openFile(index){
+  leavePaneContext();
   if(state.files[index]===documentSplitState.secondaryFile)closeSecondaryDocument();
   documentSplitState.activePane='primary';
   const switching=index!==state.active;
@@ -9467,6 +9490,7 @@ function scheduleModePreview(mode){
   });
 }
 function setMode(mode,showHome=false){
+  leavePaneContext();
   const previousMode=state.mode;
   state.mode=mode;
   const findReplaceButton=$('find-replace-toggle');
@@ -9813,6 +9837,7 @@ function cleanPreviewHtml(root,{preserveMath=false}={}){
     if(!img.className)img.removeAttribute('class');
   });
   root.querySelectorAll('[data-held-width]').forEach(cell=>cell.removeAttribute('data-held-width'));
+  root.querySelectorAll('[class=""]').forEach(node=>node.removeAttribute('class'));
   root.querySelectorAll('table').forEach(table=>{
     table.classList.remove('table-selected','table-cell-range-active','moving-element','move-drop-before','move-drop-after');
     table.removeAttribute('aria-selected');
@@ -9947,7 +9972,7 @@ function previewHasMeaningfulContent(root){
     'template[data-preview-raw-source]'
   ].join(','));
 }
-let previewSyncTimer=null,previewSyncIdle=0;
+let previewSyncTimer=null,previewSyncIdle=0,previewSyncInRight=false;
 let lastPreviewEnterSplit=null;
 let previewHistorySnapshots=new Map();
 const PREVIEW_HISTORY_SNAPSHOT_LIMIT=3;
@@ -9974,6 +9999,10 @@ function pushPreviewFormatHistory(){
   cachePreviewHistorySnapshot();
 }
 function syncFromPreview({throwOnError=false}={}){
+  if(previewSyncInRight&&!secondaryFormatContext){
+    const pending=previewSyncTimer||previewSyncIdle;previewSyncInRight=false;
+    if(pending)inRightPane(()=>syncFromPreview());
+  }
   clearTimeout(previewSyncTimer);
   previewSyncTimer=null;
   if(previewSyncIdle&&'cancelIdleCallback' in window)cancelIdleCallback(previewSyncIdle);
@@ -9984,6 +10013,7 @@ function syncFromPreview({throwOnError=false}={}){
     const written=previewSource(els.preview,els.editor.value);
     const html=written&&refreshZzTocSource(written).text;
     if(html===els.editor.value)return false;
+    if(secondaryFormatContext)secondaryFormatContext.previewText=html;
     clearTimeout(editorRenderTimer);
     editorRenderTimer=null;
     pendingEditorRender=html;
@@ -10014,11 +10044,13 @@ function scheduleSyncFromPreview(){
   previewSyncIdle=0;
   const sourceLength=els.editor.value.length;
   const syncDelay=sourceLength>500000?1200:sourceLength>180000?800:deferredEditorDelay(els.editor.value,220,560);
+  previewSyncInRight=!!secondaryFormatContext;
+  const sync=inThisPane(()=>syncFromPreview());
   previewSyncTimer=setTimeout(()=>{
     previewSyncTimer=null;
     if('requestIdleCallback' in window){
-      previewSyncIdle=requestIdleCallback(()=>{previewSyncIdle=0;syncFromPreview()},{timeout:900});
-    }else syncFromPreview();
+      previewSyncIdle=requestIdleCallback(()=>{previewSyncIdle=0;sync()},{timeout:900});
+    }else sync();
   },syncDelay);
 }
 let historyRestoreFrame=0,historyRestoreValue='';
@@ -10137,13 +10169,16 @@ function redoSecondaryEdit(){
   const value=file.editFuture.pop();file.editHistory.push(value);trimStandaloneHistory(file,file.editHistory);restoreSecondaryHistoryEntry(file,value);
 }
 function commitActiveHistory(){
+  leavePaneContext();
   if(documentSplitState.activePane==='secondary'&&documentSplitState.secondaryFile)commitSecondaryHistory();else pushHistory(true);
 }
 function undoEdit(){
+  leavePaneContext();
   if(documentSplitState.activePane==='secondary'&&documentSplitState.secondaryFile){undoSecondaryEdit();return}
   if(state.history.length<2)return;state.future.push(state.history.pop());trimFutureBudget();restoreHistoryEntry(state.history[state.history.length-1]);storePrimaryHistoryState(state.files[state.active]);
 }
 function redoEdit(){
+  leavePaneContext();
   if(documentSplitState.activePane==='secondary'&&documentSplitState.secondaryFile){redoSecondaryEdit();return}
   if(!state.future.length)return;const v=state.future.pop();state.history.push(v);trimHistoryBudget();restoreHistoryEntry(v);storePrimaryHistoryState(state.files[state.active]);
 }
@@ -10735,6 +10770,7 @@ function requireSavableDocument(){
   return false;
 }
 async function saveCurrent(){
+  leavePaneContext();
   if(!requireSavableDocument())return false;
   const secondary=documentSplitState.activePane==='secondary'&&documentSplitState.secondaryFile;
   if(!secondary)refreshEditorTocBlocks();
@@ -10852,12 +10888,7 @@ async function saveOfficeDocuments(files,format){
 }
 function flushOfficeExportEdits(){
   const active=activeEditDocument();
-  if(active.pane==='primary'&&(previewSyncTimer||previewSyncIdle))syncFromPreview();
-  else if(active.pane==='secondary'&&documentSplitState.secondaryView!=='md'&&documentSplitState.secondaryTimer){
-    clearTimeout(documentSplitState.secondaryTimer);documentSplitState.secondaryTimer=0;
-    const source=previewSource(els.secondaryPreview,els.secondaryEditor.value);
-    active.file.text=source;active.editor.value=source;commitSecondaryHistory(active.file);
-  }
+  flushPreviewEdits(active.pane==='secondary');
 }
 async function saveOfficeCurrent(format){
   if(!requireSavableDocument())return false;
@@ -11743,7 +11774,7 @@ function showNewDocumentStudio(){
     <div class="new-document-body">
       <nav aria-label="템플릿 분류"><button class="active" type="button" data-template-category="all">전체</button><button type="button" data-template-category="blank">빈 문서</button><button type="button" data-template-category="plan">기록·계획</button><button type="button" data-template-category="study">학습</button><button type="button" data-template-category="work">업무</button><button type="button" data-template-category="custom">커스텀</button><button type="button" class="template-folder-add" data-new-document-folder-add aria-label="폴더 추가" title="폴더 추가">＋</button></nav>
       <main><div class="new-document-grid" data-template-grid></div></main>
-      <aside><div class="new-document-preview" data-template-preview></div><label class="new-document-name"><input type="text" aria-label="문서 이름" title="문서 이름" data-template-name value="${htmlEsc(nextUntitledName())}"></label><label class="new-document-location"><select data-new-document-location aria-label="새 문서를 추가할 폴더"></select></label>${choice('orientation','용지 방향',[['portrait','세로'],['landscape','가로']])}${choice('columns','본문 단',[['1','1단'],['2','2단'],['3','3단'],['4','4단']])}<div class="new-document-calendar-options" data-calendar-options hidden><button class="new-document-calendar-open" type="button" data-calendar-open aria-haspopup="dialog" aria-expanded="false" aria-label="달력 설정" title="달력 설정"><span data-calendar-summary></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5"></path></svg></button><div class="new-document-calendar-panel" role="dialog" aria-label="달력 설정" data-calendar-panel hidden><div class="new-document-calendar-mode"><button class="active" type="button" data-calendar-mode="single">단일 선택</button><button type="button" data-calendar-mode="range">기간 선택</button></div><div class="new-document-calendar-ends" data-calendar-ends hidden><button type="button" data-calendar-end="start"><small>시작 월</small><b></b></button><button type="button" data-calendar-end="end"><small>종료 월</small><b></b></button></div><div class="new-document-calendar-year"><button type="button" data-calendar-year-step="-1" aria-label="연도 줄이기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14 7-5 5 5 5"></path></svg></button><input type="number" min="1900" max="2200" aria-label="연도" data-calendar-year><button type="button" data-calendar-year-step="1" aria-label="연도 늘리기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m10 7 5 5-5 5"></path></svg></button></div><div class="new-document-calendar-months" data-calendar-months></div></div></div><label class="new-document-default"><input type="checkbox" data-template-default><span>새 문서에서 기본으로 선택</span></label></aside>
+      <aside><div class="new-document-preview" data-template-preview></div><label class="new-document-name"><input type="text" aria-label="문서 이름" title="문서 이름" data-template-name value="${htmlEsc(documentNameParts(nextUntitledName()).stem)}"><span translate="no">.md</span></label><label class="new-document-location"><select data-new-document-location aria-label="새 문서를 추가할 폴더"></select></label>${choice('orientation','용지 방향',[['portrait','세로'],['landscape','가로']])}${choice('columns','본문 단',[['1','1단'],['2','2단'],['3','3단'],['4','4단']])}<div class="new-document-calendar-options" data-calendar-options hidden><button class="new-document-calendar-open" type="button" data-calendar-open aria-haspopup="dialog" aria-expanded="false" aria-label="달력 설정" title="달력 설정"><span data-calendar-summary></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5"></path></svg></button><div class="new-document-calendar-panel" role="dialog" aria-label="달력 설정" data-calendar-panel hidden><div class="new-document-calendar-mode"><button class="active" type="button" data-calendar-mode="single">단일 선택</button><button type="button" data-calendar-mode="range">기간 선택</button></div><div class="new-document-calendar-ends" data-calendar-ends hidden><button type="button" data-calendar-end="start"><small>시작 월</small><b></b></button><button type="button" data-calendar-end="end"><small>종료 월</small><b></b></button></div><div class="new-document-calendar-year"><button type="button" data-calendar-year-step="-1" aria-label="연도 줄이기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14 7-5 5 5 5"></path></svg></button><input type="number" min="1900" max="2200" aria-label="연도" data-calendar-year><button type="button" data-calendar-year-step="1" aria-label="연도 늘리기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m10 7 5 5-5 5"></path></svg></button></div><div class="new-document-calendar-months" data-calendar-months></div></div></div><label class="new-document-default"><input type="checkbox" data-template-default><span>새 문서에서 기본으로 선택</span></label></aside>
     </div>
     <footer><button class="tool responsive-settings-toggle" type="button" data-new-document-settings aria-expanded="false" aria-label="설정" title="설정"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 12h3M11 12h9M4 17h7M15 17h5"></path><circle cx="16" cy="7" r="2"></circle><circle cx="9" cy="12" r="2"></circle><circle cx="13" cy="17" r="2"></circle></svg></button><span data-template-status hidden aria-live="polite"></span><button class="tool" type="button" data-new-document-cancel>취소</button><button class="tool primary" type="button" data-new-document-create>만들기</button></footer>
   </div>`;
@@ -11917,7 +11948,7 @@ function showNewDocumentStudio(){
     const template={id:`custom-${Date.now()}-${Math.random().toString(36).slice(2,7)}`,category:'custom',custom:true,folderId,title:details.title,description:details.description,icon:'M',body:()=>body};
     templates.push(template);saveCustomNewDocumentTemplates(templates);selected=template;category=folderId?`folder:${folderId}`:'custom';query='';wrap.querySelector('[data-template-search]').value='';wrap.querySelectorAll('[data-template-category]').forEach(item=>item.classList.toggle('active',item.dataset.templateCategory===category));render();
   };
-  wrap.querySelector('[data-new-document-create]').onclick=()=>{const requested=nameInput.value.trim(),location=locationOptions[Number(locationSelect.value)]||locationOptions[0];const body=selected.body(options());close();newDocument(body,requested,{dir:location?.dir||'',source:location?.source||'local',orientation:wrap.querySelector('[name="new-document-orientation"]:checked').value,columns:wrap.querySelector('[name="new-document-columns"]:checked').value});scheduleWorkspaceSave()};
+  wrap.querySelector('[data-new-document-create]').onclick=()=>{const requested=nameWithExtension(nameInput.value,'.md'),location=locationOptions[Number(locationSelect.value)]||locationOptions[0];const body=selected.body(options());close();newDocument(body,requested,{dir:location?.dir||'',source:location?.source||'local',orientation:wrap.querySelector('[name="new-document-orientation"]:checked').value,columns:wrap.querySelector('[name="new-document-columns"]:checked').value});scheduleWorkspaceSave()};
   wrap.addEventListener('click',event=>{if(event.target===wrap)close()});document.addEventListener('keydown',onKey);document.body.appendChild(wrap);render();requestAnimationFrame(()=>wrap.querySelector('[data-template-search]')?.focus());
 }
 function newDocument(initialText='',requestedName='',location={}){
@@ -11993,6 +12024,7 @@ function removeSelectedOpenDocuments(files){
   }
 }
 async function closeDocument(){
+  leavePaneContext();
   syncOpenDocumentSources();
   if(openDocumentFiles().length<2){if(!await confirmDirtySave('닫기'))return;if(state.active>=0)state.files.splice(state.active,1);clearOpenDocument();setMode('edit',false);return}
   const files=await chooseOpenDocuments('close');
@@ -12148,6 +12180,35 @@ function replaceSelectionWithBlock(text){
   const beforeCaret=source.slice(source.lastIndexOf('\n',start-1)+1,start);
   if(start!==end||!beforeCaret.trim()){replaceSelection(text);return}
   insertBlockBelowSelection(text.trimEnd());
+}
+// A file goes under the block with the caret. From the preview the place is
+// carried into the source by a mark, so the inserted text stays exactly as it is.
+function previewFlowBlocks(root=els.preview){return[...root.children].flatMap(block=>block.matches('.document-fold-body')?previewFlowBlocks(block):[block])}
+function insertBlockHere(text){
+  enterPaneContext();
+  const context=captureInsertionContext();
+  if(context.kind!=='preview'){restoreInsertionContext(context);replaceSelectionWithBlock(text);return}
+  pushHistory(true);
+  const mark=document.createElement('p');mark.textContent=`zzinsert${Date.now()}zz`;
+  let anchor=context.range.endContainer;
+  if(anchor===els.preview)anchor=els.preview.childNodes[context.range.endOffset-1]||null;
+  else while(anchor&&anchor.parentNode!==els.preview&&!anchor.parentNode?.matches?.('.document-fold-body'))anchor=anchor.parentNode;
+  if(!anchor)els.preview.prepend(mark);
+  else if(anchor.matches?.('p,div')&&previewBlockIsEmpty(anchor))anchor.replaceWith(mark);
+  else anchor.after(mark);
+  const before=previewFlowBlocks(),index=before.indexOf(mark);
+  syncFromPreview();
+  const source=els.editor.value,at=source.indexOf(mark.textContent),block=text.trimEnd();
+  els.editor.value=at<0?`${source.trimEnd()}\n\n${block}\n`:source.slice(0,at).replace(/([^\n])\n$/,'$1\n\n')+block+source.slice(at+mark.textContent.length);
+  syncActive();renderMarkdown(els.editor.value);
+  const blocks=previewFlowBlocks(),last=blocks[index+blocks.length-before.length]||blocks.at(-1);
+  if(last){
+    const range=document.createRange();range.setStartAfter(last);range.collapse(true);
+    state.lastInsertionSurface='preview';state.savedPreviewRange=range;
+    const selection=window.getSelection();selection.removeAllRanges();selection.addRange(range.cloneRange());
+    last.scrollIntoView({block:'nearest'});
+  }
+  pushHistory(true);
 }
 function placeholderSelection(sel,word='TEXT'){return sel.start===sel.end?{...sel,text:word,placeholder:true}:sel}
 function wrapSelection(before,after=before){let sel=placeholderSelection(selectionText());const core=sel.text.trimEnd();const trail=sel.text.slice(core.length);const value=`${before}${core}${after}${trail}`;replaceRange(value,sel.start,sel.end,true);if(sel.placeholder)els.editor.setSelectionRange(sel.start+before.length,sel.start+before.length+core.length)}
@@ -12354,7 +12415,7 @@ function insertImageFiles(files){
     const inserted=[...els.preview.querySelectorAll('img')].filter(img=>!existing.has(img));
     inserted.forEach(img=>{img.dataset.resizeReady='1';img.classList.add('img-resizable');img.draggable=false});
     const selected=inserted.at(-1);
-    if(selected)requestAnimationFrame(()=>{if(selected.isConnected)selectPreviewImage(selected)});
+    if(selected)requestAnimationFrame(inThisPane(()=>{if(selected.isConnected)selectPreviewImage(selected)}));
   }
   else{replaceSelection(stored.map(({file,path})=>`![${fileBaseName(file.name)}](${encodeURI(path)})`).join('\n'));renderMarkdown(els.editor.value)}
   renderList();scheduleWorkspaceSave();scheduleFormatScrollRestore(uploadScrollSnapshot);
@@ -13391,6 +13452,16 @@ document.addEventListener('dragover',e=>{
 document.addEventListener('dragleave',e=>{
   if(!e.relatedTarget)els.sidebar.classList.remove('external-file-drag');
 },true);
+// What is dropped on a document goes into that document, where it was dropped.
+function placeInsertionAtPointer(event){
+  if(els.primaryDocumentPane.contains(event.target)&&documentSplitState.activePane!=='primary')setDocumentActivePane('primary');
+  if(!els.preview.contains(event.target))return;
+  const range=document.caretRangeFromPoint?.(event.clientX,event.clientY);
+  if(range&&els.preview.contains(range.commonAncestorContainer)){
+    state.pendingInsertionContext=null;state.lastInsertionSurface='preview';state.savedPreviewRange=range.cloneRange();
+    const selection=window.getSelection();selection.removeAllRanges();selection.addRange(range);
+  }
+}
 document.addEventListener('drop',async e=>{
   if(!e.dataTransfer||(!e.dataTransfer.files.length&&![...e.dataTransfer.items].some(item=>item.kind==='file')))return;
   e.preventDefault();e.stopImmediatePropagation();
@@ -13398,12 +13469,9 @@ document.addEventListener('drop',async e=>{
   const target=e.target,pathKey=target.closest('[data-upload-folder]')?.dataset.uploadFolder||'업로드된 파일';
   const activeWorkPanel=target.closest('#panel-convert.panel.active,#panel-merge.panel.active');
   if(activeWorkPanel&&!target.closest('.source-pane'))return;
+  placeInsertionAtPointer(e);
   try{
   const files=await droppedSidebarFiles(e.dataTransfer,els.sidebar.contains(target)?pathKey:'업로드된 파일');
-  if(canInsertCodeIntoActiveDocument()&&files.some(file=>codeLanguageFor(file.name)||/\.(?:csv|tsv|xls(?:x|m)?)$/i.test(file.name))&&els.preview.contains(e.target)){
-    const range=document.caretRangeFromPoint?.(e.clientX,e.clientY);
-    if(range&&els.preview.contains(range.commonAncestorContainer))state.savedPreviewRange=range.cloneRange();
-  }
   if(els.sidebar.contains(target))await uploadIntoSidebar(files,pathKey);else await addFiles(files);
   }catch(error){console.error('File drop failed',error);showInfoNotice('드래그 업로드 실패',`파일을 읽지 못했습니다. ${error?.message||'파일이 이 컴퓨터에 다운로드되어 있는지 확인해 주세요.'}`)}
 },true);
@@ -13454,20 +13522,19 @@ function sidebarDraggedFile(item){
   if(typeof entry.text==='string')return new File([entry.text],entry.originalName||entry.name||'document.txt',{type:'text/plain'});
   return null;
 }
-els.preview.addEventListener('dragover',event=>{
+onPreviews('dragover',event=>{
   const file=sidebarDraggedFile(sidebarDragItem);if(!file)return;
   event.preventDefault();event.stopImmediatePropagation();event.dataTransfer.dropEffect='copy';
-  els.preview.classList.add('sidebar-file-insert-target');
+  event.currentTarget.classList.add('sidebar-file-insert-target');
 },true);
-els.preview.addEventListener('dragleave',event=>{
-  if(!els.preview.contains(event.relatedTarget))els.preview.classList.remove('sidebar-file-insert-target');
+onPreviews('dragleave',event=>{
+  if(!event.currentTarget.contains(event.relatedTarget))event.currentTarget.classList.remove('sidebar-file-insert-target');
 },true);
-els.preview.addEventListener('drop',async event=>{
+onPreviews('drop',async event=>{
   const file=sidebarDraggedFile(sidebarDragItem);if(!file)return;
   event.preventDefault();event.stopImmediatePropagation();
-  const range=document.caretRangeFromPoint?.(event.clientX,event.clientY);
-  if(range&&els.preview.contains(range.commonAncestorContainer)){state.lastInsertionSurface='preview';state.savedPreviewRange=range.cloneRange()}
-  sidebarDragItem=null;els.preview.classList.remove('sidebar-file-insert-target');els.app.classList.remove('drag');
+  placeInsertionAtPointer(event);
+  sidebarDragItem=null;event.currentTarget.classList.remove('sidebar-file-insert-target');els.app.classList.remove('drag');
   await insertFilesIntoDocument([file]);
 },true);
 const documentDropZones=$('document-drop-zones');
@@ -13684,7 +13751,7 @@ els.editor.oninput=()=>{
   els.documentSplit?.classList.toggle('has-empty-document',!els.editor.value.trim());
   els.primaryDocumentPane?.classList.toggle('is-empty-document',!els.editor.value.trim());
 };
-els.editor.addEventListener('paste',e=>{
+onEditors('paste',e=>{
   if(!autoLinkEnabled)return;
   const rawPaste=e.clipboardData?.getData('text/plain')||'';
   if(/[<>]/.test(rawPaste))return;
@@ -13706,12 +13773,12 @@ function insertMarkdownHardBreak(){
   syncActive();
   pushHistory(true);
 }
-els.editor.addEventListener('beforeinput',e=>{
+onEditors('beforeinput',e=>{
   if(!paragraphBreakEnabled||!['insertLineBreak','insertParagraph'].includes(e.inputType))return;
   e.preventDefault();
   insertMarkdownHardBreak();
 });
-els.editor.addEventListener('keydown',e=>{
+onEditors('keydown',e=>{
   if(paragraphBreakEnabled&&e.key==='Enter'&&!e.shiftKey&&!e.ctrlKey&&!e.metaKey&&!e.altKey){
     e.preventDefault();
     insertMarkdownHardBreak();
@@ -13842,7 +13909,7 @@ function previewCodeAtSelection(){
   const node=range&&(range.endContainer.nodeType===1?range.endContainer:range.endContainer.parentElement);
   return node?.closest?.('pre code')||activePreviewCodePre?.querySelector('code')||null;
 }
-els.preview.addEventListener('beforeinput',inheritPreviewInlineFormatBeforeInput);
+onPreviews('beforeinput',inheritPreviewInlineFormatBeforeInput);
 function insertPreviewTableSpace(e){
   if(e.inputType!=='insertText'||e.data!==' '||e.isComposing)return false;
   const selection=window.getSelection();
@@ -13866,8 +13933,8 @@ function insertPreviewTableSpace(e){
   pushHistory(true);
   return true;
 }
-els.preview.addEventListener('beforeinput',insertPreviewTableSpace);
-els.preview.addEventListener('beforeinput',e=>{
+onPreviews('beforeinput',insertPreviewTableSpace);
+onPreviews('beforeinput',e=>{
   if(!['insertParagraph','insertLineBreak'].includes(e.inputType))return;
   const selection=window.getSelection();if(!selection?.rangeCount)return;
   const range=selection.getRangeAt(0),node=range.startContainer.nodeType===1?range.startContainer:range.startContainer.parentElement;
@@ -13887,7 +13954,7 @@ els.preview.addEventListener('beforeinput',e=>{
   range.setStart(tail,0);range.collapse(true);selection.removeAllRanges();selection.addRange(range);
   rememberPreviewRange();syncFromPreview();pushHistory(true);
 });
-els.preview.addEventListener('click',e=>{
+onPreviews('click',e=>{
   const cell=e.target.closest('td,th');
   activePreviewTableCell=cell&&els.preview.contains(cell)?cell:null;
   if(!cell||e.ctrlKey||e.metaKey||e.shiftKey||e.target.closest('a,button,input,select,textarea,.block-move-handle,.tbl-resize-handle,.tbl-row-resize-handle,.tbl-table-resize-handle'))return;
@@ -13899,11 +13966,11 @@ els.preview.addEventListener('click',e=>{
   if(next!==point){next.selectNodeContents(cell);next.collapse(false)}
   els.preview.focus({preventScroll:true});selection.removeAllRanges();selection.addRange(next);rememberPreviewRange();
 });
-els.preview.addEventListener('beforeinput',e=>{if(!e.defaultPrevented)preserveTableInlineFormatOnDelete(e)},true);
-els.preview.addEventListener('keydown',e=>{
+onPreviews('beforeinput',e=>{if(!e.defaultPrevented)preserveTableInlineFormatOnDelete(e)},true);
+onPreviews('keydown',e=>{
   if(e.key==='Backspace'&&!e.defaultPrevented)preserveTableInlineFormatOnDelete(e);
 },true);
-els.preview.addEventListener('beforeinput',e=>{if(!e.defaultPrevented)preservePreviewFormatOnDelete(e)});
+onPreviews('beforeinput',e=>{if(!e.defaultPrevented)preservePreviewFormatOnDelete(e)});
 function handlePreviewListBackspace(e){
   if(e.key!=='Backspace'||e.ctrlKey||e.metaKey||e.altKey)return;
   const range=previewRange();
@@ -13913,50 +13980,11 @@ function handlePreviewListBackspace(e){
   if(!item||!els.preview.contains(item)||previewListItemIsEmpty(item)||!previewRangeSideIsEmpty(item,range,true))return;
   e.preventDefault();e.stopImmediatePropagation();exitPopulatedPreviewListItem(item);
 }
-els.preview.addEventListener('keydown',handlePreviewListBackspace,true);
-els.secondaryPreview.addEventListener('keydown',e=>{
-  setDocumentActivePane('secondary');
-  const entered=beginSecondaryFormatContext();
-  try{
-    if(e.key==='Backspace'){
-      if(!e.defaultPrevented)preserveTableInlineFormatOnDelete(e);
-      if(!e.defaultPrevented)handlePreviewListBackspace(e);
-    }
-    if(!e.defaultPrevented&&e.key==='Enter')insertPlainPreviewParagraph(e);
-  }finally{if(entered)endSecondaryFormatContext()}
-},true);
-els.secondaryPreview.addEventListener('beforeinput',e=>{
-  if(e.defaultPrevented)return;
-  setDocumentActivePane('secondary');
-  const entered=beginSecondaryFormatContext();
-  try{insertPreviewTableSpace(e)}finally{if(entered)endSecondaryFormatContext()}
-},true);
-els.secondaryPreview.addEventListener('beforeinput',e=>{
-  if(e.defaultPrevented||!/^delete/i.test(e.inputType||''))return;
-  setDocumentActivePane('secondary');
-  const entered=beginSecondaryFormatContext();
-  try{preserveTableInlineFormatOnDelete(e)}finally{if(entered)endSecondaryFormatContext()}
-},true);
-els.secondaryPreview.addEventListener('click',e=>{
-  const math=e.target.closest?.('.zz-math[data-latex]');
-  if(!math||!els.secondaryPreview.contains(math))return;
-  e.preventDefault();e.stopPropagation();
-  setDocumentActivePane('secondary');
-  const entered=beginSecondaryFormatContext();
-  try{
-    if(clickMoveElement===math){selectMathNode(math);return}
-    clearClickMove();
-    clickMoveElement=math;
-    math.classList.add('move-selected');
-    math.setAttribute('aria-selected','true');
-    els.preview.focus({preventScroll:true});
-    selectMathNode(math);
-  }finally{if(entered)endSecondaryFormatContext()}
-},true);
-els.preview.addEventListener('beforeinput',()=>{
+onPreviews('keydown',handlePreviewListBackspace,true);
+onPreviews('beforeinput',()=>{
   if(activeSourceChipEdit)keepSourceChipCaretInside();
 },true);
-els.preview.addEventListener('beforeinput',e=>{
+onPreviews('beforeinput',e=>{
   if(!e.target.closest?.('.zz-doc-embed'))return;
   e.preventDefault();
   e.stopImmediatePropagation();
@@ -13989,7 +14017,7 @@ function insertPastedSyncBlock(id,content){
   activatePreviewExitTarget(exit,false);
   return true;
 }
-els.preview.addEventListener('paste',e=>{
+onPreviews('paste',e=>{
   const sync=pastedSyncSyntax(e.clipboardData?.getData('text/plain'));
   if(!sync)return;
   e.preventDefault();
@@ -14011,22 +14039,13 @@ function clipboardImageFiles(clipboardData){
     return new File([file],`pasted-image-${stamp}${index?`-${index+1}`:''}.${extension}`,{type:file.type||`image/${extension}`,lastModified:file.lastModified||Date.now()});
   });
 }
-els.preview.addEventListener('paste',e=>{
+onPreviews('paste',e=>{
   if(e.defaultPrevented)return;
   const images=clipboardImageFiles(e.clipboardData);
   if(!images.length)return;
   e.preventDefault();
   e.stopImmediatePropagation();
   insertImageFiles(images);
-},true);
-els.secondaryPreview.addEventListener('paste',e=>{
-  if(e.defaultPrevented)return;
-  const images=clipboardImageFiles(e.clipboardData);
-  if(!images.length)return;
-  e.preventDefault();e.stopImmediatePropagation();
-  setDocumentActivePane('secondary');
-  const entered=beginSecondaryFormatContext();
-  try{insertImageFiles(images)}finally{if(entered)endSecondaryFormatContext()}
 },true);
 function isChatGptCitationLink(link){
   const href=link?.getAttribute?.('href')||'';
@@ -14139,7 +14158,7 @@ function insertPastedTableBlock(table){
   activatePreviewExitTarget(exit,false);
   return true;
 }
-els.preview.addEventListener('copy',e=>{
+onPreviews('copy',e=>{
   if(e.defaultPrevented||els.preview.querySelector('.table-cell-selected')||els.preview.querySelector('.table-selected'))return;
   const selection=window.getSelection(),range=selection?.rangeCount?selection.getRangeAt(0):null;
   if(!range||range.collapsed||!els.preview.contains(range.commonAncestorContainer))return;
@@ -14148,7 +14167,7 @@ els.preview.addEventListener('copy',e=>{
   e.clipboardData?.setData('text/html',copied.html);
   e.clipboardData?.setData('text/plain',copied.text);
 });
-els.preview.addEventListener('paste',e=>{
+onPreviews('paste',e=>{
   if(e.defaultPrevented||els.preview.querySelector('.table-cell-selected'))return;
   const cleaned=internalTablePasteHtml(e.clipboardData?.getData('text/html')||'');
   if(!cleaned)return;
@@ -14157,7 +14176,7 @@ els.preview.addEventListener('paste',e=>{
   if(!table)return;
   e.preventDefault();e.stopImmediatePropagation();insertPastedTableBlock(table);
 },true);
-els.preview.addEventListener('paste',e=>{
+onPreviews('paste',e=>{
   if(e.defaultPrevented||els.preview.querySelector('.table-cell-selected'))return;
   const html=e.clipboardData?.getData('text/html')||'',plain=e.clipboardData?.getData('text/plain')||'';
   const htmlTable=/<table[\s>]/i.test(html),markdownTable=/^\s*\|.+\|\s*\r?\n\s*\|(?:\s*:?-{3,}:?\s*\|)+/m.test(plain);
@@ -14168,7 +14187,7 @@ els.preview.addEventListener('paste',e=>{
   if(!table)return;
   e.preventDefault();e.stopImmediatePropagation();insertPastedTableBlock(table);
 },true);
-els.preview.addEventListener('paste',e=>{
+onPreviews('paste',e=>{
   if(e.defaultPrevented||els.preview.querySelector('.table-cell-selected'))return;
   const cleaned=internalPreviewPasteHtml(e.clipboardData?.getData('text/html')||'');
   if(!cleaned)return;
@@ -14197,14 +14216,14 @@ function clipboardMathEntries(html,plain=''){
   const match=display||inline;
   return match?[{latex:match[1].trim(),display:!!display}]:[];
 }
-els.preview.addEventListener('paste',e=>{
+onPreviews('paste',e=>{
   if(e.defaultPrevented||els.preview.querySelector('.table-cell-selected'))return;
   const entries=clipboardMathEntries(e.clipboardData?.getData('text/html')||'',e.clipboardData?.getData('text/plain')||'');
   if(!entries.length)return;
   e.preventDefault();e.stopImmediatePropagation();
   insertPreviewHtml(entries.map(entry=>renderMathHtml(entry.latex,entry.display)).join(' '));
 },true);
-els.preview.addEventListener('paste',e=>{
+onPreviews('paste',e=>{
   const clipboardHtml=e.clipboardData?.getData('text/html')||'';
   if(!clipboardHtml||!/<a\b/i.test(clipboardHtml))return;
   const holder=document.createElement('div');holder.innerHTML=clipboardHtml;
@@ -14283,7 +14302,7 @@ function flattenPastedHtmlForTableCell(html){
   return holder.innerHTML.replace(/(?:\s|&nbsp;)+/g,' ');
 }
 function pastedHtmlForTableCell(html){return flattenPastedHtmlForTableCell(pastedHtmlWithSafeFormatting(html))}
-els.preview.addEventListener('paste',e=>{
+onPreviews('paste',e=>{
   if(e.defaultPrevented||els.preview.querySelector('.table-cell-selected'))return;
   const clipboardHtml=e.clipboardData?.getData('text/html')||'';
   if(!clipboardHtml)return;
@@ -14293,7 +14312,7 @@ els.preview.addEventListener('paste',e=>{
   e.preventDefault();e.stopImmediatePropagation();
   insertPreviewHtml(cleaned);
 },true);
-els.preview.addEventListener('paste',e=>{
+onPreviews('paste',e=>{
   if(!autoLinkEnabled)return;
   const rawPaste=e.clipboardData?.getData('text/plain')||'';
   if(/[<>]/.test(rawPaste))return;
@@ -14309,8 +14328,8 @@ els.preview.addEventListener('paste',e=>{
   insertPreviewHtml(`<a href="${htmlEsc(pasted)}">${htmlEsc(text)}</a>`);
 });
 let previewCompositionActive=false;
-els.preview.addEventListener('compositionstart',()=>{previewCompositionActive=true});
-els.preview.addEventListener('beforeinput',event=>{
+onPreviews('compositionstart',()=>{previewCompositionActive=true});
+onPreviews('beforeinput',event=>{
   const selection=window.getSelection();
   const focusNode=selection?.focusNode;
   const focusElement=focusNode?.nodeType===Node.ELEMENT_NODE?focusNode:focusNode?.parentElement;
@@ -14319,7 +14338,7 @@ els.preview.addEventListener('beforeinput',event=>{
   const cell=event.target.closest?.('td,th')||focusElement?.closest?.('td,th');
   if(cell){cachePreviewHistorySnapshot();preserveTableGeometry(cell.closest('table'))}
 },true);
-els.preview.addEventListener('input',e=>{
+onPreviews('input',e=>{
   if(e.target.closest?.('.zz-source-chip-editing')){
     rememberPreviewRange();
     return;
@@ -14353,7 +14372,7 @@ els.preview.addEventListener('input',e=>{
     // Chromium leaves an empty LI/blockquote after deleting its last text.
     // Serializing first recreates the Markdown marker (`-`, `1.`, `>`), so
     // remove/unwrap the empty structure before syncing it back to Markdown.
-    requestAnimationFrame(()=>{cleanupPreviewFormattingDebris();syncFromPreview()});
+    requestAnimationFrame(inThisPane(()=>{cleanupPreviewFormattingDebris();syncFromPreview()}));
     return;
   }
   const closingSyntax=typeof e.data==='string'&&['*','_','`',')'].includes(e.data.slice(-1));
@@ -14362,7 +14381,7 @@ els.preview.addEventListener('input',e=>{
   if(editedCode&&!e.isComposing)scheduleEditableCodeHighlight(editedCode);
   if(!schedulePreviewMarkdownApply(e.target))scheduleSyncFromPreview();
 });
-els.preview.addEventListener('compositionend',e=>{
+onPreviews('compositionend',e=>{
   previewCompositionActive=false;
   if(e.target.closest?.('.zz-source-chip-editing'))return;
   rememberPreviewRange();
@@ -14373,22 +14392,22 @@ els.preview.addEventListener('compositionend',e=>{
   scheduleEditableCodeHighlight(previewCodeAtSelection());
   if(!schedulePreviewMarkdownApply(e.target))scheduleSyncFromPreview();
 });
-els.preview.addEventListener('mouseup',()=>{rememberPreviewRange();scheduleFormatStateRefresh()});
-els.preview.addEventListener('keyup',()=>{rememberPreviewRange();scheduleFormatStateRefresh()});
-els.preview.addEventListener('mousedown',trackActivePreviewCode);
-els.preview.addEventListener('mousedown',trackActivePreviewLens);
-els.preview.addEventListener('mousedown',trackActivePreviewStructuredBlock,true);
-els.preview.addEventListener('mousedown',exitStructuredBlockOnPreviewMargin);
-els.preview.addEventListener('mousedown',exitLensOnOutsideClick);
-els.preview.addEventListener('mousedown',rememberPreviewPoint);
-els.preview.addEventListener('mousedown',exitCodeOnBlankPreviewClick);
-els.preview.addEventListener('click',trackActivePreviewCode);
-els.preview.addEventListener('click',trackActivePreviewLens);
-els.preview.addEventListener('click',trackActivePreviewStructuredBlock,true);
-els.preview.addEventListener('click',exitStructuredBlockOnPreviewMargin);
-els.preview.addEventListener('click',exitLensOnOutsideClick);
-els.preview.addEventListener('click',exitCodeOnBlankPreviewClick);
-els.preview.addEventListener('click',rememberPreviewPoint);
+onPreviews('mouseup',()=>{rememberPreviewRange();scheduleFormatStateRefresh()});
+onPreviews('keyup',()=>{rememberPreviewRange();scheduleFormatStateRefresh()});
+onPreviews('mousedown',trackActivePreviewCode);
+onPreviews('mousedown',trackActivePreviewLens);
+onPreviews('mousedown',trackActivePreviewStructuredBlock,true);
+onPreviews('mousedown',exitStructuredBlockOnPreviewMargin);
+onPreviews('mousedown',exitLensOnOutsideClick);
+onPreviews('mousedown',rememberPreviewPoint);
+onPreviews('mousedown',exitCodeOnBlankPreviewClick);
+onPreviews('click',trackActivePreviewCode);
+onPreviews('click',trackActivePreviewLens);
+onPreviews('click',trackActivePreviewStructuredBlock,true);
+onPreviews('click',exitStructuredBlockOnPreviewMargin);
+onPreviews('click',exitLensOnOutsideClick);
+onPreviews('click',exitCodeOnBlankPreviewClick);
+onPreviews('click',rememberPreviewPoint);
 document.addEventListener('mousedown',exitLensOnOutsideClick);
 function tableCellEdgeTextNode(cell,atEnd){
   const walker=document.createTreeWalker(cell,NodeFilter.SHOW_TEXT,{acceptNode(node){
@@ -14420,7 +14439,7 @@ function movePreviewCaretAcrossTableCell(event){
   next.collapse(true);selection.removeAllRanges();selection.addRange(next);state.savedPreviewRange=next.cloneRange();
   activePreviewTableCell=target;target.scrollIntoView({block:'nearest',inline:'nearest'});return true;
 }
-els.preview.addEventListener('keydown',e=>{
+onPreviews('keydown',e=>{
   if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='a'){
     e.preventDefault();
     const range=document.createRange();
@@ -14501,30 +14520,6 @@ els.secondaryEditor.addEventListener('input',()=>{
   clearTimeout(documentSplitState.secondaryTimer);
   documentSplitState.secondaryTimer=setTimeout(()=>{if(documentSplitState.secondaryView!=='md')renderSecondaryPreview({defer:true});scheduleWorkspaceSave()},180);
 });
-els.secondaryPreview.addEventListener('input',()=>{
-  const file=documentSplitState.secondaryFile;if(!file)return;
-  clearTimeout(documentSplitState.secondaryTimer);
-  const editorBaseline=els.secondaryEditor.value;
-  documentSplitState.secondaryTimer=setTimeout(()=>{
-    documentSplitState.secondaryTimer=0;
-    // If the source editor changed while Preview serialization was waiting,
-    // the newer source is authoritative. This also prevents an old pane edit
-    // from overwriting a document selected immediately afterwards.
-    if(file!==documentSplitState.secondaryFile||els.secondaryEditor.value!==editorBaseline)return;
-    try{
-      const source=previewSource(els.secondaryPreview,els.secondaryEditor.value);
-      file.text=source;els.secondaryEditor.value=source;els.secondaryDocumentPane?.classList.toggle('is-empty-document',!source.trim());commitSecondaryHistory(file);scheduleWorkspaceSave();
-    }catch(error){console.error('Secondary preview sync failed',error)}
-  },220);
-});
-els.secondaryEditor.addEventListener('keydown',event=>{
-  if(shortcutMatches(event,'undo')){event.preventDefault();commitActiveHistory();undoEdit()}
-  else if(shortcutMatches(event,'redo')){event.preventDefault();commitActiveHistory();redoEdit()}
-});
-els.secondaryPreview.addEventListener('keydown',event=>{
-  if(shortcutMatches(event,'undo')){event.preventDefault();commitActiveHistory();undoEdit()}
-  else if(shortcutMatches(event,'redo')){event.preventDefault();commitActiveHistory();redoEdit()}
-});
 const documentSplitResizer=$('document-split-resizer');
 function setDocumentSplitRatio(value,{persist=false}={}){
   const ratio=Math.max(.2,Math.min(.8,Number(value)||.5));
@@ -14590,17 +14585,20 @@ updateDocumentPaneTitles();updateDocumentPaneViewButtons();
 
 let secondaryFormatContext=null;
 let secondaryFormatAsyncPending=false;
-function beginSecondaryFormatContext(){
-  if(secondaryFormatContext||documentSplitState.activePane!=='secondary'||!documentSplitState.secondaryFile)return false;
+function beginSecondaryFormatContext(force=false){
+  if(secondaryFormatContext||!force&&documentSplitState.activePane!=='secondary'||!documentSplitState.secondaryFile)return false;
   const file=documentSplitState.secondaryFile,index=state.files.indexOf(file);
   if(index<0)return false;
+  if((previewSyncTimer||previewSyncIdle)&&!previewSyncInRight)syncFromPreview();
   ensureDocumentHistory(file);
   secondaryFormatContext={
+    file,event:null,historyTimer:state.historyTimer,editorRenderTimer,pendingEditorRender,
     editor:els.editor,preview:els.preview,active:state.active,history:state.history,future:state.future,
     savedText:state.savedText,dirty:state.dirty,savedSelection:state.savedSelection,lastEditorSelection:state.lastEditorSelection,
     lastInsertionSurface:state.lastInsertionSurface,savedPreviewRange:state.savedPreviewRange,pendingInsertionContext:state.pendingInsertionContext,
     initialText:els.secondaryEditor.value
   };
+  state.historyTimer=null;editorRenderTimer=null;
   els.editor=els.secondaryEditor;els.preview=els.secondaryPreview;
   state.active=index;state.history=file.editHistory;state.future=file.editFuture;state.savedText=file.savedText??file.text??'';
   state.savedSelection={...documentSplitState.secondarySelection};
@@ -14611,10 +14609,11 @@ function beginSecondaryFormatContext(){
   return true;
 }
 function endSecondaryFormatContext(){
-  const context=secondaryFormatContext,file=documentSplitState.secondaryFile;
+  const context=secondaryFormatContext;
   if(!context)return;
-  clearTimeout(editorRenderTimer);editorRenderTimer=null;
-  clearTimeout(state.historyTimer);state.historyTimer=null;
+  const file=context.file===documentSplitState.secondaryFile?context.file:null;
+  clearTimeout(editorRenderTimer);editorRenderTimer=context.editorRenderTimer;pendingEditorRender=context.pendingEditorRender;
+  clearTimeout(state.historyTimer);state.historyTimer=context.historyTimer;
   if(file){
     file.text=els.secondaryEditor.value;file.editHistory=state.history;file.editFuture=state.future;
     documentSplitState.secondarySelection={start:els.secondaryEditor.selectionStart,end:els.secondaryEditor.selectionEnd};
@@ -14622,17 +14621,56 @@ function endSecondaryFormatContext(){
     documentSplitState.secondaryPreviewRange=state.savedPreviewRange?.cloneRange?.()||null;
     documentSplitState.secondaryPendingInsertionContext=state.pendingInsertionContext;
   }
-  const sourceChanged=context.initialText!==els.secondaryEditor.value,surface=state.lastInsertionSurface;
+  const text=els.secondaryEditor.value,sourceChanged=context.initialText!==text;
   els.editor=context.editor;els.preview=context.preview;
   state.active=context.active;state.history=context.history;state.future=context.future;state.savedText=context.savedText;state.dirty=context.dirty;
   state.savedSelection=context.savedSelection;state.lastEditorSelection=context.lastEditorSelection;
   state.lastInsertionSurface=context.lastInsertionSurface;state.savedPreviewRange=context.savedPreviewRange;state.pendingInsertionContext=context.pendingInsertionContext;
   secondaryFormatContext=null;
   if(file&&sourceChanged)commitSecondaryHistory(file);
-  if(sourceChanged&&surface!=='preview')renderSecondaryPreview({defer:true});
+  if(file&&sourceChanged){
+    // An edit made in the preview is already on screen.
+    if(context.previewText===text)els.secondaryPreview._zzRenderText=text;else renderSecondaryPreview({defer:true});
+    els.secondaryDocumentPane?.classList.toggle('is-empty-document',!text.trim());
+  }
   secondaryFormatAsyncPending=!!document.querySelector('.modal-backdrop:not([hidden]),.form-insert-panel:not([hidden])');
-  updateUndoRedoButtons();
+  if(sourceChanged||context.event?.type!=='mousemove')updateUndoRedoButtons();
   if(sourceChanged)scheduleWorkspaceSave();
+}
+function leavePaneContext(){if(secondaryFormatContext?.event)endSecondaryFormatContext()}
+// Work that goes on after a file was read or a window was answered.
+function enterPaneContext(event={type:'continue'}){
+  if(!beginSecondaryFormatContext())return;
+  const context=secondaryFormatContext;context.event=event;
+  window.setTimeout(()=>{if(secondaryFormatContext===context)endSecondaryFormatContext()},0);
+}
+function inRightPane(work){
+  const entered=beginSecondaryFormatContext(true);
+  try{return work()}finally{if(entered)endSecondaryFormatContext()}
+}
+function inThisPane(callback){
+  const file=secondaryFormatContext?.file;
+  return file?(...values)=>{if(file===documentSplitState.secondaryFile)return inRightPane(()=>callback(...values))}:callback;
+}
+const paneMenuSelector='.file-context-menu:not(.sidebar-context-menu,.sidebar-extension-filter-popup,.new-document-template-menu),.code-lang-menu,.source-syntax-popover';
+let rightPaneDrag=false;
+for(const type of ['pointerdown','pointermove','pointerup','pointercancel','mousedown','mousemove','mouseover','mouseup','click','dblclick','contextmenu','keydown','keyup','beforeinput','input','change','copy','cut','paste','dragstart','dragover','drop','dragend','compositionstart','compositionend']){
+  window.addEventListener(type,event=>{
+    if(!documentSplitState.secondaryFile)return;
+    const element=event.target?.nodeType===Node.ELEMENT_NODE?event.target:event.target?.parentElement;
+    const inRight=!!element&&(element===els.secondaryEditor||els.secondaryPreview.contains(element));
+    const dragging=rightPaneDrag,moving=['pointermove','mousemove','mouseover'].includes(type);
+    if(type==='pointerdown')rightPaneDrag=inRight;
+    else if(type==='mouseup'||type==='pointercancel')rightPaneDrag=false;
+    if(inRight&&!moving&&type!=='dragover'&&documentSplitState.activePane!=='secondary')setDocumentActivePane('secondary');
+    // Moving the mouse matters only while something is held or selected.
+    if(moving&&!dragging&&!(inRight&&(clickMoveElement||!window.getSelection()?.isCollapsed)))return;
+    if(documentSplitState.activePane==='secondary'&&(inRight||dragging||element?.closest?.(`${secondaryFormatUiSelector},${paneMenuSelector}`)
+      ||secondaryFormatAsyncPending&&element?.closest?.('.modal-backdrop,.form-insert-panel')))enterPaneContext(event);
+    else leavePaneContext();
+  },true);
+  // Listeners may stop the event on its way; enterPaneContext then ends it.
+  window.addEventListener(type,event=>{if(event.isTrusted&&secondaryFormatContext?.event===event)endSecondaryFormatContext()});
 }
 const secondaryFormatUiSelector='#format-tools,#fmt-heading-menu,#fmt-size-menu,#fmt-line-height-menu,#text-color-panel,#bg-color-panel,#table-size-panel,#ins-menu,.custom-format-panel,.saved-custom-format-window,.saved-color-window,.find-replace-panel';
 let formatScrollSnapshot=null,formatMenuScrollSnapshot=null,formatSelectionScrollSnapshot=null,formatScrollRestoreFrame=0,formatScrollRestoreToken=0;
@@ -14714,16 +14752,6 @@ for(const eventName of ['click','change'])document.addEventListener(eventName,ev
   formatScrollSnapshot=null;
   scheduleFormatScrollRestore(snapshot);
 },false);
-const secondaryFormatEvents=new WeakSet();
-for(const eventName of ['click','change','input','keydown'])document.addEventListener(eventName,event=>{
-  const direct=event.target.closest?.(secondaryFormatUiSelector),asyncSurface=secondaryFormatAsyncPending&&event.target.closest?.('.modal-backdrop,.form-insert-panel');
-  if((!direct&&!asyncSurface)||!beginSecondaryFormatContext())return;
-  if(!asyncSurface)secondaryFormatEvents.add(event);
-  setTimeout(endSecondaryFormatContext,0);
-},true);
-for(const eventName of ['click','change','input','keydown'])document.addEventListener(eventName,event=>{
-  if(secondaryFormatEvents.has(event)&&secondaryFormatContext)endSecondaryFormatContext();
-});
 document.getElementById('format-tools').addEventListener('mousedown',e=>{
   const secondary=documentSplitState.activePane==='secondary'&&documentSplitState.secondaryFile;
   if(e.target.closest('.cp-wrap')){
@@ -15566,7 +15594,7 @@ function verticalRangesInRect(x0,y0,x1,y1){
   return ranges;
 }
 let verticalDragAbort=null;
-els.preview.addEventListener('pointerdown',event=>{
+onPreviews('pointerdown',event=>{
   const blocked=event.target.closest('input,select,button,textarea,.block-move-handle,.form-move-handle,.tbl-resize-handle,.tbl-row-resize-handle,.tbl-table-resize-handle');
   const resizeHandle=blocked?.matches('.tbl-resize-handle,.tbl-row-resize-handle,.tbl-table-resize-handle');
   if(!(event.altKey||verticalAltHeld)||event.button!==0||event.pointerType==='touch'||blocked&&!resizeHandle)return;
@@ -16356,7 +16384,7 @@ function previewTypingBreakAtSelection(){
   // authoritative for this one transition.
   return markerFromRange(range)||markerFromRange(state.savedPreviewRange);
 }
-els.preview.addEventListener('beforeinput',event=>{
+onPreviews('beforeinput',event=>{
   if(!['insertText','insertReplacementText','insertCompositionText'].includes(event.inputType)||typeof event.data!=='string')return;
   const marker=previewTypingBreakAtSelection();
   if(!marker||!event.cancelable)return;
@@ -16370,8 +16398,8 @@ els.preview.addEventListener('beforeinput',event=>{
   const selection=window.getSelection();selection.removeAllRanges();selection.addRange(next);state.savedPreviewRange=next.cloneRange();
   if(event.inputType!=='insertCompositionText')marker.dispatchEvent(new InputEvent('input',{bubbles:true,inputType:event.inputType,data:event.data}));
 },{capture:true});
-els.preview.addEventListener('compositionend',()=>previewTypingBreakAtSelection()?.removeAttribute('data-typing-break'),{capture:true});
-els.preview.addEventListener('input',()=>{
+onPreviews('compositionend',()=>previewTypingBreakAtSelection()?.removeAttribute('data-typing-break'),{capture:true});
+onPreviews('input',()=>{
   const selection=window.getSelection(),range=selection?.rangeCount?selection.getRangeAt(0):null;
   const marker=previewTypingBreakAtSelection();
   if(!marker)return;
@@ -19010,10 +19038,10 @@ function schedulePreviewMarkdownApply(node){
   // already resumed typing. Let this newest Markdown pass own the next sync.
   cancelPendingPreviewSync();
   clearTimeout(previewMarkdownTimer);
-  previewMarkdownTimer=setTimeout(()=>{
+  previewMarkdownTimer=setTimeout(inThisPane(()=>{
     previewMarkdownTimer=null;
     if(!applyPreviewMarkdown(block))scheduleSyncFromPreview();
-  },180);
+  }),180);
   return true;
 }
 const previewStructuredExitSelector='.code-block,pre,table,blockquote,.zz-lens,.obsidian-callout,.zz-sync-block,.zz-toc,.zz-sheet,.zz-html-embed,.zz-doc-embed,.reference-list,.zz-math-block';
@@ -20241,15 +20269,14 @@ async function showMathDialog(initialLatex='',initialDisplay='inline',anchor=nul
     wrap.className='modal-backdrop math-dialog';
     wrap.innerHTML=`<div class="math-dialog-card" role="dialog" aria-modal="true" aria-label="수식 입력">
       <div class="math-field-wrap" data-math-field-wrap></div>
-      <div class="math-live-preview" data-math-preview aria-hidden="true"></div>
       <section class="math-template-browser">
         <div class="math-template-controls"><div class="math-template-groups" aria-label="수식 대분류"></div><label class="math-template-search-wrap"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.25"></circle><path d="m12.5 12.5 4 4"></path></svg><input class="math-template-search" type="search" placeholder="이름·기호로 찾기" aria-label="수식 템플릿 검색"></label></div>
         <div class="math-template-categories" aria-label="수식 종류"></div>
         <div class="math-template-grid" data-math-template-grid></div>
       </section>
-      <footer><div class="math-dialog-tools"><button class="${initialDisplay==='inline'?'active':''}" type="button" data-math-mode="inline" title="글 사이에 작게 끼워 넣습니다. ($…$)">문장 안에</button><button class="${initialDisplay==='block'?'active':''}" type="button" data-math-mode="block" title="위아래를 비우고 가운데에 크게 놓습니다. ($$…$$)">따로 한 줄</button></div><span class="math-template-name"></span><span class="file-dialog-error" aria-live="polite"></span><button class="tool" type="button" data-math-action="cancel">취소</button><button class="tool primary" type="button" data-math-action="insert">${initialLatex?'수정':'삽입'}</button></footer>
+      <footer><span class="math-template-name"></span><span class="file-dialog-error" aria-live="polite"></span><button class="tool" type="button" data-math-action="cancel">취소</button><button class="tool primary" type="button" data-math-action="insert">${initialLatex?'수정':'삽입'}</button></footer>
     </div>`;
-    let mode=initialDisplay==='block'?'block':'inline';
+    const mode=initialDisplay==='block'?'block':'inline';
     const host=wrap.querySelector('[data-math-field-wrap]');
     const MathfieldElementClass=window.MathfieldElement||customElements.get('math-field');
     const useMathLive=!!customElements.get('math-field');
@@ -20258,24 +20285,16 @@ async function showMathDialog(initialLatex='',initialDisplay='inline',anchor=nul
     if(!useMathLive)field.className='math-latex-input';
     field.value=initialLatex;
     host.appendChild(field);
-    const preview=wrap.querySelector('[data-math-preview]');
     const error=wrap.querySelector('.file-dialog-error');
     const templateGrid=wrap.querySelector('[data-math-template-grid]'),templateSearch=wrap.querySelector('.math-template-search'),templateGroups=wrap.querySelector('.math-template-groups'),templateCategories=wrap.querySelector('.math-template-categories'),templateName=wrap.querySelector('.math-template-name'),card=wrap.firstElementChild;
-    let templateGroup='structure',templateCategory='',favoriteIds=new Set(mathStoredIds(MATH_TEMPLATE_FAVORITES_KEY)),recentIds=mathStoredIds(MATH_TEMPLATE_RECENT_KEY);
+    let templateGroup='all',templateCategory='',favoriteIds=new Set(mathStoredIds(MATH_TEMPLATE_FAVORITES_KEY)),recentIds=mathStoredIds(MATH_TEMPLATE_RECENT_KEY);
     const value=()=>String(field.value||'').trim();
     const render=()=>{
       const latex=value();
       error.textContent='';
-      // Shows the formula where it will stand among lines of writing.
-      const between=formula=>{preview.dataset.mode=mode;preview.innerHTML=mode==='block'?`<i></i><span>${formula}</span><i></i>`:`<i></i><p><i></i><span>${formula}</span><i></i></p><i></i>`};
-      const previewLatex=latex.replace(/\\placeholder\{\}/g,'\\square')||'x';
-      try{
-        between(window.katex?katex.renderToString(previewLatex,{displayMode:mode==='block',throwOnError:true,trust:false,strict:'warn'}):htmlEsc(previewLatex));
-        preview.classList.toggle('is-sample',!latex);
-      }catch(err){
-        preview.textContent=latex;
-        error.textContent='수식 문법을 확인해 주세요.';
-      }
+      if(!latex||!window.katex)return;
+      try{katex.renderToString(latex.replace(/\\placeholder\{\}/g,'\\square'),{displayMode:mode==='block',throwOnError:true,trust:false,strict:'warn'})}
+      catch(_){error.textContent='수식 문법을 확인해 주세요.'}
     };
     const insertTemplate=template=>{
       if(typeof field.insert==='function')field.insert(template.latex,{selectionMode:'placeholder'});
@@ -20291,6 +20310,7 @@ async function showMathDialog(initialLatex='',initialDisplay='inline',anchor=nul
       if(query)found=MATH_TEMPLATES.filter(template=>`${mathTemplateLabel(template)} ${template.label} ${template.search}`.toLocaleLowerCase().includes(query));
       else if(templateGroup==='favorite')found=MATH_TEMPLATES.filter(template=>favoriteIds.has(template.id));
       else if(templateGroup==='recent')found=recentIds.map(id=>MATH_TEMPLATES.find(template=>template.id===id)).filter(Boolean);
+      else if(templateGroup==='all')found=MATH_TEMPLATES;
       else found=group.categories.filter(([id])=>!templateCategory||id===templateCategory).flatMap(([id])=>MATH_TEMPLATES.filter(template=>template.category===id));
       const key=template=>{const name=htmlEsc(mathTemplateLabel(template)),favorite=favoriteIds.has(template.id);return`<div class="math-template-item"><button type="button" data-math-template-id="${template.id}" title="${name}" aria-label="${name}"><span data-math-template-preview="${template.id}">${name}</span><small>${name}</small></button><button type="button" class="math-template-star${favorite?' active':''}" data-math-favorite="${template.id}" aria-label="${favorite?'즐겨찾기 해제':'즐겨찾기 추가'}">★</button></div>`};
       const scroll=templateGrid.scrollTop;
@@ -20325,14 +20345,9 @@ async function showMathDialog(initialLatex='',initialDisplay='inline',anchor=nul
     };
     // Before the math field, which keeps this key to itself.
     wrap.addEventListener('keydown',e=>{if(e.key==='Enter'&&(e.ctrlKey||e.metaKey)){e.preventDefault();e.stopPropagation();insert()}},true);
-    wrap.querySelectorAll('[data-math-mode]').forEach(button=>button.onclick=()=>{
-      mode=button.dataset.mathMode;
-      wrap.querySelectorAll('[data-math-mode]').forEach(item=>item.classList.toggle('active',item===button));
-      render();
-    });
     const renderCategoryNavigation=()=>{
       const query=templateSearch.value.trim();
-      templateGroups.innerHTML=[{id:'recent',label:'최근'},{id:'favorite',label:'즐겨찾기'},...MATH_CATEGORY_GROUPS].map(group=>`<button type="button" class="${!query&&group.id===templateGroup?'active':''}" data-math-group="${group.id}">${group.label}</button>`).join('');
+      templateGroups.innerHTML=[{id:'all',label:'전체'},{id:'recent',label:'최근'},{id:'favorite',label:'즐겨찾기'},...MATH_CATEGORY_GROUPS].map(group=>`<button type="button" class="${!query&&group.id===templateGroup?'active':''}" data-math-group="${group.id}">${group.label}</button>`).join('');
       const categories=query?[]:MATH_CATEGORY_GROUPS.find(group=>group.id===templateGroup)?.categories||[];
       templateCategories.hidden=!categories.length;
       templateCategories.innerHTML=[['','전체'],...categories].map(([id,label])=>`<button type="button" class="${id===templateCategory?'active':''}" data-math-category="${id}">${label}</button>`).join('');
@@ -20355,7 +20370,7 @@ async function showMathDialog(initialLatex='',initialDisplay='inline',anchor=nul
     document.addEventListener('keydown',onKey);
     document.body.appendChild(wrap);anchor?.classList?.add('is-editing-math');
     window.addEventListener('resize',place);
-    resized.observe(host);resized.observe(preview);
+    resized.observe(host);
     render();renderCategoryNavigation();renderTemplates();place();
     setTimeout(()=>field.focus(),0);
   });
@@ -20366,7 +20381,14 @@ async function insertMathWithDialog(){
   const editorText=els.editor.value.slice(els.editor.selectionStart,els.editor.selectionEnd).trim();
   const selectedText=context?.kind==='preview'?context.text:editorText;
   const initial=selectedText.replace(/^\$\$?|\$\$?$/g,''),caret=previewRange()?.getBoundingClientRect();
-  const result=await showMathDialog(initial,selectedText.startsWith('$$')?'block':'inline',context?.kind==='preview'?()=>caret:null);
+  // Among writing the formula joins the line; on an empty line it stands alone.
+  // The formula's own menu changes this afterwards.
+  let alone;
+  if(selectedText)alone=selectedText.startsWith('$$');
+  else if(context?.kind==='preview'){const block=previewFlowBlocks().find(node=>node.contains(context.range.startContainer));alone=!block||block.matches('p,div')&&previewBlockIsEmpty(block)}
+  else{const text=els.editor.value,at=els.editor.selectionStart,end=text.indexOf('\n',at);alone=!text.slice(text.lastIndexOf('\n',at-1)+1,end<0?text.length:end).trim()}
+  const result=await showMathDialog(initial,alone?'block':'inline',context?.kind==='preview'?()=>caret:null);
+  enterPaneContext();
   if(!result)return;
   const marker=result.display==='block'?'$$':'$';
   if(context?.kind==='preview'){
@@ -20382,9 +20404,13 @@ async function insertMathWithDialog(){
 async function editPreviewMath(math){
   if(!math||!els.preview.contains(math))return;
   const result=await showMathDialog(math.dataset.latex||'',math.dataset.display||'inline',math);
+  enterPaneContext();
   if(!result||!math.isConnected)return;
-  const marker=result.display==='block'?'$$':'$';
-  math.replaceWith(document.createTextNode(`${marker}${result.latex}${marker}`));
+  writePreviewMath(math,result.latex,result.display);
+}
+function writePreviewMath(math,latex,display){
+  const marker=display==='block'?'$$':'$';
+  math.replaceWith(document.createTextNode(`${marker}${latex}${marker}`));
   syncFromPreview();
   renderMarkdown(els.editor.value);
   pushHistory(true);
@@ -20395,6 +20421,7 @@ async function insertLinkWithDialog(){
   const editorSelection={start:els.editor.selectionStart,end:els.editor.selectionEnd,text:els.editor.value.slice(els.editor.selectionStart,els.editor.selectionEnd)};
   const initialText=(previewSelection?.toString()||editorSelection.text||'').trim();
   const link=await showLinkDialog(initialText);
+  enterPaneContext();
   if(!link)return false;
   if(previewSelection&&els.preview.contains(previewSelection.commonAncestorContainer)){
     state.savedPreviewRange=previewSelection.cloneRange();
@@ -20416,6 +20443,7 @@ async function editPreviewLink(link){
   const originalUrl=link.getAttribute('href')||'';
   const originalStyle=link.classList.contains('zz-source-chip')?'chip':'standard';
   const edited=await showLinkDialog(originalText,originalUrl,true,originalStyle);
+  enterPaneContext();
   if(!edited||!link.isConnected||!els.preview.contains(link))return false;
   pushHistory(true);
   link.classList.toggle('zz-source-chip',edited.style==='chip');
@@ -20475,10 +20503,10 @@ function safePreviewLinkUrl(link){
   const url=safePreviewLinkUrl(link);
   if(url)window.open(url,'_blank','noopener,noreferrer');
 }));
-els.preview.addEventListener('click',event=>{
+onPreviews('click',event=>{
   if(event.target.closest('a:not(.zz-wikilink):not(.zz-toc-link)'))event.preventDefault();
 },true);
-els.preview.addEventListener('click',event=>{
+onPreviews('click',event=>{
   if(!usesMobileObjectGesture()||event.detail<2)return;
   const target=event.target.closest(`table,img,${uniquePreviewBlockSelector}`);
   if(!target)return;
@@ -20486,7 +20514,7 @@ els.preview.addEventListener('click',event=>{
   event.stopImmediatePropagation();
   event.target.dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true,clientX:event.clientX,clientY:event.clientY,button:2}));
 },true);
-els.preview.addEventListener('dblclick',async event=>{
+onPreviews('dblclick',async event=>{
   const table=event.target.closest('table');
   if(table&&usesMobileObjectGesture()){
     event.preventDefault();
@@ -21012,19 +21040,11 @@ tableSizePanel.innerHTML=`
   </section>
   <section class="table-mode-section table-delimited" id="table-delimited-section" hidden>
     <button class="table-panel-back" type="button" data-table-mode="create"><i aria-hidden="true"></i><span>데이터로 표 만들기</span></button>
-    <label class="table-delimiter-title">구분할 텍스트<textarea id="table-delimited-text" placeholder="이름, 점수&#10;민지, 95&#10;서준, 88"></textarea></label>
-    <div class="table-delimiter-options">
-      <label class="table-delimiter-option"><input type="checkbox" value="auto" checked><span>자동 감지</span><span class="table-delimiter-info" tabindex="0" aria-label="자동 감지 설명">?<span role="tooltip">각 줄을 같은 칸 수로 가장 잘 나누는 구분자를 자동으로 찾습니다.</span></span></label>
-      <label class="table-delimiter-option"><input type="checkbox" value="tab">탭</label>
-      <label class="table-delimiter-option"><input type="checkbox" value="comma">쉼표</label>
-      <label class="table-delimiter-option"><input type="checkbox" value="space">띄어쓰기</label>
-      <label class="table-delimiter-option"><input type="checkbox" value="slash">/</label>
-      <label class="table-delimiter-option"><input type="checkbox" value="custom">기타</label>
-    </div>
-    <label class="table-custom-delimiter-wrap" id="table-custom-delimiter-wrap" hidden><span class="table-delimiter-title">기타 구분자</span><input id="table-custom-delimiter" type="text" maxlength="8" placeholder="예: ; 또는 ::"></label>
-    <div class="table-delimiter-help"><span class="table-delimiter-status" id="table-delimiter-status"></span></div>
+    <textarea id="table-delimited-text" aria-label="구분할 텍스트" spellcheck="false" placeholder="이름, 점수&#10;민지, 95&#10;서준, 88"></textarea>
+    <div class="table-delimiter-options" role="group" aria-label="구분자"><label><input type="checkbox" value="auto" checked><span>자동 감지</span></label><label><input type="checkbox" value="comma"><span>쉼표</span></label><label><input type="checkbox" value="tab"><span>탭</span></label><label><input type="checkbox" value="space"><span>띄어쓰기</span></label><label><input type="checkbox" value="slash"><span>/</span></label><label><input type="checkbox" value="custom"><span>기타</span></label><span class="table-delimiter-info" tabindex="0" aria-label="자동 감지 설명">?<span role="tooltip">각 줄을 같은 칸 수로 가장 잘 나누는 구분자를 자동으로 찾습니다.</span></span></div>
+    <input id="table-custom-delimiter" type="text" maxlength="8" aria-label="기타 구분자" placeholder="예: ; 또는 ::" hidden>
     <div class="table-data-preview" id="table-data-preview" aria-live="polite"></div>
-    <button class="table-custom-submit" id="table-delimited-submit" type="button">텍스트를 표로 변환</button>
+    <div class="table-delimited-foot"><span id="table-delimiter-status"></span><button class="table-custom-submit" id="table-delimited-submit" type="button">표 만들기</button></div>
   </section>`;
 document.body.appendChild(tableSizePanel);
 const tableSizeGrid=$('table-size-grid');
@@ -21379,8 +21399,7 @@ function handleQuoteBorderDoubleClick(event){
   event.preventDefault();event.stopImmediatePropagation();
   openQuoteColorPicker(quote,Math.abs(event.clientX-rect.left)<=14?'border':'background',event);
 }
-els.preview.addEventListener('dblclick',handleQuoteBorderDoubleClick,true);
-els.secondaryPreview.addEventListener('dblclick',handleQuoteBorderDoubleClick,true);
+onPreviews('dblclick',handleQuoteBorderDoubleClick,true);
 function showQuoteColorContextMenu(event){
   const root=event.currentTarget,quote=event.target.closest?.('blockquote');
   if(!quote||!root.contains(quote))return;
@@ -21400,8 +21419,7 @@ function showQuoteColorContextMenu(event){
   menu.append(copy,paste,separator,unify,reset);document.body.appendChild(menu);menu.style.left=Math.min(event.clientX,innerWidth-menu.offsetWidth-8)+'px';menu.style.top=Math.min(event.clientY,innerHeight-menu.offsetHeight-8)+'px';
   setTimeout(()=>document.addEventListener('pointerdown',event=>{if(!menu.contains(event.target))menu.remove()},{once:true}),0);
 }
-els.preview.addEventListener('contextmenu',showQuoteColorContextMenu,true);
-els.secondaryPreview.addEventListener('contextmenu',showQuoteColorContextMenu,true);
+onPreviews('contextmenu',showQuoteColorContextMenu,true);
 // Preview owns its context menu. Suppress the browser menu even when the
 // pointer is over otherwise-empty preview background.
 for(const root of [els.preview,els.secondaryPreview])root.addEventListener('contextmenu',event=>{
@@ -21438,9 +21456,14 @@ $('fmt-table-toggle').onclick=e=>{
 };
 function setTablePanelMode(mode){
   const delimited=mode==='delimited';
-  $('table-create-section').hidden=delimited;$('table-delimited-section').hidden=!delimited;
+  tableSizePanel.classList.toggle('is-delimited',delimited);$('table-create-section').hidden=delimited;$('table-delimited-section').hidden=!delimited;
   hideTableSizeGhost();
-  if(delimited){updateDelimiterControls();$('table-delimited-text').focus()}
+  if(delimited){
+    updateDelimiterControls();
+    // This side is wider; keep it on screen.
+    tableSizePanel.style.left=`${Math.max(8,Math.min(tableSizePanel.offsetLeft,innerWidth-tableSizePanel.offsetWidth-8))}px`;
+    $('table-delimited-text').focus();
+  }
 }
 $('table-size-looks').addEventListener('click',event=>{
   const button=event.target.closest('[data-table-look]');if(!button)return;
@@ -21510,14 +21533,18 @@ function selectedTableDelimiters(text){
 function scoreSampleRows(){return previewUiText('이름, 점수\n민지, 95\n서준, 88','Name, Score\nJamie, 95\nAlex, 88').split('\n').map(line=>line.split(', '))}
 function updateDelimiterControls(){
   const custom=tableSizePanel.querySelector('.table-delimiter-options input[value="custom"]').checked;
-  $('table-custom-delimiter-wrap').hidden=!custom;
+  $('table-custom-delimiter').hidden=!custom;
   const text=$('table-delimited-text').value;
   const {detected}=selectedTableDelimiters(text);
-  $('table-delimiter-status').textContent=detected?`현재 감지: ${detected.label}`:text.trim()?'감지 결과 없음':'';
   const preview=$('table-data-preview');
   const demo=!text.trim();
   const rows=demo?scoreSampleRows():parseDelimitedRows(text);
-  preview.innerHTML=`<span class="table-data-preview-title">${demo?'입력 예시':'변환 미리보기'}</span>${rows.length?`<div class="table-data-preview-scroll"><table><thead><tr>${rows[0].map(value=>`<th>${htmlEsc(value)}</th>`).join('')}</tr></thead>${rows.length>1?`<tbody>${rows.slice(1,5).map(row=>`<tr>${row.map(value=>`<td>${htmlEsc(value)}</td>`).join('')}</tr>`).join('')}</tbody>`:''}</table></div>`:'<p>구분자를 확인하면 표 모양을 미리 볼 수 있습니다.</p>'}`;
+  const count=previewUiText(`${rows.length}행 × ${rows[0]?.length||0}열`);
+  $('table-delimiter-status').textContent=demo?previewUiText('입력 예시'):[detected?previewUiText(`현재 감지: ${detected.label}`):'',rows.length?count:''].filter(Boolean).join(' · ');
+  $('table-delimited-submit').disabled=!rows.length||demo;
+  preview.classList.toggle('is-sample',demo);
+  const cells=(row,tag)=>`<tr>${row.map(value=>`<${tag}>${htmlEsc(value)}</${tag}>`).join('')}</tr>`;
+  preview.innerHTML=rows.length?`<div class="table-data-preview-scroll"><table><thead>${cells(rows[0],'th')}</thead><tbody>${rows.slice(1,30).map(row=>cells(row,'td')).join('')}</tbody></table></div>`:'<p>표시할 데이터가 없습니다.</p>';
 }
 function parseDelimitedRows(text,kinds,custom=''){
   const lines=String(text||'').replace(/\r/g,'').split('\n').filter(line=>line.trim());
@@ -22570,6 +22597,11 @@ const EN_TEXT={
   '아래에 새 줄':'New line below','커서가 줄 가운데 있어도 그 줄을 나누지 않고 아래에 새 줄 추가':'Add a line below without splitting the current line, wherever the cursor is','찾기, 줄 추가와 실행 취소·다시 실행':'Find, add lines, undo and redo','연도':'Year','연도 늘리기':'Next year','연도 줄이기':'Previous year',
   '삽입 방식':'How to insert','켜면 저장한 서식을 고를 때 그 서식의 행·열 수로 바뀝니다.\n끄면 지금 정한 행·열 수를 그대로 둡니다.':'On: choosing a saved style also sets its rows and columns.\nOff: the rows and columns you set stay as they are.',
   '이 모습으로 되돌렸습니다.':'Restored this version.','이전에 열었던 문서':'Previously open:','되돌아올 내용':'Will return:','없어질 내용':'Will be removed:','지금과 내용이 같습니다.':'Same content as now.','되돌리기 전':'Before restoring','쓰는 동안 5분마다, 저장할 때마다 기록합니다. 최근 30개까지 남습니다.':'Recorded every 5 minutes while you write and each time you save. The latest 30 are kept.',
+  '이 문서의 최근 30개만 보관합니다. 저장할 때마다, 쓰는 동안에는 5분에 하나씩 남습니다.':'Only the latest 30 for this document are kept: one each time you save, and one every 5 minutes while you write.',
+  '문장 안에 놓기':'Place within the text',
+  '따로 한 줄로 놓기':'Place on its own line',
+  '직접 저장':'Saved by you',
+  '자동 저장':'Autosaved',
   '옵션 분류':'Option categories','글쓰기':'Writing','화면':'Display','도구':'Tools','Markdown 창':'Markdown pane','누른 자리에서 바로 다음 줄로 넘어갑니다.':'Moves to the next line right where you press it.','미리보기에서 Markdown 쓰기':'Write Markdown in the preview','문법을 입력하면 바로 서식이 됩니다.':'What you type turns into formatting right away.','주소를 링크로 바꾸기':'Turn addresses into links','붙여넣은 주소를 누를 수 있게 만듭니다.':'Makes a pasted address clickable.','기호 안 공백 정리':'Tidy spaces inside symbols','잘못 들어간 공백 때문에 서식이 깨지지 않습니다.':'Stray spaces no longer break your formatting.','목록으로 바꿀 때 서식 확인':'Check formatting before making a list','색상이나 강조가 있으면 먼저 물어봅니다.':'Asks first when there is color or emphasis.','제목 1과 제목 2 아래에 선을 긋습니다.':'Draws a line below headings 1 and 2.','제목별 접기':'Fold by headings','다음 같은 단계 제목까지 접습니다.':'Folds up to the next heading of the same level.','구분선별 접기':'Fold by dividers','다음 구분선까지 접습니다.':'Folds up to the next divider.','글자색 보정':'Adjust text colors','배경에 묻히는 글자색을 읽기 쉽게 바꿉니다.':'Makes text that blends into the background readable.','행 번호':'Line numbers','줄 왼쪽에 번호를 붙입니다.':'Numbers each line on the left.','긴 줄 줄바꿈':'Wrap long lines','가로로 밀지 않아도 한눈에 보입니다.':'See it all without scrolling sideways.','미리보기 자리':'Preview position','Markdown 창의 어느 쪽에 둘까요?':'Which side of the Markdown pane?','함께 스크롤':'Scroll together','한쪽을 내리면 같은 내용을 따라갑니다.':'The other side follows to the same content.','선택한 곳 표시':'Show what you select','고른 글을 반대쪽에서도 찾아 줍니다.':'Finds the selected text on the other side too.','다른 문서를 옆에 두고 함께 편집합니다.':'Edit another document side by side.','한쪽을 내린 만큼 다른 쪽도 움직입니다.':'The other document moves by the same distance.','각 문서 안에서 어디에 둘까요?':'Where inside each document?','위':'Top','아래':'Bottom','문장에 마우스를 올려 원문을 고칩니다.':'Rest the pointer on a sentence to edit its source.','표 머리글에서 행을 거르거나 정렬합니다.':'Filter or sort rows from the table header.','문서의 #태그를 모아 바로 이동합니다.':'Gathers the #tags in a document and jumps to them.',
   '달력 설정':'Calendar','장 단위로 나누기':'Split into pages','넘치는 내용을 다음 장으로 옮깁니다. PDF도 같게 나뉩니다. 1단에서 사용할 수 있습니다.':'Moves overflowing content to the next page. The PDF breaks at the same places. Works with one column.','한 장에 다 들어가지 않는 문단, 이미지, 표의 행을 다음 장으로 옮깁니다.':'Moves paragraphs, images and table rows that do not fit to the next page.','장 나누기 버튼 표시':'Show page break button','장 나누기 모드 사용 중':'Page break mode is on','종료':'Turn off','나눌 문단 사이에 마우스를 올리세요.':'Point between the paragraphs to split.','나눌 문단 사이를 누르세요.':'Tap between the paragraphs to split.','보기나 분할 화면에서 나눌 수 있습니다.':'Pages can be split in Preview or Split view.','문단 사이에 마우스를 올리면 버튼이 나타납니다.':'Shows a button when you point between paragraphs.','문단 사이를 누르면 버튼이 나타납니다.':'Shows a button when you tap between paragraphs.','버튼을 누르면 그 아래 내용이 새 장에서 시작합니다. 나눈 자리에 다시 마우스를 올리면 해제할 수 있습니다.':'Click the button to start a new page there. Point at the break again to remove it.','나누기 해제':'Remove break','페이지 보기 전환':'Toggle page view','종이 모양 페이지 보기를 켜거나 끄기':'Turn paper page view on or off','용지 방향 전환':'Toggle orientation','선택한 문서의 세로·가로 방향 바꾸기':'Switch the selected document between portrait and landscape','장 나누기':'Page break','편집 화면에서 현재 위치 아래에 장 나누기 삽입':'Insert a page break below the current line','페이지':'Page','페이지 보기와 장 나누기':'Page view and page breaks','구분선':'Dividers','한 문서':'Single document','두 문서':'Two documents',
   '데이터 앞의 빈 행·열까지 A1부터 보여줍니다. 삽입할 범위는 바뀌지 않습니다.':'Show empty rows and columns before the data, starting at A1. The inserted range does not change.','끔':'Off','켬':'On',
@@ -23888,6 +23920,7 @@ function showZzLensDialog(selected=''){
 async function insertZzLens(){
   const context=captureInsertionContext();
   const options=await showZzLensDialog(context.text.trim());
+  enterPaneContext();
   if(!options)return;
   const attrs=` type="${options.type}" title="${encodeUniqueTitleAttribute(options.title)}"`;
   insertMarkdownBlockAtContext(`<!-- zz:lens${attrs} -->\n${options.content}\n<!-- /zz:lens -->`,context);
@@ -23968,6 +24001,7 @@ function showZzTocDialog(initial=null){
 async function insertZzToc(){
   const context=captureInsertionContext();
   const options=await showZzTocDialog();
+  enterPaneContext();
   if(!options)return;
   const attrs=` depth="${options.depth}" style="${options.style}" layout="${options.layout}"${options.numbered?' numbered':''}`;
   const headings=zzCurrentDocumentHeadings(options.depth);
@@ -23986,6 +24020,7 @@ async function editZzTocBlock(block){
     layout:(attrs.layout||'vertical').toLowerCase()==='horizontal'?'horizontal':'vertical',
     numbered:/\bnumbered\b/i.test(rawAttrs)&&!/\bnumbered\s*=\s*(?:"?false"?|"?0"?)/i.test(rawAttrs)
   });
+  enterPaneContext();
   if(!options||!els.preview.contains(block))return;
   const savedOrder=attrs.order?` order="${String(attrs.order).replace(/"/g,'&quot;')}"`:'';
   const nextAttrs=` depth="${options.depth}" style="${options.style}" layout="${options.layout}"${options.numbered?' numbered':''}${savedOrder}`;
@@ -24044,6 +24079,7 @@ function showSyncBlockDialog(initialId=''){
 async function insertZzSync(){
   const context=captureInsertionContext();
   const id=await showSyncBlockDialog();
+  enterPaneContext();
   if(!id)return;
   const selected=context.text.trim();
   const existing=[...els.editor.value.matchAll(/<!--\s*zz:sync\s+id\s*=\s*"([^"]+)"\s*-->\r?\n([\s\S]*?)\r?\n<!--\s*\/zz:sync\s*-->/gi)]
@@ -24177,6 +24213,7 @@ async function insertFootnote(){
 async function insertCitationDefinition(){
   const context=captureInsertionContext();
   const dialog=await showInsertDialog('출처 인용',`<div class="insert-config-grid"><label>출처 키<input id="zz-cite-key" value="source1"></label><label>표시 위치<select id="zz-cite-mode"><option value="both">본문과 참고문헌</option><option value="definition">참고문헌만</option></select></label></div><label class="custom-font-field">출처 정보<input id="zz-cite-body" placeholder="저자, 제목, 발행처, 연도"></label>`);
+  enterPaneContext();
   if(!dialog)return;
   const key=dialog.querySelector('#zz-cite-key').value.trim().replace(/[^\w가-힣-]/g,'-')||'source1';
   const body=dialog.querySelector('#zz-cite-body').value.trim()||previewUiText('출처 정보를 입력하세요.','Enter the source details.');
@@ -24187,6 +24224,7 @@ async function insertCitationDefinition(){
 async function insertBibliography(){
   captureInsertionContext();
   const dialog=await showInsertDialog('참고문헌 추가',`<div class="insert-config-grid"><label>출처 키<input id="zz-bib-key" value="source1"></label><label>형식<select><option>일반 참고문헌</option></select></label></div><label class="custom-font-field">출처 정보<input id="zz-bib-body" placeholder="저자, 제목, 발행처, 연도"></label>`);
+  enterPaneContext();
   if(!dialog)return;
   const key=dialog.querySelector('#zz-bib-key').value.trim().replace(/[^\w가-힣-]/g,'-')||'source1';
   const body=dialog.querySelector('#zz-bib-body').value.trim()||previewUiText('출처 정보를 입력하세요.','Enter the source details.');
@@ -24468,6 +24506,7 @@ async function insertDocumentEmbed(){
     });
     renderSource();
   });
+  enterPaneContext();
   if(!dialog)return;
   const name=dialog.querySelector('#zz-doc-name').value,mode=dialog.querySelector('#zz-doc-mode').value;
   insertMarkdownBlockAtContext(`[[${name}!${mode}${mode==='MINI'?`:${selectedStart}-${selectedEnd}`:''}]]`,context);
@@ -25272,6 +25311,7 @@ async function removeCustomFont(id){
   applyCustomDocumentFont();
 }
 function serializableWorkspace(){
+  leavePaneContext();
   return{
     savedAt:Date.now(),
     active:state.active,
@@ -25519,12 +25559,10 @@ async function restoreWorkspaceFrom(snapshot){
   }finally{finishBusy()}
 }
 // Typing in the preview reaches the source a moment later; do it now.
-function flushPreviewEdits(secondary){
-  if(!secondary){if(previewSyncTimer||previewSyncIdle)syncFromPreview();return}
-  if(documentSplitState.secondaryView==='md'||!documentSplitState.secondaryTimer)return;
-  clearTimeout(documentSplitState.secondaryTimer);documentSplitState.secondaryTimer=0;
-  const source=previewSource(els.secondaryPreview,els.secondaryEditor.value);
-  secondary.text=source;els.secondaryEditor.value=source;commitSecondaryHistory(secondary);
+function flushPreviewEdits(right){
+  if(!previewSyncTimer&&!previewSyncIdle&&!previewMarkdownTimer)return;
+  clearTimeout(previewMarkdownTimer);previewMarkdownTimer=null;
+  if(right&&documentSplitState.secondaryFile)inRightPane(()=>syncFromPreview());else syncFromPreview();
 }
 async function replaceDocumentText(file,text){
   if(file===documentSplitState.secondaryFile){commitSecondaryHistory(file);restoreSecondaryHistoryEntry(file,text);commitSecondaryHistory(file);return}
@@ -25541,6 +25579,7 @@ function showVersionRestored(when,undo){
   setTimeout(()=>{if(recoveryToast===toast)hideRecoveryToast()},8000);
 }
 async function showVersionHistory(){
+  leavePaneContext();
   const secondary=documentSplitState.activePane==='secondary'&&documentSplitState.secondaryFile,file=secondary||state.files[state.active];
   flushPreviewEdits(secondary);
   // The newest snapshot is this very session while documents are open, so
@@ -25550,92 +25589,85 @@ async function showVersionHistory(){
   const previous=await readPreviousWorkspace(),locale=uiLocale();
   const workspaces=[snapshot,previous].filter((item,index,list)=>item?.files?.length&&list.findIndex(other=>other?.savedAt===item.savedAt)===index);
   document.querySelector('.version-stage')?.remove();
-  // Oldest first, and the document as it is now at the end.
-  const items=[...versions].reverse(),now=file?String((secondary?els.secondaryEditor:els.editor).value??''):'';
-  while(items.length&&items[items.length-1].text===now)items.pop();
-  if(file)items.push({time:Date.now(),text:now,current:true});
+  // Newest first, below the document as it is now.
+  const now=file?String((secondary?els.secondaryEditor:els.editor).value??''):'';
+  const items=[...versions];
+  while(items.length&&items[0].text===now)items.shift();
+  if(file)items.unshift({time:Date.now(),text:now,current:true});
   const time=(value,options)=>new Date(value).toLocaleString(locale,options);
   const clock={hour:'numeric',minute:'2-digit'},day={month:'long',day:'numeric'};
+  const reasons={'MD 저장':'직접 저장','되돌리기 전':'되돌리기 전'};
+  const linesOf=text=>text.split('\n').map(line=>line.trim()).filter(Boolean);
+  const plain=line=>line.replace(/<[^>]*>/g,' ').replace(/[*_`~|\\]|^[\s#>+-]+/g,' ').replace(/\s+/g,' ').trim();
+  // Each entry is told apart by what was written or removed since the one before.
+  items.forEach((item,index)=>{
+    const lines=linesOf(item.text),older=items[index+1]&&linesOf(items[index+1].text);
+    const had=new Set(older),has=new Set(lines),added=older?lines.filter(line=>!had.has(line)):lines,removed=older?older.filter(line=>!has.has(line)):[];
+    const line=added.map(plain).find(Boolean),gone=line?'':removed.map(plain).find(Boolean)||'';
+    item.step={line:(line||gone).slice(0,90),gone:!!gone,added:older?added.length:0,removed:removed.length};
+  });
+  const dayStart=value=>new Date(value).setHours(0,0,0,0),today=dayStart(Date.now()),nearDay=new Intl.RelativeTimeFormat(locale,{numeric:'auto'});
+  const dayName=value=>{const back=Math.round((today-dayStart(value))/864e5);return back<2?nearDay.format(-back,'day'):time(value,new Date(value).getFullYear()===new Date().getFullYear()?day:{...day,year:'numeric'})};
+  const row=(item,index)=>{
+    const heading=!index||dayStart(items[index-1].time)!==dayStart(item.time)?`<h4>${htmlEsc(dayName(item.time))}</h4>`:'',{line,gone,added,removed}=item.step;
+    return`${heading}<button type="button" class="version-item" role="option" aria-selected="false" data-version-index="${index}"><span><b>${item.current?'지금':htmlEsc(time(item.time,clock))}</b>${item.current?'':`<small>${reasons[item.reason]||'자동 저장'}</small>`}<em translate="no">${added?`<ins>+${added}</ins>`:''}${removed?`<del>−${removed}</del>`:''}</em></span>${line?`<span class="user-content${gone?' is-gone':''}" translate="no">${htmlEsc(line)}</span>`:''}</button>`;
+  };
   const wrap=document.createElement('div');
   wrap.className='modal-backdrop version-stage';
-  const steps=items.map((item,index)=>Math.abs(item.text.length-(items[index-1]?.text.length||0))),most=Math.max(1,...steps.slice(1));
   wrap.innerHTML=`<section class="version-viewer" role="dialog" aria-modal="true" aria-label="버전 기록" tabindex="-1">
-    <header><div><h3></h3><p></p></div><button class="version-button" type="button" data-close-version>닫기</button>${file?'<button class="version-button is-primary" type="button" data-restore-version>이 모습으로 되돌리기</button>':''}</header>
-    <div class="version-pages">${items.length>1?'':`<p class="version-empty">저장된 버전이 없습니다.</p>`}</div>
-    <footer>
-      ${items.length>1?`<div class="version-scrub" role="slider" tabindex="0" aria-label="버전 기록" aria-valuemin="1" aria-valuemax="${items.length}">${items.map((item,index)=>`<i style="--h:${Math.round(8+26*Math.sqrt((index?steps[index]:most)/most))}px"></i>`).join('')}</div>
-      <div class="version-scale"><span>${htmlEsc(time(items[0].time,day))}</span><b></b><span>지금</span></div>`:''}
-      ${file?'<p class="version-basis">쓰는 동안 5분마다, 저장할 때마다 기록합니다. 최근 30개까지 남습니다.</p>':''}
-      ${workspaces.map((item,index)=>`<div class="version-workspace"><span><b>${htmlEsc(time(item.savedAt,{...day,...clock}))}</b><small><span>이전에 열었던 문서</span> <span class="user-content" translate="no">${htmlEsc(item.files.map(entry=>documentPaneFileName(entry)).join(', '))}</span></small></span><button class="version-button" type="button" data-recover-workspace="${index}">전체 복원</button></div>`).join('')}
-    </footer>
+    <div class="version-paper"><p class="version-about" aria-live="polite"></p><div class="version-page"></div></div>
+    <aside>
+      <header><h3>버전 기록</h3><button class="find-replace-close" type="button" data-close-version aria-label="닫기">×</button></header>
+      ${file?'<p class="version-basis">이 문서의 최근 30개만 보관합니다. 저장할 때마다, 쓰는 동안에는 5분에 하나씩 남습니다.</p>':''}
+      <div class="version-list" role="listbox" aria-label="버전 기록">${items.map(row).join('')}${items.length>1?'':'<p class="version-empty">저장된 버전이 없습니다.</p>'}</div>
+      ${items.length>1?'<button class="version-restore" type="button" data-restore-version>이 모습으로 되돌리기</button>':''}
+      ${workspaces.length?`<div class="version-workspaces"><h4>이전에 열었던 문서</h4>${workspaces.map((item,index)=>`<div class="version-workspace"><span><span class="user-content" translate="no">${htmlEsc(item.files.map(entry=>documentPaneFileName(entry)).join(', '))}</span><small>${htmlEsc(time(item.savedAt,{...day,...clock}))}</small></span><button type="button" data-recover-workspace="${index}">전체 복원</button></div>`).join('')}</div>`:''}
+    </aside>
   </section>`;
-  const viewer=wrap.firstElementChild,stage=wrap.querySelector('.version-pages'),scrub=wrap.querySelector('.version-scrub'),scale=wrap.querySelector('.version-scale');
+  const viewer=wrap.firstElementChild,frame=wrap.querySelector('.version-page'),list=wrap.querySelector('.version-list');
   const units='h1,h2,h3,h4,h5,h6,p,li,tr,pre',textOf=node=>node.textContent.replace(/\s+/g,' ').trim();
   let selected=-1,settleTimer=0,currentUnits=null;
   // The smallest pieces that carry text: a paragraph, a list item, a table row.
   const pieces=page=>[...page.querySelectorAll(units)].map(node=>({node,text:textOf(node)})).filter(piece=>piece.text&&!piece.node.querySelector(units));
   const shownWidth=(secondary?els.secondaryPreview:els.preview).clientWidth||720;
-  const pages=new Map();
   const close=()=>{document.removeEventListener('keydown',onKey,true);clearTimeout(settleTimer);wrap.classList.add('is-leaving');setTimeout(()=>wrap.remove(),reducedMotion.matches?0:200)};
-  const pageAt=index=>{
-    if(pages.has(index))return pages.get(index);
-    const frame=document.createElement('div');frame.className='version-page';frame.dataset.page=index;
-    const sheet=documentSheet(items[index].text,4000);frame.append(sheet);
-    frame.onclick=()=>{if(Number(frame.dataset.page)!==selected)select(index)};
-    pages.set(index,frame);stage.append(frame);
-    // Lines break where they do in the document, as far as they stay readable.
-    frame.style.setProperty('--sheet-zoom',Math.max(.72,Math.min(1,frame.clientWidth/shownWidth)));
-    finishDocumentSheet(sheet);
-    return frame;
-  };
-  // The page in the middle shows the whole document and marks what differs from now.
+  const show=sheet=>{frame.replaceChildren(sheet);finishDocumentSheet(sheet)};
+  // The whole document, with what differs from now marked.
   const settle=()=>{
-    const frame=pages.get(selected);
-    if(!frame||frame.dataset.full)return;
-    frame.dataset.full='1';
-    const paper=documentSheet(items[selected].text);
-    if(!items[selected].current){
+    const item=items[selected],paper=documentSheet(item.text);
+    if(!item.current){
       currentUnits||=pieces(documentSheet(now)).map(piece=>piece.text);
       const known=new Set(currentUnits),there=pieces(paper),returning=there.filter(piece=>!known.has(piece.text));
       const kept=new Set(there.map(piece=>piece.text)),leaving=currentUnits.filter(text=>!kept.has(text)).length;
       returning.forEach(piece=>piece.node.classList.add('is-different'));
-      items[selected].change=[returning.length,leaving];describe();
+      item.change=[returning.length,leaving];describe();
     }
-    frame.replaceChildren(paper);finishDocumentSheet(paper);
+    show(paper);
     const first=paper.querySelector('.is-different');
     if(first)frame.scrollTop=Math.max(0,first.getBoundingClientRect().top-frame.getBoundingClientRect().top-frame.clientHeight/3);
   };
   const describe=()=>{
-    const item=items[selected],[returning,leaving]=item.change||[];
-    const parts=item.current?['지금 보고 있는 문서입니다.']:[item.reason||'',...(item.change&&!returning&&!leaving?['지금과 내용이 같습니다.']:[])];
-    wrap.querySelector('header p').innerHTML=`<span class="user-content" translate="no">${htmlEsc(documentPaneFileName(file))}</span>${parts.filter(Boolean).map(part=>`<span>${htmlEsc(part)}</span>`).join('')}${returning?`<span class="is-returning"><span>되돌아올 내용</span> ${returning}</span>`:''}${leaving?`<span class="is-leaving"><span>없어질 내용</span> ${leaving}</span>`:''}`;
+    const item=items[selected],[returning,leaving]=item.change||[],when=item.current?'지금 보고 있는 문서입니다.':time(item.time,{...day,...clock});
+    wrap.querySelector('.version-about').innerHTML=`<b class="user-content" translate="no">${htmlEsc(documentPaneFileName(file))}</b><span>${htmlEsc(when)}</span>${item.change&&!returning&&!leaving?'<span>지금과 내용이 같습니다.</span>':''}${returning?`<span class="is-returning"><span>되돌아올 내용</span> ${returning}</span>`:''}${leaving?`<span class="is-leaving"><span>없어질 내용</span> ${leaving}</span>`:''}`;
   };
   const select=index=>{
     const next=Math.max(0,Math.min(items.length-1,index));
     if(next===selected)return;
     selected=next;
-    const item=items[selected];
-    [selected-1,selected,selected+1].forEach(near=>{if(items[near])pageAt(near)});
-    pages.forEach((frame,at)=>{
-      const offset=at-selected;
-      if(Math.abs(offset)>3){frame.remove();pages.delete(at);return}
-      frame.style.setProperty('--offset',Math.max(-2,Math.min(2,offset)));frame.classList.toggle('is-selected',!offset);
-    });
-    wrap.querySelector('header h3').textContent=item.current?'지금':time(item.time,{...day,...clock});
+    const item=items[selected],buttons=[...list.querySelectorAll('.version-item')];
+    buttons.forEach((button,at)=>{button.setAttribute('aria-selected',String(at===selected));button.tabIndex=at===selected?0:-1});
+    buttons[selected].scrollIntoView({block:'nearest'});
+    if(wrap.contains(document.activeElement))buttons[selected].focus({preventScroll:true});
     describe();
-    wrap.querySelector('[data-restore-version]').disabled=!!item.current;
-    [...scrub.children].forEach((bar,at)=>bar.classList.toggle('is-selected',at===selected));
-    scrub.setAttribute('aria-valuenow',selected+1);scrub.setAttribute('aria-valuetext',time(item.time,{...day,...clock}));
-    const label=scale.querySelector('b'),at=scrub.children[selected];
-    label.textContent=item.current?'':time(item.time,clock);
-    const half=label.offsetWidth/2,center=at.offsetLeft+at.offsetWidth/2,left=scale.firstElementChild.offsetWidth+8,right=scale.clientWidth-scale.lastElementChild.offsetWidth-8;
-    label.style.left=`${Math.max(half,Math.min(scale.clientWidth-half,center))}px`;
-    scale.firstElementChild.classList.toggle('is-covered',center-half<left);scale.lastElementChild.classList.toggle('is-covered',!item.current&&center+half>right);
-    clearTimeout(settleTimer);settleTimer=setTimeout(settle,reducedMotion.matches?0:260);
+    const restoreButton=wrap.querySelector('[data-restore-version]');if(restoreButton)restoreButton.disabled=!!item.current;
+    // Lines break where they do in the document, as far as they stay readable.
+    frame.style.setProperty('--sheet-zoom',Math.max(.72,Math.min(1,frame.clientWidth/shownWidth)));
+    frame.scrollTop=0;show(documentSheet(item.text,4000));
+    clearTimeout(settleTimer);settleTimer=setTimeout(settle,120);
   };
   const restore=async()=>{
     const version=items[selected];if(!version||version.current)return;
-    pages.get(selected)?.classList.add('is-restoring');close();
+    close();
     await saveVersionSnapshotForFile(file,'되돌리기 전');
     const finishBusy=beginBusyNotice(uiLanguage!=='ko'?localized('Restoring document…'):'문서를 복원하는 중…');
     await waitForBusyNoticePaint();
@@ -25646,26 +25678,22 @@ async function showVersionHistory(){
   };
   const onKey=event=>{
     if(event.key==='Escape'){event.preventDefault();event.stopPropagation();close();return}
-    const step={ArrowLeft:-1,ArrowRight:1}[event.key];
+    const step={ArrowUp:-1,ArrowLeft:-1,ArrowDown:1,ArrowRight:1}[event.key];
     if(step&&items.length>1){event.preventDefault();event.stopPropagation();select(selected+step)}
   };
   wrap.onclick=event=>{
-    if(event.target===wrap||event.target.closest('[data-close-version]'))close();
+    const item=event.target.closest('[data-version-index]');
+    if(item)select(Number(item.dataset.versionIndex));
+    else if(event.target.closest('[data-close-version]'))close();
     else if(event.target.closest('[data-restore-version]'))restore();
     else{const button=event.target.closest('[data-recover-workspace]');if(button){close();restoreWorkspaceFrom(workspaces[Number(button.dataset.recoverWorkspace)])}}
   };
-  if(scrub){
-    const follow=event=>{const box=scrub.getBoundingClientRect();select(Math.round((event.clientX-box.left)/box.width*(items.length-1)))};
-    scrub.onpointerdown=event=>{scrub.setPointerCapture(event.pointerId);follow(event);scrub.onpointermove=follow};
-    scrub.onpointerup=scrub.onpointercancel=()=>{scrub.onpointermove=null};
-  }
   const sidebar=document.querySelector('.sidebar')?.getBoundingClientRect();
-  if(sidebar&&sidebar.left>=0&&sidebar.width&&innerWidth-sidebar.right>640)wrap.style.setProperty('--stage-left',`${Math.round(sidebar.right)}px`);
+  if(sidebar&&sidebar.left>=0&&sidebar.width&&innerWidth-sidebar.right>760)wrap.style.setProperty('--stage-left',`${Math.round(sidebar.right)}px`);
   document.addEventListener('keydown',onKey,true);
-  document.body.appendChild(wrap);
-  if(items.length>1)select(items.length-2);
-  else{wrap.querySelector('header h3').textContent='버전 기록';wrap.querySelector('[data-restore-version]')?.remove()}
+  document.body.appendChild(wrap);viewer.classList.toggle('has-no-document',!file);
   viewer.focus();
+  if(file)select(items.length>1?1:0);
 }
 async function restoreWorkspaceSession(){
   const finishLookup=beginBusyNotice(uiLanguage!=='ko'?localized('Checking recovery data…'):'복원 데이터를 확인하는 중…',{longLabel:uiLanguage!=='ko'?localized('There are many documents. Recovery data is being checked safely.'):'문서가 많아 확인에 시간이 걸리고 있어요. 복구 데이터를 안전하게 확인하는 중입니다.'});
@@ -25767,6 +25795,10 @@ async function confirmExportCompatibility(text,target='md'){
   });
 }
 function fileBaseName(name){return String(name||'').replace(/\.[^.]+$/,'')}
+function insertTextHere(text){
+  enterPaneContext();
+  if(captureInsertionContext().kind==='preview')insertBlockHere(text);else replaceSelection(text);
+}
 async function insertImageAsset(file){
   const uploadScrollSnapshot=captureFormatScrollSnapshot();
   const path=storeImageAsset(file);
@@ -25774,10 +25806,12 @@ async function insertImageAsset(file){
   renderList();scheduleWorkspaceSave();scheduleFormatScrollRestore(uploadScrollSnapshot);
 }
 async function insertHtmlAsset(file){
+  enterPaneContext();
   const context=captureInsertionContext();
   const html=await readText(file);
   const dialog=await showInsertDialog('HTML 삽입',`<div class="html-insert-choice"><label><input type="radio" name="zz-html-mode" value="preview" checked><span><b>화면으로 삽입</b><small>웹 화면을 안전하게 실행해 문서 안에 표시합니다.</small></span></label><label><input type="radio" name="zz-html-mode" value="code"><span><b>HTML 코드로 삽입</b><small>소스 전체를 줄바꿈되는 코드 블록으로 넣습니다.</small></span></label></div>`,'삽입');
   if(!dialog)return;
+  enterPaneContext();
   const mode=dialog.querySelector('input[name="zz-html-mode"]:checked')?.value||'preview';
   if(mode==='code'){
     const fence=html.includes('```')?'````':'```';
@@ -25792,19 +25826,19 @@ async function insertTextAsset(file){
   const dialog=await showInsertDialog('텍스트 파일 삽입',`<div class="html-insert-choice"><label><input type="radio" name="zz-text-mode" value="content" checked><span><b>내용으로 삽입</b><small>파일의 글을 현재 위치에 그대로 넣습니다.</small></span></label><label><input type="radio" name="zz-text-mode" value="code"><span><b>코드 블록으로 삽입</b><small>줄바꿈과 공백을 보존하는 텍스트 코드 블록으로 넣습니다.</small></span></label></div>`,'삽입');
   if(!dialog)return;
   const mode=dialog.querySelector('input[name="zz-text-mode"]:checked')?.value||'content';
-  if(mode==='code')replaceSelectionWithBlock(fencedCodeMarkdown(text,'plaintext').trimEnd());
-  else replaceSelection(text);
+  if(mode==='code')insertBlockHere(fencedCodeMarkdown(text,'plaintext'));
+  else insertTextHere(text);
 }
 async function insertMarkdownAsset(file){
   const text=await readText(file);
   const dialog=await showInsertDialog('Markdown 삽입',`<div class="html-insert-choice"><label><input type="radio" name="zz-md-mode" value="content" checked><span><b>내용으로 삽입</b><small>Markdown 내용을 현재 문서에 이어서 넣습니다.</small></span></label><label><input type="radio" name="zz-md-mode" value="embed"><span><b>미니 문서로 삽입</b><small>원본 문서를 별도로 보관하고 현재 위치에는 미니 문서로 표시합니다.</small></span></label></div>`,'삽입');
   if(!dialog)return;
   const mode=dialog.querySelector('input[name="zz-md-mode"]:checked')?.value||'content';
-  if(mode==='content'){replaceSelection(text);return}
+  if(mode==='content'){insertTextHere(text);return}
   let documentFile=openDocumentWithName(file.name);
   if(!documentFile)documentFile=await addMd(file);
   if(!documentFile){showInfoNotice('미니 문서 삽입','원본 문서를 추가하지 못했습니다.');return}
-  replaceSelection(`[[${documentFile.name}!ALL]]`);
+  insertTextHere(`[[${documentFile.name}!ALL]]`);
   renderList();
 }
 let spreadsheetRuntimePromise=null;
@@ -25841,7 +25875,7 @@ async function showSheetInsertDialog(file){
   const first=workbook.Sheets[workbook.SheetNames[0]],defaultRange=first?.['!ref']||'A1:F20';
   const tableItems=[...TABLE_TEMPLATES,...loadCustomTableTemplates()];let chosenSheetTemplate=tableItems[0]||normalizedTableTemplate(TABLE_TEMPLATES[0]);
   const sheetColumnWidths=new Map(),sheetRowHeights=new Map();
-  const dialog=await showInsertDialog('스프레드시트 삽입',`<div class="import-layout"><section class="import-stage"><div class="sheet-range-preview" data-sheet-range-preview></div><div class="import-stage-foot"><span>범위를 선택하세요</span><output data-import-size></output><button class="sheet-size-reset" type="button">셀 크기 초기화</button><button class="table-template-expand sheet-picker-expand" type="button" aria-pressed="false" aria-label="전체 화면" title="전체 화면"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="is-out" d="M14 5h5v5M19 5l-6 6M10 19H5v-5M5 19l6-6"></path><path class="is-in" d="M19 11h-6V5M13 11l6-6M5 13h6v6M11 13l-6 6"></path></svg></button></div></section><aside class="import-options"><div class="import-options-head sheet-insert-fields"><label><span>시트</span><select id="zz-sheet-name">${sheetOptions}</select></label><label><span>범위</span><input id="zz-sheet-range" value="${htmlEsc(defaultRange)}" placeholder="A1:F20" autocomplete="off" spellcheck="false"></label></div>${importSection('표 표시',importSwitch('zz-sheet-headers','행·열 머리글',true)+importSwitch('zz-sheet-origin','빈 시작 행·열 표시')+importSwitch('zz-sheet-freeze-row','첫 행 고정')+importSwitch('zz-sheet-freeze-col','첫 열 고정'))}${importSection('세부 설정',importSwitch('zz-sheet-trim','빈 행·열 자동 제외',true)+importSwitch('zz-sheet-results','수식 결과만 가져오기',true)+importSwitch('zz-sheet-formats','날짜·숫자 표시 형식 유지',true)+importSwitch('zz-sheet-hidden','숨긴 행·열 포함')+importSwitch('zz-sheet-fill-merged','병합 셀 값을 빈 셀에도 채우기'))}${importSection('표 서식',importTemplateButton)}</aside></div>`,'표 삽입',wrap=>{
+  const dialog=await showInsertDialog('스프레드시트 삽입',`<div class="import-layout"><section class="import-stage"><div class="import-stage-head sheet-insert-fields"><label><span>시트</span><select id="zz-sheet-name">${sheetOptions}</select></label><label><span>범위</span><input id="zz-sheet-range" value="${htmlEsc(defaultRange)}" placeholder="A1:F20" autocomplete="off" spellcheck="false"></label><output data-import-size></output></div><div class="sheet-range-preview" data-sheet-range-preview></div><div class="import-stage-foot"><span>범위를 선택하세요</span><button class="sheet-size-reset" type="button">셀 크기 초기화</button><button class="table-template-expand sheet-picker-expand" type="button" aria-pressed="false" aria-label="전체 화면" title="전체 화면"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="is-out" d="M14 5h5v5M19 5l-6 6M10 19H5v-5M5 19l6-6"></path><path class="is-in" d="M19 11h-6V5M13 11l6-6M5 13h6v6M11 13l-6 6"></path></svg></button></div></section><aside class="import-options">${importSection('표 표시',importSwitch('zz-sheet-headers','행·열 머리글',true)+importSwitch('zz-sheet-origin','빈 시작 행·열 표시')+importSwitch('zz-sheet-freeze-row','첫 행 고정')+importSwitch('zz-sheet-freeze-col','첫 열 고정'))}${importSection('세부 설정',importSwitch('zz-sheet-trim','빈 행·열 자동 제외',true)+importSwitch('zz-sheet-results','수식 결과만 가져오기',true)+importSwitch('zz-sheet-formats','날짜·숫자 표시 형식 유지',true)+importSwitch('zz-sheet-hidden','숨긴 행·열 포함')+importSwitch('zz-sheet-fill-merged','병합 셀 값을 빈 셀에도 채우기'),false)}${importSection('표 서식',importTemplateButton)}</aside></div>`,'표 삽입',wrap=>{
     wrap.classList.add('import-dialog');
     const sheetSelect=wrap.querySelector('#zz-sheet-name');
     const rangeInput=wrap.querySelector('#zz-sheet-range');
@@ -25904,7 +25938,9 @@ async function showSheetInsertDialog(file){
       size.textContent=previewUiText(`${e.r-s.r+1}행 × ${e.c-s.c+1}열`);
       preview.querySelectorAll('[data-sheet-cell]').forEach(cell=>{
         const r=Number(cell.dataset.row),c=Number(cell.dataset.col);
-        cell.classList.toggle('is-selected',r>=s.r&&r<=e.r&&c>=s.c&&c<=e.c);
+        const inside=r>=s.r&&r<=e.r&&c>=s.c&&c<=e.c;
+        cell.classList.toggle('is-selected',inside);
+        for(const[side,at]of[['top',r===s.r],['right',c===e.c],['bottom',r===e.r],['left',c===s.c]])cell.classList.toggle(`edge-${side}`,inside&&at);
       });
     };
     const setRange=(a,b=a)=>{
@@ -26086,18 +26122,19 @@ async function showSheetInsertDialog(file){
   // inline positioning is the durable fallback saved with the table itself.
   if(freezeFirstRow)Array.from(table.rows[0]?.cells||[]).forEach(cell=>{cell.style.position='sticky';cell.style.top='0';cell.style.zIndex=freezeFirstColumn&&cell.cellIndex===0?'3':'2'});
   if(freezeFirstColumn)Array.from(table.rows).forEach((row,index)=>{const cell=row.cells[0];if(!cell)return;cell.style.position='sticky';cell.style.left='0';cell.style.zIndex=freezeFirstRow&&index===0?'3':'1'});
-  if(!freezeFirstRow&&!freezeFirstColumn){replaceSelectionWithBlock(sheetTableSource(table));return}
+  if(!freezeFirstRow&&!freezeFirstColumn){insertBlockHere(sheetTableSource(table));return}
   const scroll=document.createElement('div');scroll.className='sheet-table-scroll';scroll.dataset.sheetScroll='1';scroll.appendChild(table);
-  replaceSelectionWithBlock(sheetTableSource(scroll));
+  insertBlockHere(sheetTableSource(scroll));
 }
 async function insertFilesIntoDocument(fileList){
   if(state.active<0||state.mode!=='edit'){showInfoNotice('파일 삽입','편집할 문서를 먼저 열어 주세요.');return}
   const selected=[...fileList],unsupported=selected.filter(file=>!supportedUploadFile(file));
   if(unsupported.length)showInfoNotice('지원하지 않는 파일',previewUiText(`${unsupported.map(file=>file.name).join(', ')} 파일은 삽입하지 않았습니다.`,`Not inserted: ${unsupported.map(file=>file.name).join(', ')}.`));
   for(const file of selected.filter(supportedUploadFile)){
+    enterPaneContext();
     const sourceBefore=els.editor.value;
     if(!mdExt.test(file.name)&&!imageExt.test(file.name)){const path=pathOf(file);if(path){state.assets.set(path,file);state.assetRoots[path]='기타 파일'}}
-    if(imageExt.test(file.name))await insertImageAsset(file);
+    if(imageExt.test(file.name)){if(captureInsertionContext().kind==='preview')insertImageFiles([file]);else await insertImageAsset(file)}
     else if(/\.(?:csv|tsv)$/i.test(file.name))await insertDelimitedFile(file);
     else if(/\.xls(?:x|m)?$/i.test(file.name))await showSheetInsertDialog(file);
     else if(/\.html?$/i.test(file.name))await insertHtmlAsset(file);
@@ -26109,11 +26146,12 @@ async function insertFilesIntoDocument(fileList){
       // QA compatibility marker for the former text-file fallback:
       // payload={text:fencedCodeMarkdown(source,'plaintext'),language:'plaintext'}
       if(!payload){showInfoNotice('파일 삽입','이 파일은 본문에 직접 삽입할 수 없습니다. 파일 목록에만 보관했습니다.');continue}
-      replaceSelectionWithBlock(payload.text);
+      insertBlockHere(payload.text);
     }
     // Nothing was inserted: the dialog was cancelled or the file is list-only.
+    enterPaneContext();
     const inserted=els.editor.value;
-    if(inserted===sourceBefore)continue;
+    if(inserted===sourceBefore||state.lastInsertionSurface==='preview')continue;
     replaceSelection('\n\n');
     // The spacing belongs to the insertion, so one undo removes both.
     if(state.history.length>2&&state.history.at(-2)===inserted)state.history.splice(-2,1);
@@ -26280,15 +26318,11 @@ async function saveShortcutAsFormat(format){
   }
 }
 async function shortcutSaveResult(){
+  leavePaneContext();
   if(state.mode==='edit'){
     if(!requireSavableDocument())return;
     const active=activeEditDocument();
-    if(active.pane==='primary'&&(previewSyncTimer||previewSyncIdle))syncFromPreview();
-    else if(active.pane==='secondary'&&documentSplitState.secondaryView!=='md'&&documentSplitState.secondaryTimer){
-      clearTimeout(documentSplitState.secondaryTimer);documentSplitState.secondaryTimer=0;
-      const source=previewSource(els.secondaryPreview,els.secondaryEditor.value);
-      active.file.text=source;active.editor.value=source;commitSecondaryHistory(active.file);
-    }
+    flushPreviewEdits(active.pane==='secondary');
     let format=localStorage.getItem(SHORTCUT_SAVE_FORMAT_KEY);
     if(!['md','pdf','docx','hwpx'].includes(format))format=await showShortcutSaveFormatDialog();
     if(format)return saveShortcutAsFormat(format);
