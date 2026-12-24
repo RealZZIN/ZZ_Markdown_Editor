@@ -2907,9 +2907,12 @@ body.document-page-view .preview :is(h1,h2,h3,h4,h5,h6,blockquote,pre,.code-bloc
 /* A page break shows as the desk between two sheets. */
 body.document-page-view .preview > .zz-page-break { height:24px;margin:calc(var(--margin-bottom,96px) * .75) calc(var(--margin-right,72px) * -1) calc(var(--margin-top,96px) * .75) calc(var(--margin-left,72px) * -1);border:0;background:var(--s1); }
 body.document-page-view .preview > .zz-page-break > span { top:50%; }
-/* Paged: every sheet is separate, so a manual break needs no mark of its own. */
-body.document-page-view .document-pane.is-paged .preview .zz-page-break { width:0;min-width:0!important;height:0;margin:0!important;background:none; }
-body.document-page-view .document-pane.is-paged .preview .zz-page-break > span { visibility:hidden; }
+/* Paged: the mark sits right below the last content of the sheet, so the empty rest is explained. It takes no room. */
+body.document-page-view .document-pane.is-paged .preview .zz-page-break { height:0;margin:0!important;background:none; }
+body.document-page-view .document-pane.is-paged .preview .zz-page-break > span { inset:4px 0 auto;display:flex;align-items:center;gap:10px;transform:none;padding:0;border:0;border-radius:0;background:none;color:var(--t2);font-size:11px;line-height:16px; }
+body.document-page-view .document-pane.is-paged .preview .zz-page-break > span::before,
+body.document-page-view .document-pane.is-paged .preview .zz-page-break > span::after { content:'';flex:1;border-top:1px dashed var(--b1); }
+body.reading-mode .document-pane.is-paged .preview .zz-page-break > span { visibility:hidden; }
 body.document-page-view .document-pane.is-paged .preview img { max-height:calc((1123px - var(--margin-top,96px) - var(--margin-bottom,96px)) / var(--print-factor,1));object-fit:contain; }
 body.document-page-view .document-pane.is-paged.page-landscape .preview img { max-height:calc((792px - var(--margin-top,96px) - var(--margin-bottom,96px)) / var(--print-factor,1)); }
 body.document-page-view .document-pane.page-landscape #edit-split:not(.edit-md-only):not(.edit-preview-only),
