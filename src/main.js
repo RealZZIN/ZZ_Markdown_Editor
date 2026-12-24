@@ -6843,15 +6843,18 @@ function assignPreviewHeadingAnchors(root){
 function makeDocumentFoldButton(label){
   const button=document.createElement('button');
   button.type='button';button.className='document-fold-toggle';button.contentEditable='false';
-  button.setAttribute('aria-expanded','true');button.setAttribute('aria-label',label);button.title=label;
+  button.setAttribute('aria-expanded','true');button.setAttribute('aria-label',label);
   button.innerHTML='<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 6.5 8 10l3.5-3.5"/></svg>';
   return button;
 }
-function applyDocumentFolding(root){
-  if(!root)return;
+function clearDocumentFolding(root){
   root.querySelectorAll('.document-fold-toggle').forEach(button=>button.remove());
   root.querySelectorAll('.document-fold-body').forEach(body=>body.replaceWith(...body.childNodes));
   root.querySelectorAll('.zz-page-break[hidden]').forEach(pageBreak=>pageBreak.hidden=false);
+}
+function applyDocumentFolding(root){
+  if(!root)return;
+  clearDocumentFolding(root);
   const secondary=root===els.secondaryPreview;
   const headingState=secondary?documentFoldState.secondaryHeading:documentFoldState.primaryHeading;
   const dividerState=secondary?documentFoldState.secondaryDivider:documentFoldState.primaryDivider;
@@ -18221,15 +18224,17 @@ function pageBreakSourceEdit(text,blockIndex,markIndex=-1){
 function applyPageBreakToSource(preview,block,mark=null,item=null){
   const secondary=preview===els.secondaryPreview,editor=secondary?els.secondaryEditor:els.editor;
   const node=mark||block;
-  if(node?.parentElement!==preview)return false;
   if(!secondary&&(state.editingPreview||previewSyncTimer||previewSyncIdle))syncFromPreview();
+  // Blocks are counted without the boxes and arrows of folding.
+  clearDocumentFolding(preview);
+  if(node?.parentElement!==preview){applyDocumentFolding(preview);return false}
   const children=[...preview.children];
   let edit=null;
   try{
     if(item)edit=listBreakSourceEdit(editor.value,children.indexOf(block),[...block.children].indexOf(item)+1);
     else edit=mark&&listJoinSourceEdit(editor.value,children.indexOf(mark))||pageBreakSourceEdit(editor.value,children.indexOf(block),mark?children.indexOf(mark):-1);
   }catch(error){console.error('Page break mapping failed',error)}
-  if(!edit)return false;
+  if(!edit){applyDocumentFolding(preview);return false}
   if(secondary)commitSecondaryHistory();else pushHistory(true);
   const top=editor.scrollTop;
   editor.setRangeText(edit.insert,edit.start,edit.end,'preserve');editor.scrollTop=top;
@@ -18246,7 +18251,7 @@ function insertPreviewBlockBelow(html){
     anchor=index>=0?els.preview.childNodes[index]:null;
   }else{
     if(anchor.nodeType!==Node.ELEMENT_NODE)anchor=anchor.parentNode;
-    while(anchor&&anchor.parentNode!==els.preview)anchor=anchor.parentNode;
+    while(anchor&&anchor.parentNode!==els.preview&&!anchor.parentNode?.matches?.('.document-fold-body'))anchor=anchor.parentNode;
   }
   const template=document.createElement('template');
   template.innerHTML=html;
@@ -18254,9 +18259,10 @@ function insertPreviewBlockBelow(html){
   if(!inserted.length)return false;
   if(html===pageBreakHtml()&&anchor?.nodeType===Node.ELEMENT_NODE&&applyPageBreakToSource(els.preview,anchor))return true;
   pushHistory(true);
-  if(anchor&&anchor.parentNode===els.preview)anchor.after(template.content);
+  if(anchor?.parentNode&&els.preview.contains(anchor))anchor.after(template.content);
   else els.preview.appendChild(template.content);
   enhancePreviewRoots(inserted);
+  if(headingFoldEnabled||dividerFoldEnabled)applyDocumentFolding(els.preview);
   const insertion=document.createRange();
   insertion.setStartAfter(inserted[inserted.length-1]);
   insertion.collapse(true);
@@ -21404,7 +21410,7 @@ optionSearch.addEventListener('input',()=>filterOptions(optionSearch.value));
 const optionPreviewExamples={
   'enable-document-page-view':{title:'페이지 보기',body:'<div class="option-live-demo"><small>편집 내용은 그대로 두고 미리보기만 종이 문서처럼 표시합니다. 용지 방향·여백·단은 MD 파일에도 저장되며, 다른 Markdown 앱에서는 표시되지 않습니다.</small><div class="option-page-layout-demo"><i></i><section><b>문서 제목</b><span></span><span></span><span></span></section></div></div>'},
   'enable-document-page-guides':{title:'장 단위로 나누기',body:'<div class="option-live-demo"><small>한 장에 다 들어가지 않는 문단, 이미지, 표의 행을 다음 장으로 옮깁니다.</small><div class="option-paged-demo"><section><span></span><span></span><span></span><b></b></section><section><b></b><span></span><span></span></section></div></div>'},
-  'enable-page-break-hover':{title:'장 나누기 버튼 표시',body:'<div class="option-live-demo"><small>버튼을 누르면 그 아래 내용이 새 장에서 시작합니다. 나눈 자리에 다시 마우스를 올리면 해제할 수 있습니다.</small><div class="option-break-demo"><span></span><span></span><i>장 나누기</i><span></span><span></span></div></div>'},
+  'enable-page-break-hover':{title:'장 나누기 버튼 표시',body:'<div class="option-live-demo"><small>버튼을 누르면 그 아래 내용이 새 장에서 시작합니다. 나눈 자리에 다시 마우스를 올리면 해제할 수 있습니다.</small><div class="option-break-demo"><section><span></span><span></span><span></span></section><section><span></span><span></span><span></span></section><i>장 나누기</i><u></u></div></div>'},
   'document-page-orientation':{title:'용지 방향',body:'<div class="option-live-demo"><small>세로는 일반 문서, 가로는 표와 넓은 내용에 적합합니다. 가로 방향에서 분할 보기는 편집과 보기를 위아래로 놓습니다.</small><div class="option-orientation-demo"><section><span></span><span></span><span></span></section><div><b>세로</b><b>가로</b></div></div></div>'},
   'document-page-margin':{title:'여백',body:'<div class="option-live-demo"><small>종이 가장자리와 내용 사이의 간격을 정합니다. PDF에도 같게 적용됩니다.</small><div class="option-margin-demo"><section><span></span></section><div><b>좁게</b><b>넓게</b></div></div></div>'},
   'document-page-columns':{title:'본문 단',body:'<div class="option-live-demo"><small>페이지 본문을 1~4개의 세로 단으로 나눕니다.</small><div class="option-columns-demo"><section><span></span><span></span><span></span><span></span></section><div><b>1단</b><b>2단</b><b>3단</b><b>4단</b></div></div></div>'},
@@ -21713,6 +21719,7 @@ pageBreakHover.firstElementChild.onclick=()=>{
     }
     target.block.insertAdjacentHTML('afterend',pageBreakHtml());
   }
+  applyDocumentFolding(target.preview);
   if(secondary)els.secondaryPreview.dispatchEvent(new Event('input',{bubbles:true}));
   else{syncFromPreview();pushHistory(true)}
 };
