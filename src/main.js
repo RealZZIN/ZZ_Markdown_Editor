@@ -11755,7 +11755,7 @@ function showNewDocumentStudio(){
     const file=templateFile.files?.[0];templateFile.value='';if(!file)return;
     if(!/\.(?:md|markdown)$/i.test(file.name)){showInfoNotice('업로드할 수 없음','MD 파일만 커스텀 템플릿으로 추가할 수 있습니다.');return}
     if(file.size>1024*1024){showInfoNotice('파일이 너무 큽니다','커스텀 템플릿은 1MB 이하의 MD 파일을 사용해 주세요.');return}
-    const body=await readText(file),base=file.name.replace(/\.(?:md|markdown)$/i,'').trim()||previewUiText('커스텀 템플릿','Custom template'),details=await askCustomTemplateDetails(base);
+    const body=takePageSyntax(await readText(file)).text,base=file.name.replace(/\.(?:md|markdown)$/i,'').trim()||previewUiText('커스텀 템플릿','Custom template'),details=await askCustomTemplateDetails(base);
     if(!details)return;
     const template={id:`custom-${Date.now()}-${Math.random().toString(36).slice(2,7)}`,category:'custom',custom:true,folderId:'',title:details.title,description:details.description,icon:'M',body:()=>body};
     templates.push(template);saveCustomNewDocumentTemplates(templates);selected=template;category='custom';query='';wrap.querySelector('[data-template-search]').value='';wrap.querySelectorAll('[data-template-category]').forEach(item=>item.classList.toggle('active',item.dataset.templateCategory==='custom'));render();
@@ -21272,7 +21272,7 @@ const pageLayoutPanelHtml=`
   <div class="page-layout-panel-head"><small id="page-layout-target"></small></div>
   <label title="문서 내용을 종이 크기의 페이지로 보여줍니다."><span><b>페이지 보기</b><small>종이 크기와 여백을 표시합니다.</small></span><input type="checkbox" id="enable-document-page-view"></label>
   <label><span><b>용지 방향</b><small>가로에서는 분할 화면을 위아래로 배치합니다.</small></span><select id="document-page-orientation" aria-label="용지 방향"><option value="portrait">세로</option><option value="landscape">가로</option></select></label>
-  <label><span><b>여백</b><small>종이 네 면의 간격입니다. (mm)</small></span><select id="document-page-margin" aria-label="여백"><option value="default">기본</option><option value="very-narrow">매우 좁게</option><option value="narrow">좁게</option><option value="wide">넓게</option><option value="custom">직접 입력</option></select></label>
+  <label><span><b>여백</b><small>종이 네 면의 간격입니다. (mm)</small></span><select id="document-page-margin" aria-label="여백"><option value="very-narrow">매우 좁게</option><option value="narrow">좁게</option><option value="default">기본</option><option value="wide">넓게</option><option value="custom">직접 입력</option></select></label>
   <div class="page-margin-custom" hidden><p>${PAGE_MARGIN_SIDES.map(side=>`<span>${PAGE_MARGIN_NAMES[side]}</span> <b data-side="${side}"></b>`).join('<i> · </i>')}</p><button type="button">수정</button></div>
   <div class="page-layout-panel-sep"></div>
   <label><span><b>장 단위로 나누기</b><small>넘치는 내용을 다음 장으로 옮깁니다. PDF도 같게 나뉩니다. 1단에서 사용할 수 있습니다.</small></span><input type="checkbox" id="enable-document-page-guides"></label>
@@ -21658,7 +21658,22 @@ pageBreakHover.firstElementChild.onclick=()=>{
 };
 $('enable-heading-fold').checked=headingFoldEnabled;
 $('enable-divider-fold').checked=dividerFoldEnabled;
-$('enable-document-page-view').onchange=e=>{documentPageViewEnabled=e.target.checked;if(documentPageViewEnabled)[els.secondaryPreview,els.preview].forEach(preview=>fitDocumentPaper(preview,true));applyDocumentPageView();paginateAllPreviews()};
+// Margins typed before the page view was turned off, offered again for "직접 입력".
+const typedPageMargins=new WeakMap();
+$('enable-document-page-view').onchange=e=>{
+  documentPageViewEnabled=e.target.checked;
+  // Turning the page view off returns the open documents to the default margins.
+  if(!documentPageViewEnabled){
+    [state.files[state.active],documentSplitState.secondaryFile].forEach(file=>{
+      if(!file?.pageMargin)return;
+      if(file.pageMargin.preset==='custom')typedPageMargins.set(file,file.pageMargin);
+      file.pageMargin=undefined;
+    });
+    applyDocumentPageLayout();scheduleWorkspaceSave();
+  }
+  if(documentPageViewEnabled)[els.secondaryPreview,els.preview].forEach(preview=>fitDocumentPaper(preview,true));
+  applyDocumentPageView();paginateAllPreviews();
+};
 $('document-page-orientation').onchange=e=>setActiveDocumentPageSetting('pageOrientation',e.target.value==='landscape'?'landscape':'portrait');
 // The four sides around a small sheet that shows them. A changed side applies at once.
 let pageMarginsLinked=false;
@@ -21694,7 +21709,7 @@ function showPageMarginDialog(){
   const reset=()=>{
     Object.assign(margin,PAGE_MARGIN_PRESETS.default);ratios={...margin};applied=JSON.stringify(margin);
     inputs.forEach(input=>input.value=pageMarginText(margin[input.dataset.pageMargin]));
-    draw();file.pageMargin=undefined;applyDocumentPageLayout();scheduleWorkspaceSave();
+    draw();file.pageMargin=undefined;typedPageMargins.delete(file);applyDocumentPageLayout();scheduleWorkspaceSave();
   };
   let restorePanel=()=>{};
   const close=()=>{apply();wrap.remove();restorePanel();(file.pageMargin?document.querySelector('.page-margin-custom button'):$('document-page-margin'))?.focus()};
@@ -21722,8 +21737,8 @@ function showPageMarginDialog(){
   inputs[0].select();
 }
 $('document-page-margin').onchange=e=>{
-  const preset=e.target.value;
-  setActiveDocumentPageSetting('pageMargin',preset==='default'?undefined:preset==='custom'?{preset,...documentPageSettings(activePageSettingsFile()).margin}:{preset});
+  const preset=e.target.value,file=activePageSettingsFile(),typed=!file?.pageMargin&&typedPageMargins.get(file);
+  setActiveDocumentPageSetting('pageMargin',preset==='default'?undefined:preset==='custom'?{...documentPageSettings(typed?{pageMargin:typed}:file).margin,preset}:{preset});
   if(preset==='custom')showPageMarginDialog();
 };
 document.querySelector('.page-margin-custom button').onclick=showPageMarginDialog;
