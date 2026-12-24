@@ -21500,7 +21500,8 @@ function showPageMarginDialog(){
     if(applied===JSON.stringify(margin))return;
     applied=JSON.stringify(margin);file.pageMargin={preset:'custom',...margin};applyDocumentPageLayout();scheduleWorkspaceSave();
   };
-  const close=()=>{apply();wrap.remove();document.querySelector('.page-margin-custom button')?.focus()};
+  let restorePanel=()=>{};
+  const close=()=>{apply();wrap.remove();restorePanel();document.querySelector('.page-margin-custom button')?.focus()};
   wrap.addEventListener('input',event=>{if(inputs.includes(event.target))change(event.target)});
   wrap.addEventListener('change',event=>{
     if(inputs.includes(event.target))return apply();
@@ -21510,10 +21511,17 @@ function showPageMarginDialog(){
   wrap.addEventListener('click',event=>{event.stopPropagation();if(event.target===wrap||event.target.closest('[data-page-margin-close]'))close()});
   wrap.addEventListener('keydown',event=>{if(event.key==='Escape'){event.preventDefault();event.stopPropagation();close()}else if(event.key==='Enter'&&inputs.includes(event.target))apply()});
   draw();document.body.appendChild(wrap);
-  // Beside the page settings when there is room, so neither covers the other.
-  const card=wrap.firstElementChild,panel=$('page-layout-panel').getBoundingClientRect(),width=card.offsetWidth;
-  const left=panel.left-width-8>=8?panel.left-width-8:panel.right+width+16<=innerWidth?panel.right+8:null;
-  if(panel.width&&left!==null)Object.assign(card.style,{position:'fixed',left:`${left}px`,top:`${Math.max(8,Math.min(panel.top,innerHeight-card.offsetHeight-8))}px`});
+  // To the right of the page settings, which move aside while this is open if
+  // the window has no room for both.
+  const card=wrap.firstElementChild,panel=$('page-layout-panel'),box=panel.getBoundingClientRect(),width=card.offsetWidth;
+  if(box.width&&box.width+width+24<=innerWidth){
+    const left=Math.min(box.left,innerWidth-width-box.width-16);
+    if(left<box.left){
+      const before=panel.style.left;
+      panel.style.left=`${left}px`;restorePanel=()=>{panel.style.left=before};
+    }
+    Object.assign(card.style,{position:'fixed',left:`${left+box.width+8}px`,top:`${Math.max(8,Math.min(box.top,innerHeight-card.offsetHeight-8))}px`});
+  }
   if(uiLanguage!=='ko')translateUi(wrap);
   inputs[0].select();
 }

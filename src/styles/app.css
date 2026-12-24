@@ -2866,7 +2866,9 @@ textarea {
 .preview h3 { font-size: 1.1em; font-weight: 700; margin: 1.2em 0 .35em; }
 .preview h4, .preview h5 { font-weight: 600; margin: 1em 0 .3em; }
 .reading-mode #format-tools,.reading-mode #ribbon-toggle,.reading-mode #mobile-format-toggle { display:none!important; }
-.reading-mode-toggle { margin-right:4px;border:1px solid var(--b1);color:var(--t1);font-weight:600; }
+.mode-tools[data-tools="edit"]:not([hidden]) { flex:1 0 auto; }
+/* Stays in view when a narrow window makes the toolbar scroll. */
+.reading-mode-toggle { position:sticky;right:0;z-index:1;margin-left:auto;background:linear-gradient(var(--s1),var(--s1)),var(--bg);border:1px solid var(--b1);color:var(--t1);font-weight:600; }
 .reading-mode-toggle > svg { width:15px;height:15px;flex:none; }
 .reading-mode .reading-mode-toggle { border-color:var(--accent);background:var(--accent);color:var(--on-accent); }
 .reading-mode .preview { cursor:default;user-select:text; }
@@ -6114,6 +6116,10 @@ body.dark .cp-swatch { border-color: rgba(255,255,255,.18); }
   .menu-right .ribbon-toggle svg { width:16px;height:16px; }
   .menu-right .ribbon-toggle:hover { background:var(--s1); }
   .menu-right > .ribbon-toggle { display:none!important; }
+  /* The toolbar scrolls sideways here, so reading stays beside the view buttons. */
+  .mode-tools[data-tools="edit"]:not([hidden]) { flex:0 0 auto; }
+  .mode-tools > .theme { order:-2; }
+  .mode-tools > .reading-mode-toggle { position:static;order:-1;margin:0 4px 0 0; }
   .toolbar .mobile-format-toggle { display:inline-flex;width:30px;height:34px;margin-left:auto;border:0;border-radius:0;flex:0 0 30px; }
   .toolbar .mobile-format-toggle svg { width:16px;height:16px; }
   .app.mobile-theme-collapsed .menu-right .theme-help,
