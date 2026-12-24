@@ -1533,13 +1533,16 @@ function documentZoomValue(file){return Math.max(50,Math.min(200,Number(file?.do
 const documentZoomFrames={primary:0,secondary:0};
 const documentZoomRestoreFrames={primary:0,secondary:0};
 const documentZoomScrollRatios={primary:0,secondary:0};
+// The PDF scale: below 1 the text gets smaller on the same paper, so for layout
+// the paper is that much larger. Set only while the PDF pages are measured.
+function paperPrintFactor(preview){return Number(preview.style.getPropertyValue('--print-factor'))||1}
 // Paper keeps its A4 layout width (96dpi) and is scaled down to the pane, so
 // portrait and landscape differ and lines wrap the same at every pane size.
 function fitDocumentPaper(preview,turningOn=false){
   // Only page view reads these values, and writing them restyles the whole document.
   if(!turningOn&&!document.body.classList.contains('document-page-view')||!preview?.clientWidth)return;
   const width=preview.clientWidth;
-  const paper=preview.closest('.document-pane.page-landscape')?1123:794;
+  const paper=(preview.closest('.document-pane.page-landscape')?1123:794)/paperPrintFactor(preview);
   // Narrow (split) panes give less room to the gray margin around the paper.
   const edge=width<900?10:24;
   const fit=Math.min(1,Math.max(.2,(width-edge*2)/paper));
@@ -1646,8 +1649,8 @@ function paginatePreview(preview){
   clearPagedStyle(preview);
   const computed=getComputedStyle(preview),number=(name,fallback)=>Number.parseFloat(computed.getPropertyValue(name))||fallback;
   const landscape=pane.classList.contains('page-landscape');
-  const scale=number('--page-fit',1)*number('--document-zoom',1),under=number('--glass-under',0),edge=number('--paper-edge',24)+under;
-  const height=(landscape?1123*.7071:794*1.4142)*scale,margin=PAGE_MARGIN_Y*scale;
+  const scale=number('--page-fit',1)*number('--document-zoom',1),under=number('--glass-under',0),edge=number('--paper-edge',24)+under,paper=scale/paperPrintFactor(preview);
+  const height=(landscape?1123*.7071:794*1.4142)*paper,margin=PAGE_MARGIN_Y*paper;
   const box=preview.getBoundingClientRect(),offset=preview.scrollTop-box.top-preview.clientTop;
   const measure=element=>{const rect=element.getBoundingClientRect();return{top:rect.top+offset,bottom:rect.bottom+offset}};
   const blocks=pagedBlocks(preview);
@@ -12241,10 +12244,28 @@ function printCuts(lines,length,room){
 }
 // A paged preview already shows the sheets, so the PDF is built from the same
 // breaks instead of being paginated a second time.
-async function buildScreenPrintPages(preview,shouldCancel=null){
+async function buildScreenPrintPages(preview,printScale=100,shouldCancel=null){
+  const factor=printScaleValue(printScale)/100;
+  if(factor===1)return collectScreenPrintPages(preview,1,shouldCancel);
+  // Another scale breaks lines and sheets elsewhere. Lay the preview out that way
+  // and put it back within one task, so the change is never painted.
+  const pane=preview.closest('.document-pane'),zoom=pane.style.getPropertyValue('--document-zoom'),scrollTop=preview.scrollTop,scrollLeft=preview.scrollLeft;
+  preview.style.setProperty('--print-factor',String(factor));pane.style.setProperty('--document-zoom','1');
+  fitDocumentPaper(preview);
+  let collected;
+  try{collected=collectScreenPrintPages(preview,factor,shouldCancel)}
+  finally{
+    preview.style.removeProperty('--print-factor');
+    if(zoom)pane.style.setProperty('--document-zoom',zoom);else pane.style.removeProperty('--document-zoom');
+    fitDocumentPaper(preview);paginatePreview(preview);
+    preview.scrollTop=scrollTop;preview.scrollLeft=scrollLeft;
+  }
+  return collected;
+}
+async function collectScreenPrintPages(preview,factor,shouldCancel){
   paginatePreview(preview);
   const{pages,scale,landscape}=pagedLayouts.get(preview);
-  const paper=landscape?{width:1123,height:794}:{width:794,height:1123},room=paper.height-PAGE_MARGIN_Y*2;
+  const paper=landscape?{width:1123,height:794}:{width:794,height:1123},margin=PAGE_MARGIN_Y/factor,room=paper.height/factor-margin*2;
   const result=[];
   const clean=root=>{
     root.querySelectorAll('.line-gutter,.tbl-resize-handle,.tbl-row-resize-handle,.tbl-table-resize-handle,.img-resize-handle,.object-resize-handle,.block-move-handle,.form-move-handle,.document-fold-toggle,.table-filter-button').forEach(node=>node.remove());
@@ -12280,7 +12301,8 @@ async function buildScreenPrintPages(preview,shouldCancel=null){
     if(landscape)page.dataset.orientation='landscape';
     const area=document.createElement('div');
     area.className='print-screen-area';
-    area.style.width=`${paper.width-144}px`;
+    if(factor!==1)area.style.setProperty('--print-factor',String(factor));
+    area.style.width=`${(paper.width-144)/factor}px`;
     const body=document.createElement('article');
     body.className='preview print-screen-body';
     items.forEach(item=>body.appendChild(fragment(item)));
@@ -12290,7 +12312,7 @@ async function buildScreenPrintPages(preview,shouldCancel=null){
   };
   for(const sheet of pages){
     if(shouldCancel?.())return[];
-    const length=sheet.height/scale-PAGE_MARGIN_Y*2;
+    const length=sheet.height/scale-margin*2;
     if(length<=room+3){if(sheet.items.length)result.push(sheetElement(sheet.items,0,0))}
     else{
       // A block taller than the paper: cut between lines, never through one.
@@ -12301,7 +12323,7 @@ async function buildScreenPrintPages(preview,shouldCancel=null){
       });
       printCuts(lines,length,room).forEach(([offset,cut])=>result.push(sheetElement(sheet.items,offset,cut-offset)));
     }
-    if(result.length%4===0)await yieldPrintRender();
+    if(factor===1&&result.length%4===0)await yieldPrintRender();
   }
   return result;
 }
@@ -12513,7 +12535,7 @@ async function renderNupPrintSheets(source,scale,pagesPerSheet,target,pageCache=
     return arrangePagedPrintPages(pages,pagesPerSheet,target,cachedTotal,pageNumberSettings);
   }
   const live=source?._pagedSource||source;
-  const blockPages=previewIsPaged(live)?await buildScreenPrintPages(live,shouldCancel):await buildBlockPrintPages(source,scale,shouldCancel);
+  const blockPages=previewIsPaged(live)?await buildScreenPrintPages(live,scale,shouldCancel):await buildBlockPrintPages(source,scale,shouldCancel);
   if(shouldCancel?.())return 0;
   if(pageCache){
     if(pageCache.size>=5)pageCache.delete(pageCache.keys().next().value);
@@ -12709,11 +12731,7 @@ function showPrintScaleDialog(source){
     // large documents while keeping the final PDF preparation unchanged.
     article.querySelectorAll('.lazy-doc-section').forEach(renderLazyPreviewSection);
     normalizePrintClone(article);
-    if(previewIsPaged(source)){
-      // The sheets on screen fix the size, so there is no separate PDF scale.
-      article._pagedSource=source;
-      wrap.querySelector('#print-scale-input').closest('.print-setting-row').style.display='none';
-    }
+    if(previewIsPaged(source))article._pagedSource=source;
     const input=wrap.querySelector('#print-scale-input');
     const pagesSelect=wrap.querySelector('#print-pages-select');
     const pageNumberToggle=wrap.querySelector('[data-print-page-number]');

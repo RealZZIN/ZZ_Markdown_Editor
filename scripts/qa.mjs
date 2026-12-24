@@ -700,6 +700,7 @@ assert(mainSource.includes('writeContainerSources(preview,clone);')&&mainSource.
 assert(mainSource.includes('function updateGlassUnder(')&&styleSource.includes('.main.glass-under > .workspace::before')&&(mainSource.match(/glassUnder/g)||[]).length>10,'In glass mode the document must scroll beneath the bars, with scroll sync and line numbers taking that into account.');
 assert(mainSource.includes("columns:Number(file?.pageColumns)||1}")&&!mainSource.includes('documentPageColumns'),'A document without its own page settings must start with one column, not a leftover shared choice.');
 assert(styleSource.includes(':where(body.custom-theme) :where(input,textarea)::placeholder')&&!/body\.dark \.(?:brand:hover|file-item\.active) \{ color: #fff/.test(styleSource),'A custom theme must not fall back to grey placeholders or fixed white text.');
+assert(mainSource.includes('buildScreenPrintPages(live,scale,shouldCancel)')&&!/print-scale-input'\)\.closest/.test(mainSource),'The PDF scale must stay available and apply to paged documents.');
 auditSaveMenu(mainSource,indexSource);
 auditFormattingStability(mainSource,indexSource,styleSource);
 auditDomContracts(mainSource,indexSource);
