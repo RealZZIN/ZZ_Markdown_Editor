@@ -695,6 +695,8 @@ await auditLocales(mainSource,indexSource);
 assert(mainSource.includes("node.style.removeProperty('position')"),'Document styles must lose only a fixed position, not the whole style.');
 assert(mainSource.includes('function replaceSelectionWithBlock(')&&mainSource.includes('if(inserted===sourceBefore)continue;'),'Inserted files must not split a line, and a cancelled insertion must not edit the document.');
 assert(styleSource.includes('.preview :is(.modal-backdrop,'),'Document HTML can imitate or cover the application interface.');
+assert(mainSource.includes('const written=previewSource(els.preview,els.editor.value);')&&(mainSource.match(/previewSource\(els\.secondaryPreview,els\.secondaryEditor\.value\)/g)||[]).length===4,'Editing in a preview must keep the Markdown source of everything that was not edited.');
+assert(mainSource.includes('writeContainerSources(preview,clone);')&&mainSource.includes('diagram.dataset.mermaidSource=diagram.textContent;')&&mainSource.includes("block.dataset.guessedLanguage=''"),'Text typed in callouts, diagram code and unlabelled code must survive a preview edit.');
 auditSaveMenu(mainSource,indexSource);
 auditFormattingStability(mainSource,indexSource,styleSource);
 auditDomContracts(mainSource,indexSource);

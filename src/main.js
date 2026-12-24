@@ -1,6 +1,7 @@
 import './vendor-runtime.js';
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import htmlFrameBridgeSource from './html-frame-bridge.js?raw';
+import {createSourceWriter} from './markdown-source.js';
 import {languageName,OTHER_LANGUAGES,browserLanguage,loadLanguage,localized,supportedLanguage} from './ui-locale.js';
 
 let documentExportModulePromise=null;
@@ -725,7 +726,9 @@ async function addFiles(files,{insertIntoDocument=true}={}){
   queuedPdfConversions.forEach(file=>extractPdf(file));
 }
 function resolveImage(src){if(/^(https?:|data:|blob:|#)/i.test(src))return src;const active=state.files[state.active];for(const k of imageKeysFor(src,active)){if(state.images[k])return state.images[k]}return src}
-function markdownImageSrc(src){const resolved=resolveImage(src.trim());return /^(https?:|data:|blob:|#)/i.test(resolved)?resolved:encodeURI(resolved)}
+// The path a document uses for an uploaded image that is shown from memory.
+const uploadedImagePaths=new Map();
+function markdownImageSrc(src){const resolved=resolveImage(src.trim());if(/^blob:/i.test(resolved)&&!/^blob:/i.test(src.trim()))uploadedImagePaths.set(resolved,src.trim());return /^(https?:|data:|blob:|#)/i.test(resolved)?resolved:encodeURI(resolved)}
 let enhancedMarkdownToken=0;
 function markdownToken(prefix,block=false){
   const id=`ZZ${prefix}${enhancedMarkdownToken++}TOKEN`;
@@ -1090,7 +1093,7 @@ function refreshZzTocSource(source){
     const headings=zzTocOrderedHeadings(parsed.length?parsed:zzLiveDocumentHeadings(attrs.depth||'2-4'),attrs.order);
     const numbered=/\bnumbered\b/i.test(attrsRaw)&&!/\bnumbered\s*=\s*(?:"?false"?|"?0"?)/i.test(attrsRaw);
     const body=zzTocMarkdown(headings,numbered)||`- ${zzTocEmptyText()}`;
-    const replacement=`<!-- zz:toc${attrsRaw} -->\n${body}\n<!-- /zz:toc -->`;
+    const replacement=`<!-- zz:toc${attrsRaw.trimEnd()} -->\n${body}\n<!-- /zz:toc -->`;
     if(replacement!==match[0])edits.push({start:match.index,end:match.index+match[0].length,replacement});
   }
   if(!edits.length)return{
@@ -2175,7 +2178,7 @@ function loadMermaidRuntime(){
 }
 function runMermaid(container){
   container.querySelectorAll('pre > code.language-mermaid').forEach(code=>{
-    const diagram=document.createElement('div');diagram.className='mermaid';diagram.textContent=code.textContent||'';
+    const diagram=document.createElement('div');diagram.className='mermaid';diagram.textContent=code.textContent||'';diagram.dataset.mermaidSource=diagram.textContent;
     code.parentElement.replaceWith(diagram);
   });
   const nodes=[...container.querySelectorAll('.mermaid:not([data-processed]):not([data-mermaid-pending])')];
@@ -2220,7 +2223,10 @@ function runHighlight(container){
       block.className='hljs';
       block.dataset.highlighted='yes';
     }else if(!block.dataset.highlighted){
+      // A guessed language colours the code but is not part of the document.
+      const guessed=!codeLanguage(block);
       hljs.highlightElement(block);
+      if(guessed)block.dataset.guessedLanguage='';
     }
     block.style.background='transparent';
     const pre=block.closest('pre');
@@ -2299,6 +2305,7 @@ function applyCodeLanguage(code,value,label){
   const text=code.textContent;
   code.replaceChildren(document.createTextNode(text));
   code.className=value?`language-${value}`:'';
+  code.removeAttribute('data-guessed-language');
   if(value)code.removeAttribute('data-code-language');
   else code.setAttribute('data-code-language','');
   code.removeAttribute('data-highlighted');
@@ -3883,8 +3890,10 @@ els.preview.addEventListener('input',e=>{
   }
   const title=e.target.closest?.('[data-unique-title]');
   if(title)updateUniqueBlockTitleSource(title);
-  const sync=e.target.closest?.('.zz-sync-block[data-sync-id]');
-  if(sync){
+  // Typing reports the whole preview as its target, so the caret tells which block it was.
+  const caret=e.target===els.preview?window.getSelection()?.anchorNode:e.target;
+  const sync=(caret?.nodeType===Node.TEXT_NODE?caret.parentElement:caret)?.closest?.('.zz-sync-block[data-sync-id]');
+  if(sync&&els.preview.contains(sync)){
     const id=sync.dataset.syncId;
     const body=sync.querySelector('.zz-sync-body');
     if(!body)return;
@@ -3893,7 +3902,6 @@ els.preview.addEventListener('input',e=>{
       if(peer.dataset.syncId!==id)return;
       const peerBody=peer.querySelector('.zz-sync-body');
       if(peer!==sync&&peerBody)peerBody.innerHTML=content;
-      peer.dataset.syncSource=encodeURIComponent(`<!-- zz:sync id="${id.replace(/"/g,'&quot;')}" -->\n${content}\n<!-- /zz:sync -->`);
     });
   }
 });
@@ -4629,7 +4637,10 @@ function preserveTableGeometry(table){
   if(!table.style.width)table.style.width=`${Math.round(tableWidth)}px`;
   table.style.tableLayout='fixed';
   cells.forEach((cell,index)=>{
-    if(!cell.style.width&&widths[index])cell.style.width=`${(widths[index]/tableWidth*100).toFixed(4)}%`;
+    if(!cell.style.width&&widths[index]){
+      cell.style.width=`${(widths[index]/tableWidth*100).toFixed(4)}%`;
+      cell.dataset.heldWidth=cell.style.width;
+    }
   });
   return true;
 }
@@ -9452,13 +9463,20 @@ function cleanPreviewHtml(root,{preserveMath=false}={}){
   });
   root.querySelectorAll('mark.obsidian-highlight').forEach(mark=>mark.replaceWith(document.createTextNode(`==${mark.textContent||''}==`)));
   root.querySelectorAll('.block-move-handle,.form-move-handle,.code-head,.object-resize-handle').forEach(el=>el.remove());
+  // A drawn diagram goes back to the code it was drawn from.
+  root.querySelectorAll('.mermaid[data-mermaid-source]').forEach(diagram=>{
+    const pre=document.createElement('pre'),code=document.createElement('code');
+    code.className='language-mermaid';code.textContent=diagram.dataset.mermaidSource;
+    pre.appendChild(code);diagram.replaceWith(pre);
+  });
   root.querySelectorAll('.code-block').forEach(wrap=>{
     const pre=wrap.querySelector(':scope > pre');
     if(pre)wrap.replaceWith(pre);
   });
   root.querySelectorAll('pre code').forEach(code=>{
     const explicitNone=code.hasAttribute('data-code-language')&&!code.dataset.codeLanguage;
-    const language=explicitNone?'':([...code.classList].find(name=>name.startsWith('language-'))||'');
+    const language=explicitNone||code.hasAttribute('data-guessed-language')?'':([...code.classList].find(name=>name.startsWith('language-'))||'');
+    code.removeAttribute('data-guessed-language');
     const text=code.textContent.replace(/\u200b/g,'');
     code.replaceChildren(document.createTextNode(text));
     if(language)code.className=language;
@@ -9505,6 +9523,7 @@ function cleanPreviewHtml(root,{preserveMath=false}={}){
     if(!img.getAttribute('style'))img.removeAttribute('style');
     if(!img.className)img.removeAttribute('class');
   });
+  root.querySelectorAll('[data-held-width]').forEach(cell=>cell.removeAttribute('data-held-width'));
   root.querySelectorAll('table').forEach(table=>{
     table.classList.remove('table-selected','table-cell-range-active','moving-element','move-drop-before','move-drop-after');
     table.removeAttribute('aria-selected');
@@ -9531,18 +9550,102 @@ function cleanPreviewHtml(root,{preserveMath=false}={}){
 }
 // Imported sheets are long; keep one row per line so the Markdown pane stays readable.
 function sheetTableSource(node){return node.outerHTML.replace(/(<tbody[^>]*>|<\/tr>|<\/colgroup>)(?!\n)/g,'$1\n')}
-function serializePreviewHtml(root){
+function serializePreviewBlocks(root){
   return [...root.childNodes]
     .filter(node=>node.nodeType!==Node.TEXT_NODE||node.textContent.trim())
     .map(node=>{
       if(node.nodeType===Node.ELEMENT_NODE&&node.matches('template[data-preview-raw-source]')){
         try{return decodeURIComponent(node.dataset.previewRawSource)}catch{return''}
       }
+      if(node.nodeType===Node.COMMENT_NODE)return`<!--${node.data}-->`;
       if(node.nodeType!==Node.ELEMENT_NODE)return htmlEsc(node.textContent);
       return node.matches('table[data-source-file],.sheet-table-scroll')?sheetTableSource(node):node.outerHTML;
-    })
-    .join('\n\n')
-    .trim();
+    });
+}
+function serializePreviewHtml(root){return serializePreviewBlocks(root).join('\n\n').trim()}
+const inertDocument=document.implementation.createHTMLDocument('');
+// Tables without a size of their own get one on screen, and typing in a cell
+// holds the columns still. Neither is a choice made for the document, so a
+// table with no other formatting is written without them.
+function dropScreenTableSize(root){
+  // Resize handles are anchored to their cells this way.
+  root.querySelectorAll('tr[style*="position"],th[style*="position"],td[style*="position"]').forEach(part=>{
+    if(part.style.position==='relative')part.style.removeProperty('position');
+    if(!part.style.length)part.removeAttribute('style');
+  });
+  root.querySelectorAll('table[style]').forEach(table=>{
+    const held=[...table.querySelectorAll('[data-held-width]')].filter(cell=>cell.closest('table')===table),{style}=table;
+    if(style.width!=='100%'||style.minWidth!=='520px'||!['auto','fixed'].includes(style.tableLayout)||style.tableLayout==='fixed'&&!held.length)return;
+    if(held.length&&(style.length!==3||held.some(cell=>cell.style.length!==1||cell.style.width!==cell.dataset.heldWidth)||[...table.querySelectorAll('[style]')].some(node=>!held.includes(node)&&!node.matches('[class*="resize-handle"]'))))return;
+    ['table-layout','width','min-width'].forEach(name=>style.removeProperty(name));
+    [table,...held].forEach(node=>{if(node!==table)node.style.removeProperty('width');if(!node.style.length)node.removeAttribute('style')});
+  });
+}
+// Memory addresses of images mean nothing in a saved document.
+function restoreImagePaths(root){
+  root.querySelectorAll('img[src^="blob:"]').forEach(image=>{
+    const path=uploadedImagePaths.get(image.getAttribute('src'));
+    if(path&&!image.dataset.assetPath)image.setAttribute('src',path);
+  });
+}
+// What the preview would hold for this source, without loading its images.
+function renderedSourceBlocks(text){
+  const holder=inertDocument.createElement('div');
+  holder.innerHTML=markdownHtml(normalizeTableSourceForPreview(text));
+  normalizeTableCellInlineBlocks(holder);
+  dropScreenTableSize(holder);restoreImagePaths(holder);cleanPreviewHtml(holder);
+  return serializePreviewBlocks(holder);
+}
+const previewSourceWriters=new WeakMap();
+// Blocks that carry their own source: where it is kept, which part of the
+// block shows it, and the lines around it.
+const SOURCE_CONTAINERS=[
+  {selector:'.zz-sync-block[data-sync-source]',key:'syncSource',body:':scope > .zz-sync-body',frame:/^(<!--[^>]*-->\n)([\s\S]*?)(\n<!--[^>]*-->)$/},
+  {selector:'.zz-lens[data-lens-source]',key:'lensSource',body:':scope > [data-panel="note"]',frame:/^(<!--[\s\S]*?-->\n)([\s\S]*?)(\n<!--\s*\/zz:lens\s*-->)$/},
+  {selector:'.obsidian-callout[data-callout-source]',key:'calloutSource',body:':scope > .obsidian-callout-body',frame:/^([^\n]*)([\s\S]*)()$/,quoted:true}
+];
+const SOURCE_CONTAINER_SELECTOR=SOURCE_CONTAINERS.map(kind=>kind.selector).join(',');
+const writtenContainers=new WeakMap();
+// Brings those sources up to date with what was typed inside the blocks.
+function writeContainerSources(preview,clone){
+  const shown=[...preview.querySelectorAll(SOURCE_CONTAINER_SELECTOR)];
+  // Inner blocks first, because outer ones include their source.
+  [...clone.querySelectorAll(SOURCE_CONTAINER_SELECTOR)].map((block,index)=>[block,shown[index]]).reverse().forEach(([block,live])=>{
+    if(block.closest('[data-embed-source]'))return;
+    const kind=SOURCE_CONTAINERS.find(({selector})=>block.matches(selector)),body=block.querySelector(kind.body);
+    const source=uniqueBlockSource(block),parts=source.match(kind.frame);
+    if(!body||!parts)return;
+    const html=body.innerHTML,last=writtenContainers.get(live);
+    if(last?.source===source&&last.html===html)return;
+    const writer=last?.writer||newSourceWriter();
+    const inner=kind.quoted?parts[2].replace(/^\n/,'').replace(/^>[^\S\n]?/gm,''):parts[2];
+    const edited=writeEditedSource(writer,body.cloneNode(true),inner);
+    let next=source;
+    if(edited!==inner)next=parts[1]+(kind.quoted?edited&&`\n${edited}`.replace(/\n(?=\n|$)/g,'\n>').replace(/\n(?!>(?:\n|$))/g,'\n> '):edited)+parts[3];
+    block.dataset[kind.key]=live.dataset[kind.key]=encodeURIComponent(next);
+    writtenContainers.set(live,{source:next,html,writer});
+  });
+}
+const newSourceWriter=()=>createSourceWriter({lex:text=>parser.lexer(text),renderBlocks:renderedSourceBlocks});
+// The source of a preview after editing it there. Everything that was not
+// edited keeps the Markdown it was written in.
+function previewSource(preview,source){
+  const clone=preview.cloneNode(true);
+  dropScreenTableSize(clone);restoreImagePaths(clone);
+  writeContainerSources(preview,clone);
+  let writer=previewSourceWriters.get(preview);
+  if(!writer)previewSourceWriters.set(preview,writer=newSourceWriter());
+  return writeEditedSource(writer,clone,source);
+}
+function writeEditedSource(writer,clone,source){
+  cleanPreviewHtml(clone);
+  if(!previewHasMeaningfulContent(clone))return'';
+  const blocks=serializePreviewBlocks(clone);
+  try{
+    const written=writer.write(source,blocks);
+    if(written!==null)return written;
+  }catch(error){console.error('Could not keep the Markdown source',error)}
+  return blocks.join('\n\n').trim();
 }
 function previewHasMeaningfulContent(root){
   const text=(root.textContent||'').replace(/[\u200b\u00a0]/g,'').trim();
@@ -9587,11 +9690,8 @@ function syncFromPreview({throwOnError=false}={}){
   if(colorCorrectEnabled)fixSpanColors(els.preview);
   state.editingPreview=true;
   try{
-    const clone=els.preview.cloneNode(true);
-    cleanPreviewHtml(clone);
-    const html=previewHasMeaningfulContent(clone)
-      ?refreshZzTocSource(serializePreviewHtml(clone)).text
-      :'';
+    const written=previewSource(els.preview,els.editor.value);
+    const html=written&&refreshZzTocSource(written).text;
     if(html===els.editor.value)return false;
     clearTimeout(editorRenderTimer);
     editorRenderTimer=null;
@@ -10347,8 +10447,7 @@ async function saveCurrent(){
   if(!secondary)refreshEditorTocBlocks();
   else if(documentSplitState.secondaryView!=='md'&&documentSplitState.secondaryTimer){
     clearTimeout(documentSplitState.secondaryTimer);documentSplitState.secondaryTimer=0;
-    const clone=els.secondaryPreview.cloneNode(true);cleanPreviewHtml(clone);
-    const source=previewHasMeaningfulContent(clone)?serializePreviewHtml(clone):'';
+    const source=previewSource(els.secondaryPreview,els.secondaryEditor.value);
     secondary.text=source;els.secondaryEditor.value=source;commitSecondaryHistory(secondary);
   }
   const file=secondary||state.files[state.active];
@@ -10467,8 +10566,7 @@ function flushOfficeExportEdits(){
   if(active.pane==='primary'&&(previewSyncTimer||previewSyncIdle))syncFromPreview();
   else if(active.pane==='secondary'&&documentSplitState.secondaryView!=='md'&&documentSplitState.secondaryTimer){
     clearTimeout(documentSplitState.secondaryTimer);documentSplitState.secondaryTimer=0;
-    const clone=els.secondaryPreview.cloneNode(true);cleanPreviewHtml(clone);
-    const source=previewHasMeaningfulContent(clone)?serializePreviewHtml(clone):'';
+    const source=previewSource(els.secondaryPreview,els.secondaryEditor.value);
     active.file.text=source;active.editor.value=source;commitSecondaryHistory(active.file);
   }
 }
@@ -14056,8 +14154,7 @@ els.secondaryPreview.addEventListener('input',()=>{
     // from overwriting a document selected immediately afterwards.
     if(file!==documentSplitState.secondaryFile||els.secondaryEditor.value!==editorBaseline)return;
     try{
-      const clone=els.secondaryPreview.cloneNode(true);cleanPreviewHtml(clone);
-      const source=previewHasMeaningfulContent(clone)?serializePreviewHtml(clone):'';
+      const source=previewSource(els.secondaryPreview,els.secondaryEditor.value);
       file.text=source;els.secondaryEditor.value=source;els.secondaryDocumentPane?.classList.toggle('is-empty-document',!source.trim());commitSecondaryHistory(file);scheduleWorkspaceSave();
     }catch(error){console.error('Secondary preview sync failed',error)}
   },220);
@@ -18652,6 +18749,12 @@ function preserveListExitTextStyle(source,target){
   const textNode=firstVisiblePreviewTextNode(source);
   const textComputed=textNode?getComputedStyle(textNode.parentElement):null;
   const blockComputed=getComputedStyle(source);
+  // Only formatting that was given to the list is carried over. What every item
+  // looks like in the current theme must not be written into the document.
+  const list=source.closest('ul,ol'),plainList=list?document.createElement(list.localName):null;
+  const plain=plainList?.appendChild(document.createElement('li'));
+  if(plainList)list.after(plainList);
+  const plainComputed=plain?getComputedStyle(plain):null;
   [
     'font-size','font-family','font-weight','font-style','line-height',
     'letter-spacing','word-spacing','text-decoration','text-transform','color',
@@ -18661,8 +18764,9 @@ function preserveListExitTextStyle(source,target){
     // Snapshot the value that was actually painted, not just the <li> value.
     const value=(property==='text-align'||property==='background-color'
       ?blockComputed:textComputed||blockComputed).getPropertyValue(property);
-    if(value)target.style.setProperty(property,value);
+    if(value&&value!==plainComputed?.getPropertyValue(property))target.style.setProperty(property,value);
   });
+  plainList?.remove();
 }
 function exitPopulatedPreviewListItem(item){
   const list=item?.parentElement;
@@ -25160,8 +25264,7 @@ async function shortcutSaveResult(){
     if(active.pane==='primary'&&(previewSyncTimer||previewSyncIdle))syncFromPreview();
     else if(active.pane==='secondary'&&documentSplitState.secondaryView!=='md'&&documentSplitState.secondaryTimer){
       clearTimeout(documentSplitState.secondaryTimer);documentSplitState.secondaryTimer=0;
-      const clone=els.secondaryPreview.cloneNode(true);cleanPreviewHtml(clone);
-      const source=previewHasMeaningfulContent(clone)?serializePreviewHtml(clone):'';
+      const source=previewSource(els.secondaryPreview,els.secondaryEditor.value);
       active.file.text=source;active.editor.value=source;commitSecondaryHistory(active.file);
     }
     let format=localStorage.getItem(SHORTCUT_SAVE_FORMAT_KEY);
