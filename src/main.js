@@ -1612,11 +1612,11 @@ function updateGlassUnder(){
   glassUnderFrame=0;
   const main=document.querySelector('.main'),split=$('document-split'),head=els.primaryDocumentPane?.querySelector('.document-pane-head');
   if(!main||!split||!head)return;
-  const active=glassEffectEnabled&&!matchMedia('(max-width: 860px)').matches&&head.offsetHeight>0&&!split.matches('.has-no-document,.has-empty-document')&&!split.querySelector('.document-pane:not([hidden]).is-empty-document');
+  const active=glassEffectEnabled&&!matchMedia('(max-width: 860px)').matches&&head.offsetHeight>0;
   const zoom=main.offsetHeight?main.getBoundingClientRect().height/main.offsetHeight:1;
   const bars=active?Math.round((head.getBoundingClientRect().bottom-main.getBoundingClientRect().top)/zoom+(parseFloat(getComputedStyle(els.primaryDocumentPane).rowGap)||0)):0;
   const labels=active?Math.max(0,...[...split.querySelectorAll('.document-pane:not([hidden]) .box-head')].map(label=>label.offsetHeight)):0;
-  const under=bars+labels;
+  const under=active?bars+labels+1:0;
   const panels=[...split.querySelectorAll('.editor-box,.preview-box,.secondary-editor-box,.secondary-preview-box')];
   const lower=panels.map(panel=>active&&panel.offsetHeight>0&&panel.getBoundingClientRect().top>panel.parentElement.getBoundingClientRect().top+20);
   panels.forEach((panel,index)=>panel.classList.toggle('glass-clear',lower[index]));
