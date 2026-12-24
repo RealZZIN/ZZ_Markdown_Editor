@@ -8941,6 +8941,7 @@ function renderConvertList(skipPreview=false){
 function renderHomeMergeList(){if(!els.homeMergeList)return;const checkedBefore=new Set([...els.homeMergeList.querySelectorAll('input:checked')].map(i=>i.value));const hadChecks=els.homeMergeList.querySelectorAll('input').length>0;els.homeMergeList.innerHTML='';if(state.homeMergeNotice){const note=document.createElement('div');note.className='muted';note.textContent=state.homeMergeNotice;els.homeMergeList.appendChild(note)}if(!state.files.length){const empty=document.createElement('div');empty.className='muted home-merge-empty';empty.textContent='왼쪽에서 MD 파일을 추가하면 여기에 표시됩니다.';els.homeMergeList.appendChild(empty);return}orderedMergeFiles().forEach(file=>{const i=state.files.indexOf(file),row=document.createElement('label');row.className='home-merge-item';row.innerHTML=`<input type="checkbox" ${!hadChecks||checkedBefore.has(String(i))?'checked':''} value="${i}"><span>${htmlEsc(file.displayName||file.name)}</span>`;els.homeMergeList.appendChild(row)})}
 function updateDocumentActionAvailability(){
   const hasDocument=state.active>=0&&!!state.files[state.active];
+  if(state.files.length)hideRecoveryToast();
   ['edit-close-doc','save-toggle'].forEach(id=>{
     const control=$(id);if(!control)return;
     control.disabled=!hasDocument;
@@ -10898,10 +10899,10 @@ function saveFloatingPanelPosition(panel,storageKey){
   const rect=panel.getBoundingClientRect();
   localStorage.setItem(storageKey,JSON.stringify({left:Math.round(rect.left),top:Math.round(rect.top)}));
 }
-function showFindReplaceDialog(){
+function showFindReplaceDialog({expanded=true}={}){
   if(!els.home.classList.contains('hidden'))return;
-  const existing=document.querySelector('.find-replace-panel');
-  if(existing){existing.querySelector('[data-find-field]')?.focus();return}
+  const existing=document.querySelector('.find-replace-panel:not(.form-insert-panel)');
+  if(existing){if(expanded)existing.dispatchEvent(new Event('find-expand'));existing.querySelector('[data-find-field]')?.focus();return}
   const findOnly=state.mode!=='edit';
   const sourceEditor=documentSplitState.activePane==='secondary'&&documentSplitState.secondaryFile?els.secondaryEditor:els.editor;
   const searchRoot=()=>activeFindPreview();
@@ -10910,28 +10911,25 @@ function showFindReplaceDialog(){
   panel.className='find-replace-panel'+(findOnly?' find-only':'');
   panel.dataset.findMode=state.mode;
   panel.setAttribute('role','dialog');
-  panel.setAttribute('aria-labelledby','find-replace-title');
-  panel.innerHTML=`<div class="find-replace-head" data-find-drag>
-      <strong id="find-replace-title">${findOnly?'찾기':'찾기 및 바꾸기'}</strong>
-      <button class="find-replace-close" type="button" data-find-action="close" aria-label="닫기">×</button>
+  panel.setAttribute('aria-label',findOnly?'찾기':'찾기 및 바꾸기');
+  panel.innerHTML=`<div class="find-replace-fields">
+      <button class="find-icon find-expand" type="button" data-find-action="expand" aria-label="${findOnly?'옵션':'찾기 및 바꾸기'}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"></path></svg></button>
+      <label class="find-field"><textarea rows="1" wrap="off" data-find-field autocomplete="off" spellcheck="false" placeholder="찾을 내용" aria-label="찾을 내용"></textarea><span class="find-replace-status" aria-live="polite"></span></label>
+      <div class="find-steps"><button class="find-icon" type="button" data-find-action="previous" aria-label="이전" title="이전"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 15 6-6 6 6"></path></svg></button><button class="find-icon" type="button" data-find-action="next" aria-label="다음 찾기" title="다음 찾기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg></button><button class="find-icon" type="button" data-find-action="close" aria-label="닫기" title="닫기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"></path></svg></button></div>
+      <small class="find-space-preview" data-find-space-preview></small>
     </div>
-    <div class="find-replace-body">
-    <div class="find-replace-fields">
-      <label>찾을 내용<textarea rows="1" wrap="off" data-find-field autocomplete="off" spellcheck="false"></textarea><small class="find-space-preview" data-find-space-preview></small></label>
-      ${findOnly?'':'<label>바꿀 내용<input type="text" data-replace-field autocomplete="off" spellcheck="false"><small class="find-space-preview" data-replace-space-preview></small></label>'}
-    </div>
-    <div class="find-replace-options">
-      <label class="find-option-toggle"><input type="checkbox" data-find-case><span>대소문자 구분</span></label>
-      <label class="find-option-toggle"><input type="checkbox" data-find-whole><span>단어 단위</span></label>
-      <label class="find-option-toggle"><input type="checkbox" data-find-spaces checked><span>${uiLanguage!=='ko'?localized('Include spaces'):'공백 포함'}</span></label>
-      <span class="find-replace-status"></span>
-    </div>
-    <div class="find-replace-actions">
-      <button class="tool" type="button" data-find-action="previous">이전</button>
-      <button class="tool primary" type="button" data-find-action="next">다음 찾기</button>
-      ${findOnly?'':'<span class="find-action-spacer"></span><button class="tool" type="button" data-find-action="replace">바꾸기</button><button class="tool" type="button" data-find-action="all">모두 바꾸기</button>'}
-    </div>
-  </div>`;
+    <div class="find-more"><div>
+      ${findOnly?'':'<label class="find-field"><input type="text" data-replace-field autocomplete="off" spellcheck="false" placeholder="바꿀 내용" aria-label="바꿀 내용"></label><small class="find-space-preview" data-replace-space-preview></small>'}
+      <div class="find-replace-options">
+        <label class="find-option-toggle"><input type="checkbox" data-find-case><span>대소문자 구분</span></label>
+        <label class="find-option-toggle"><input type="checkbox" data-find-whole><span>단어 단위</span></label>
+        <label class="find-option-toggle"><input type="checkbox" data-find-spaces checked><span>${uiLanguage!=='ko'?localized('Include spaces'):'공백 포함'}</span></label>
+      </div>
+      ${findOnly?'':'<div class="find-replace-actions"><button type="button" data-find-action="replace">바꾸기</button><button type="button" data-find-action="all">모두 바꾸기</button></div>'}
+    </div></div>`;
+  const setExpanded=open=>{panel.classList.toggle('is-expanded',open);panel.querySelector('.find-expand').setAttribute('aria-expanded',String(open));panel.querySelector('.find-more').inert=!open};
+  setExpanded(expanded);
+  panel.addEventListener('find-expand',()=>setExpanded(true));
   const find=panel.querySelector('[data-find-field]');
   const replacement=panel.querySelector('[data-replace-field]');
   panel.querySelectorAll('textarea,input').forEach(field=>{
@@ -11057,7 +11055,8 @@ function showFindReplaceDialog(){
   };
   panel.addEventListener('click',e=>{
     const action=e.target.closest('[data-find-action]')?.dataset.findAction;
-    if(action==='next')selectMatch(1);
+    if(action==='expand')setExpanded(!panel.classList.contains('is-expanded'));
+    else if(action==='next')selectMatch(1);
     else if(action==='previous')selectMatch(-1);
     else if(action==='replace')replaceCurrent();
     else if(action==='all')replaceAll();
@@ -11096,9 +11095,9 @@ function showFindReplaceDialog(){
   find.addEventListener('input',()=>showSpaces(find,panel.querySelector('[data-find-space-preview]')));
   replacement?.addEventListener('input',()=>{exposeFullFieldValue(replacement);showSpaces(replacement,panel.querySelector('[data-replace-space-preview]'))});
   panel.querySelectorAll('[data-find-case],[data-find-whole],[data-find-spaces]').forEach(input=>input.addEventListener('change',reset));
-  const drag=panel.querySelector('[data-find-drag]');
+  const drag=panel;
   drag.addEventListener('pointerdown',event=>{
-    if(event.target.closest('button'))return;
+    if(event.target.closest('button,label,input,textarea'))return;
     const rect=panel.getBoundingClientRect();
     const offsetX=event.clientX-rect.left,offsetY=event.clientY-rect.top;
     let moved=false;
@@ -11117,7 +11116,12 @@ function showFindReplaceDialog(){
   });
   document.addEventListener('keydown',onKey);
   document.body.appendChild(panel);
-  restoreFloatingPanelPosition(panel,'zz-find-replace-position-v1');
+  if(!restoreFloatingPanelPosition(panel,'zz-find-replace-position-v1')){
+    // Starts in the top right corner of the documents.
+    const area=(state.mode==='edit'?$('workspace'):searchRoot())?.getBoundingClientRect(),top=searchRoot()?.getBoundingClientRect().top;
+    panel.style.left=`${Math.max(8,Math.min(innerWidth-8,(area?.right||innerWidth)-24)-panel.offsetWidth)}px`;
+    panel.style.top=`${Math.max(8,Math.min(innerHeight-230,(top||120)+12))}px`;
+  }
   find.focus();
 }
 function showFontEnvironmentNoticeLegacy(){
@@ -13637,7 +13641,7 @@ $('document-split-search')?.addEventListener('input',()=>{
   clearTimeout(documentSplitSearchTimer);
   documentSplitSearchTimer=setTimeout(()=>{documentSplitSearchTimer=0;renderDocumentExtractorFileList()},90);
 });
-$('find-replace-toggle').onclick=showFindReplaceDialog;
+$('find-replace-toggle').onclick=()=>showFindReplaceDialog();
 function updateMergeToggleAll(){const btn=$('merge-toggle-all');if(!btn)return;reconcileMergeSelection();btn.textContent=state.files.length&&mergeSelectedKeys.size===state.files.length?'전체 해제':'전체 선택'}
 $('merge-toggle-all').onclick=()=>{reconcileMergeSelection();const shouldCheck=!(state.files.length&&mergeSelectedKeys.size===state.files.length);mergeSelectedKeys=shouldCheck?new Set(state.files.map(mergeOrderKey)):new Set();mergeSelectionInitialized=true;renderMergeList()};
 function updateConvertToggleAll(){const button=$('convert-toggle-all');if(!button)return;button.textContent=els.convertList.querySelector('input:checked')?'전체 해제':'전체 선택'}
@@ -22244,6 +22248,8 @@ function closeGuideModal(wrap){
 }
 const EN_TEXT={
   '내용을 선으로 나눕니다.':'Separates content with a line.','같은 문단에서 줄만 바꿉니다.':'Starts a new line in the same paragraph.','다음 내용을 새 장에서 시작합니다.':'Starts what follows on a new page.','다른 사람의 글을 옮겨 적습니다.':'Quotes someone else\'s words.','인용 안에 인용을 한 번 더 넣습니다.':'Places a quote inside a quote.','보충 설명을 문서 아래에 답니다.':'Adds a note at the end of the document.','글의 출처를 표시합니다.':'Shows where a statement comes from.','인용한 출처를 목록으로 모읍니다.':'Lists the sources you cited.','문장 안에 코드를 씁니다.':'Writes code within a sentence.','여러 줄의 코드를 넣습니다.':'Adds several lines of code.','순서 없이 항목을 나열합니다.':'Lists items in no set order.','번호를 붙여 항목을 나열합니다.':'Lists items with numbers.','제목을 모아 목차를 만듭니다.':'Builds a table of contents from headings.','같은 내용을 여러 곳에서 함께 고칩니다.':'Keeps the same content in step in several places.','다른 문서를 줄여서 보여 줍니다.':'Shows another document in small form.','중요한 내용을 눈에 띄게 표시합니다.':'Makes important content stand out.','다른 문서로 가는 링크를 넣습니다.':'Adds a link to another document.','다른 파일의 내용을 넣습니다.':'Places the content of another file here.','글자를 형광펜처럼 칠합니다.':'Colors text like a highlighter.','끝낸 일을 표시합니다.':'Marks what is done.','여러 개 중 하나를 고릅니다.':'Picks one of several choices.','목록을 펼쳐 하나를 고릅니다.':'Opens a list to pick one.','글을 직접 입력합니다.':'Lets you type in text.','누를 수 있는 단추를 넣습니다.':'Adds a button to press.',
+  '이어서 쓰기':'Continue','이 모습으로 되돌리기':'Restore this version','표시된 곳이 지금과 다릅니다.':'Marked parts differ from the current document.','지금':'Now',
+  '지금 보고 있는 문서입니다.':'This is the current document.',
   '옵션 분류':'Option categories','글쓰기':'Writing','화면':'Display','도구':'Tools','Markdown 창':'Markdown pane','누른 자리에서 바로 다음 줄로 넘어갑니다.':'Moves to the next line right where you press it.','미리보기에서 Markdown 쓰기':'Write Markdown in the preview','문법을 입력하면 바로 서식이 됩니다.':'What you type turns into formatting right away.','주소를 링크로 바꾸기':'Turn addresses into links','붙여넣은 주소를 누를 수 있게 만듭니다.':'Makes a pasted address clickable.','기호 안 공백 정리':'Tidy spaces inside symbols','잘못 들어간 공백 때문에 서식이 깨지지 않습니다.':'Stray spaces no longer break your formatting.','목록으로 바꿀 때 서식 확인':'Check formatting before making a list','색상이나 강조가 있으면 먼저 물어봅니다.':'Asks first when there is color or emphasis.','제목 1과 제목 2 아래에 선을 긋습니다.':'Draws a line below headings 1 and 2.','제목별 접기':'Fold by headings','다음 같은 단계 제목까지 접습니다.':'Folds up to the next heading of the same level.','구분선별 접기':'Fold by dividers','다음 구분선까지 접습니다.':'Folds up to the next divider.','글자색 보정':'Adjust text colors','배경에 묻히는 글자색을 읽기 쉽게 바꿉니다.':'Makes text that blends into the background readable.','행 번호':'Line numbers','줄 왼쪽에 번호를 붙입니다.':'Numbers each line on the left.','긴 줄 줄바꿈':'Wrap long lines','가로로 밀지 않아도 한눈에 보입니다.':'See it all without scrolling sideways.','미리보기 자리':'Preview position','Markdown 창의 어느 쪽에 둘까요?':'Which side of the Markdown pane?','함께 스크롤':'Scroll together','한쪽을 내리면 같은 내용을 따라갑니다.':'The other side follows to the same content.','선택한 곳 표시':'Show what you select','고른 글을 반대쪽에서도 찾아 줍니다.':'Finds the selected text on the other side too.','다른 문서를 옆에 두고 함께 편집합니다.':'Edit another document side by side.','한쪽을 내린 만큼 다른 쪽도 움직입니다.':'The other document moves by the same distance.','각 문서 안에서 어디에 둘까요?':'Where inside each document?','위':'Top','아래':'Bottom','문장에 마우스를 올려 원문을 고칩니다.':'Rest the pointer on a sentence to edit its source.','표 머리글에서 행을 거르거나 정렬합니다.':'Filter or sort rows from the table header.','문서의 #태그를 모아 바로 이동합니다.':'Gathers the #tags in a document and jumps to them.',
   '달력 설정':'Calendar','장 단위로 나누기':'Split into pages','넘치는 내용을 다음 장으로 옮깁니다. PDF도 같게 나뉩니다. 1단에서 사용할 수 있습니다.':'Moves overflowing content to the next page. The PDF breaks at the same places. Works with one column.','한 장에 다 들어가지 않는 문단, 이미지, 표의 행을 다음 장으로 옮깁니다.':'Moves paragraphs, images and table rows that do not fit to the next page.','장 나누기 버튼 표시':'Show page break button','장 나누기 모드 사용 중':'Page break mode is on','종료':'Turn off','나눌 문단 사이에 마우스를 올리세요.':'Point between the paragraphs to split.','나눌 문단 사이를 누르세요.':'Tap between the paragraphs to split.','보기나 분할 화면에서 나눌 수 있습니다.':'Pages can be split in Preview or Split view.','문단 사이에 마우스를 올리면 버튼이 나타납니다.':'Shows a button when you point between paragraphs.','문단 사이를 누르면 버튼이 나타납니다.':'Shows a button when you tap between paragraphs.','버튼을 누르면 그 아래 내용이 새 장에서 시작합니다. 나눈 자리에 다시 마우스를 올리면 해제할 수 있습니다.':'Click the button to start a new page there. Point at the break again to remove it.','나누기 해제':'Remove break','페이지 보기 전환':'Toggle page view','종이 모양 페이지 보기를 켜거나 끄기':'Turn paper page view on or off','용지 방향 전환':'Toggle orientation','선택한 문서의 세로·가로 방향 바꾸기':'Switch the selected document between portrait and landscape','장 나누기':'Page break','편집 화면에서 현재 위치 아래에 장 나누기 삽입':'Insert a page break below the current line','페이지':'Page','페이지 보기와 장 나누기':'Page view and page breaks','구분선':'Dividers','한 문서':'Single document','두 문서':'Two documents',
   '데이터 앞의 빈 행·열까지 A1부터 보여줍니다. 삽입할 범위는 바뀌지 않습니다.':'Show empty rows and columns before the data, starting at A1. The inserted range does not change.','끔':'Off','켬':'On',
@@ -25009,7 +25015,10 @@ function startWorkspaceSaveDrain(){
 function saveWorkspaceSession(){
   const snapshot=serializableWorkspace();
   if(!snapshot.files.length&&retainedRecoverySnapshot?.files?.length)return workspaceSaveInFlight||Promise.resolve();
-  if(snapshot.files.length)retainedRecoverySnapshot=null;
+  if(snapshot.files.length&&retainedRecoverySnapshot){
+    if(!workspaceRecovered)keepPreviousWorkspace(retainedRecoverySnapshot);
+    retainedRecoverySnapshot=null;
+  }
   writeEmergencyWorkspace();
   // IndexedDB writes can outlive an autosave interval on image-heavy
   // workspaces. Keep only the newest pending snapshot and drain writes in
@@ -25098,45 +25107,143 @@ function waitForActivePreviewRender(text=els.editor.value,timeout=5000){
     check();
   });
 }
+// A document drawn on paper, for thumbnails and the version viewer.
+function documentPaper(text,limit=0){
+  const page=document.createElement('div'),source=String(text||'');
+  let shown=source;
+  if(limit&&source.length>limit){const cut=source.lastIndexOf('\n',limit);shown=source.slice(0,cut>limit*.5?cut:limit)}
+  page.className='doc-paper preview';
+  page.innerHTML=markdownHtml(shown);
+  page.querySelectorAll('[contenteditable],[tabindex],a,input,button,select,textarea').forEach(node=>{node.removeAttribute('contenteditable');node.tabIndex=-1});
+  page.inert=!!limit;
+  return page;
+}
+let workspaceRecovered=false;
+function readPreviousWorkspace(){return zzStoreGet('session','previous').catch(()=>null)}
+// Work that was never continued stays available after a new document replaces it.
+async function keepPreviousWorkspace(snapshot){
+  if(!snapshot?.files?.length)return;
+  try{await zzStorePut('session','previous',snapshot)}
+  catch{await zzStorePut('session','previous',{...snapshot,assets:[]}).catch(()=>{})}
+}
+async function restoreWorkspaceFrom(snapshot){
+  const replaced=state.files.length?serializableWorkspace():null;
+  const finishBusy=beginBusyNotice(uiLanguage!=='ko'?localized('Restoring workspace…'):'작업을 복원하는 중…',{immediate:true,longLabel:uiLanguage!=='ko'?localized('There are many documents. They are being restored safely; this may take a little longer.'):'문서가 많아 예상보다 오래 걸리고 있어요. 작업을 안전하게 복구하는 중입니다.'});
+  await waitForBusyNoticePaint();
+  try{
+    if(snapshot===retainedRecoverySnapshot)workspaceRecovered=true;
+    if(replaced)await keepPreviousWorkspace(replaced);
+    if(!applyWorkspaceSnapshot(snapshot))return;
+    scheduleWorkspaceSave();
+    await waitForActivePreviewRender();
+  }finally{finishBusy()}
+}
 async function showVersionHistory(){
   const file=state.files[state.active];
   const storedSnapshot=await readDurableWorkspaceSnapshot(),emergencySnapshot=readEmergencyWorkspace();
   const durableSnapshot=recoveryWorkspaceSnapshot(storedSnapshot,emergencySnapshot);
   const snapshot=[durableSnapshot,retainedRecoverySnapshot].filter(item=>item?.files?.length).sort((a,b)=>(b.savedAt||0)-(a.savedAt||0))[0]||null;
   const versions=file?await zzStoreGet('versions',file.path||file.name)||[]:[];
-  const locale=uiLocale();
-  const recoveryItem=snapshot?.files?.length
-    ?`<div class="version-item version-recovery-item"><div><strong>${new Date(snapshot.savedAt).toLocaleString(locale)}</strong><small>자동 복구본 · 문서 ${snapshot.files.length}개</small></div><button class="tool primary" type="button" data-recover-workspace>전체 복원</button></div>`
-    :'';
-  const documentItems=versions.map((version,index)=>`<div class="version-item"><div><strong>${new Date(version.time).toLocaleString(locale)}</strong><small>${htmlEsc(version.reason)} · ${version.text.length.toLocaleString(locale)}자</small></div><button class="tool" type="button" data-version="${index}">복원</button></div>`).join('');
+  const previous=await readPreviousWorkspace(),locale=uiLocale();
+  const workspaces=[snapshot,previous].filter((item,index,list)=>item?.files?.length&&list.findIndex(other=>other?.savedAt===item.savedAt)===index);
+  document.querySelector('.version-stage')?.remove();
+  // Oldest first, and the document as it is now at the end.
+  const items=[...versions].reverse(),now=file?(state.active>=0&&els.editor.value||file.text||''):'';
+  while(items.length&&items[items.length-1].text===now)items.pop();
+  if(file)items.push({time:Date.now(),text:now,current:true});
+  const time=(value,options)=>new Date(value).toLocaleString(locale,options);
+  const clock={hour:'numeric',minute:'2-digit'},day={month:'long',day:'numeric'};
   const wrap=document.createElement('div');
-  wrap.className='modal-backdrop';
-  wrap.innerHTML=`<div class="modal-card" role="dialog" aria-modal="true"><h3>버전 기록</h3>${recoveryItem||documentItems
-    ?`<div class="version-list">${recoveryItem}${documentItems}</div>`
-    :'<p class="recovery-summary">저장된 버전이 없습니다.</p>'}<div class="modal-actions"><button class="tool primary" type="button" data-close-version>닫기</button></div></div>`;
-  wrap.onclick=async e=>{
-    const button=e.target.closest('[data-version]');
-    if(button){
-      const version=versions[Number(button.dataset.version)];
-      if(version){
-        const finishBusy=beginBusyNotice(uiLanguage!=='ko'?localized('Restoring document…'):'문서를 복원하는 중…',{immediate:true});
-        wrap.remove();await waitForBusyNoticePaint();
-        try{
-          await new Promise(resolve=>restoreEditor(version.text,{onRendered:resolve}));
-        }finally{finishBusy()}
-      }
-    }else if(e.target.closest('[data-recover-workspace]')){
-      const finishBusy=beginBusyNotice(uiLanguage!=='ko'?localized('Restoring workspace…'):'작업을 복원하는 중…',{immediate:true});
-      wrap.remove();await waitForBusyNoticePaint();
-      try{
-        if(applyWorkspaceSnapshot(snapshot)){
-          scheduleWorkspaceSave();
-          await waitForActivePreviewRender();
-        }
-      }finally{finishBusy()}
-    }else if(e.target.closest('[data-close-version]'))wrap.remove();
+  wrap.className='modal-backdrop version-stage';
+  const steps=items.map((item,index)=>Math.abs(item.text.length-(items[index-1]?.text.length||0))),most=Math.max(1,...steps.slice(1));
+  wrap.innerHTML=`<section class="version-viewer" role="dialog" aria-modal="true" aria-label="버전 기록" tabindex="-1">
+    <header><div><h3></h3><p></p></div><button class="version-button" type="button" data-close-version>닫기</button>${file?'<button class="version-button is-primary" type="button" data-restore-version>이 모습으로 되돌리기</button>':''}</header>
+    <div class="version-pages">${items.length>1?'':`<p class="version-empty">저장된 버전이 없습니다.</p>`}</div>
+    <footer>
+      ${items.length>1?`<div class="version-scrub" role="slider" tabindex="0" aria-label="버전 기록" aria-valuemin="1" aria-valuemax="${items.length}">${items.map((item,index)=>`<i style="--h:${Math.round(8+26*Math.sqrt((index?steps[index]:most)/most))}px"></i>`).join('')}</div>
+      <div class="version-scale"><span>${htmlEsc(time(items[0].time,day))}</span><b></b><span>지금</span></div>`:''}
+      ${workspaces.map((item,index)=>`<div class="version-workspace"><span><b>${htmlEsc(time(item.savedAt,{...day,...clock}))}</b><small>자동 복구본 · 문서 ${item.files.length}개</small></span><button class="version-button" type="button" data-recover-workspace="${index}">전체 복원</button></div>`).join('')}
+    </footer>
+  </section>`;
+  const viewer=wrap.firstElementChild,stage=wrap.querySelector('.version-pages'),scrub=wrap.querySelector('.version-scrub'),scale=wrap.querySelector('.version-scale');
+  const units='h1,h2,h3,h4,h5,h6,p,li,tr,pre',textOf=node=>node.textContent.replace(/\s+/g,' ').trim();
+  let selected=-1,settleTimer=0,currentUnits=null;
+  const pages=new Map();
+  const close=()=>{document.removeEventListener('keydown',onKey,true);clearTimeout(settleTimer);wrap.classList.add('is-leaving');setTimeout(()=>wrap.remove(),reducedMotion.matches?0:200)};
+  const pageAt=index=>{
+    if(pages.has(index))return pages.get(index);
+    const frame=document.createElement('div');frame.className='version-page';frame.dataset.page=index;
+    frame.append(documentPaper(items[index].text,4000));
+    frame.onclick=()=>{if(Number(frame.dataset.page)!==selected)select(index)};
+    pages.set(index,frame);stage.append(frame);frame.getBoundingClientRect();
+    return frame;
   };
+  // The page in the middle shows the whole document and marks what differs from now.
+  const settle=()=>{
+    const frame=pages.get(selected);
+    if(!frame||frame.dataset.full)return;
+    frame.dataset.full='1';
+    const paper=documentPaper(items[selected].text);
+    if(!items[selected].current){
+      currentUnits||=new Set([...documentPaper(now).querySelectorAll(units)].map(textOf));
+      paper.querySelectorAll(units).forEach(node=>{const text=textOf(node);if(text&&!currentUnits.has(text)&&!node.querySelector(units))node.classList.add('is-different')});
+    }
+    frame.replaceChildren(paper);
+    const first=paper.querySelector('.is-different');
+    if(first)frame.scrollTop=Math.max(0,first.getBoundingClientRect().top-frame.getBoundingClientRect().top-frame.clientHeight/3);
+  };
+  const select=index=>{
+    const next=Math.max(0,Math.min(items.length-1,index));
+    if(next===selected)return;
+    selected=next;
+    const item=items[selected];
+    [selected-1,selected,selected+1].forEach(near=>{if(items[near])pageAt(near)});
+    pages.forEach((frame,at)=>{
+      const offset=at-selected;
+      if(Math.abs(offset)>3){frame.remove();pages.delete(at);return}
+      frame.style.setProperty('--offset',Math.max(-2,Math.min(2,offset)));frame.classList.toggle('is-selected',!offset);
+    });
+    wrap.querySelector('header h3').textContent=item.current?'지금':time(item.time,{...day,...clock});
+    wrap.querySelector('header p').textContent=item.current?'지금 보고 있는 문서입니다.':'표시된 곳이 지금과 다릅니다.';
+    wrap.querySelector('[data-restore-version]').disabled=!!item.current;
+    [...scrub.children].forEach((bar,at)=>bar.classList.toggle('is-selected',at===selected));
+    scrub.setAttribute('aria-valuenow',selected+1);scrub.setAttribute('aria-valuetext',time(item.time,{...day,...clock}));
+    const label=scale.querySelector('b'),at=scrub.children[selected];
+    label.textContent=item.current?'':time(item.time,clock);
+    const half=label.offsetWidth/2,center=at.offsetLeft+at.offsetWidth/2,left=scale.firstElementChild.offsetWidth+8,right=scale.clientWidth-scale.lastElementChild.offsetWidth-8;
+    label.style.left=`${Math.max(half,Math.min(scale.clientWidth-half,center))}px`;
+    scale.firstElementChild.classList.toggle('is-covered',center-half<left);scale.lastElementChild.classList.toggle('is-covered',!item.current&&center+half>right);
+    clearTimeout(settleTimer);settleTimer=setTimeout(settle,reducedMotion.matches?0:260);
+  };
+  const restore=async()=>{
+    const version=items[selected];if(!version||version.current)return;
+    pages.get(selected)?.classList.add('is-restoring');close();
+    const finishBusy=beginBusyNotice(uiLanguage!=='ko'?localized('Restoring document…'):'문서를 복원하는 중…');
+    await waitForBusyNoticePaint();
+    try{await new Promise(resolve=>restoreEditor(version.text,{onRendered:resolve}))}finally{finishBusy()}
+  };
+  const onKey=event=>{
+    if(event.key==='Escape'){event.preventDefault();event.stopPropagation();close();return}
+    const step={ArrowLeft:-1,ArrowRight:1}[event.key];
+    if(step&&items.length>1){event.preventDefault();event.stopPropagation();select(selected+step)}
+  };
+  wrap.onclick=event=>{
+    if(event.target===wrap||event.target.closest('[data-close-version]'))close();
+    else if(event.target.closest('[data-restore-version]'))restore();
+    else{const button=event.target.closest('[data-recover-workspace]');if(button){close();restoreWorkspaceFrom(workspaces[Number(button.dataset.recoverWorkspace)])}}
+  };
+  if(scrub){
+    const follow=event=>{const box=scrub.getBoundingClientRect();select(Math.round((event.clientX-box.left)/box.width*(items.length-1)))};
+    scrub.onpointerdown=event=>{scrub.setPointerCapture(event.pointerId);follow(event);scrub.onpointermove=follow};
+    scrub.onpointerup=scrub.onpointercancel=()=>{scrub.onpointermove=null};
+  }
+  const sidebar=document.querySelector('.sidebar')?.getBoundingClientRect();
+  if(sidebar&&sidebar.left>=0&&sidebar.width&&innerWidth-sidebar.right>640)wrap.style.setProperty('--stage-left',`${Math.round(sidebar.right)}px`);
+  document.addEventListener('keydown',onKey,true);
   document.body.appendChild(wrap);
+  if(items.length>1)select(items.length-2);
+  else{wrap.querySelector('header h3').textContent='버전 기록';wrap.querySelector('[data-restore-version]')?.remove()}
+  viewer.focus();
 }
 async function restoreWorkspaceSession(){
   const finishLookup=beginBusyNotice(uiLanguage!=='ko'?localized('Checking recovery data…'):'복원 데이터를 확인하는 중…',{longLabel:uiLanguage!=='ko'?localized('There are many documents. Recovery data is being checked safely.'):'문서가 많아 확인에 시간이 걸리고 있어요. 복구 데이터를 안전하게 확인하는 중입니다.'});
@@ -25146,15 +25253,24 @@ async function restoreWorkspaceSession(){
   // document session. Never offer a misleading "0 documents" recovery.
   if(!snapshot?.files?.length||state.files.length)return;
   retainedRecoverySnapshot=snapshot;
+  showRecoveryToast(snapshot);
+}
+let recoveryToast=null;
+function hideRecoveryToast(){
+  const toast=recoveryToast;if(!toast)return;
+  recoveryToast=null;toast.classList.add('is-leaving');setTimeout(()=>toast.remove(),reducedMotion.matches?0:260);
+}
+// Offers the last documents without blocking the first screen.
+function showRecoveryToast(snapshot){
   const savedDate=new Date(snapshot.savedAt),locale=uiLocale();
-  const date=savedDate.toLocaleDateString(locale),time=savedDate.toLocaleTimeString(locale);
-  const dialog=await showInsertDialog('작업 복구',`<p class="recovery-summary"><span class="recovery-date">${htmlEsc(date)}</span> <span class="recovery-time">${htmlEsc(time)}</span>에 저장된 문서 <span class="recovery-count">${snapshot.files.length}개</span>를 찾았습니다.<br>복구하지 않아도 이 기록은 브라우저 저장소를 지우기 전까지 남아 있습니다.</p>`,'복구',wrap=>wrap.classList.add('recovery-dialog'));
-  if(!dialog)return;
-  const finishBusy=beginBusyNotice(uiLanguage!=='ko'?localized('Restoring workspace…'):'작업을 복원하는 중…',{immediate:true,longLabel:uiLanguage!=='ko'?localized('There are many documents. They are being restored safely; this may take a little longer.'):'문서가 많아 예상보다 오래 걸리고 있어요. 작업을 안전하게 복구하는 중입니다.'});
-  await waitForBusyNoticePaint();
-  try{
-    if(applyWorkspaceSnapshot(snapshot))await waitForActivePreviewRender();
-  }finally{finishBusy()}
+  const date=savedDate.toLocaleDateString(locale,{month:'long',day:'numeric'}),time=savedDate.toLocaleTimeString(locale,{hour:'numeric',minute:'2-digit'});
+  const last=snapshot.files[snapshot.active]||snapshot.files[0],shown=[last,...snapshot.files.filter(file=>file!==last)].slice(0,3);
+  const toast=document.createElement('aside');toast.className='recovery-toast';toast.setAttribute('role','region');toast.setAttribute('aria-label','작업 복구');
+  toast.innerHTML=`<div class="recovery-papers" aria-hidden="true"></div><div class="recovery-text"><strong class="user-content" translate="no">${htmlEsc(String(last.name||'').replace(/\.(md|markdown|txt)$/i,''))}</strong><small><span class="recovery-date">${htmlEsc(date)}</span> <span class="recovery-time">${htmlEsc(time)}</span> · <span class="recovery-count">문서 ${snapshot.files.length}개</span></small></div><button class="recovery-continue" type="button">이어서 쓰기</button><button class="recovery-close" type="button" aria-label="닫기" title="복구하지 않아도 이 기록은 브라우저 저장소를 지우기 전까지 남아 있습니다."><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"></path></svg></button>`;
+  shown.reverse().forEach(file=>{const sheet=document.createElement('span');sheet.append(documentPaper(file.text,900));toast.firstElementChild.append(sheet)});
+  toast.querySelector('.recovery-continue').onclick=()=>{hideRecoveryToast();restoreWorkspaceFrom(snapshot)};
+  toast.querySelector('.recovery-close').onclick=hideRecoveryToast;
+  recoveryToast=toast;document.body.appendChild(toast);
 }
 function exportCompatibilityIssues(text){
   const source=String(text||''),issues=[];
@@ -25820,7 +25936,8 @@ window.addEventListener('keydown',e=>{
   }
   // The page settings stay open while they are used, so changing, saving and printing the page work there too.
   const pageCommand=['pageView','pageOrientation','save','saveAs','print'].includes(command)&&!modal&&target.closest?.('#page-layout-panel');
-  if((dialog||auxiliary||modal)&&!pageCommand){
+  const findCommand=['find','replace'].includes(command)&&!modal&&dialog?.matches('.find-replace-panel:not(.form-insert-panel)');
+  if((dialog||auxiliary||modal)&&!pageCommand&&!findCommand){
     if(command){e.stopImmediatePropagation();e.preventDefault()}
     return;
   }
@@ -25848,7 +25965,7 @@ window.addEventListener('keydown',e=>{
   if(command==='open'){consume();if(!e.repeat)pickSidebarUpload();return}
   if(command==='runSelection'&&list){consume();if(!e.repeat)(state.mode==='merge'?mergeSelected():runSelectedConvert());return}
   if(command==='find'||command==='replace'){
-    consume();if(!els.home.classList.contains('hidden'))return;showFindReplaceDialog();if(command==='replace')document.querySelector('[data-replace-field]')?.focus();return;
+    consume();if(!els.home.classList.contains('hidden'))return;showFindReplaceDialog({expanded:command==='replace'});if(command==='replace')document.querySelector('[data-replace-field]')?.focus();return;
   }
   if(command==='print'){consume();if(!e.repeat)printDocument(undefined,activeFindPreview());return}
   if(state.mode!=='edit')return;
