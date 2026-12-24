@@ -2698,7 +2698,6 @@ body:not(.custom-theme) .menu > .tab[data-mode].active { background:var(--accent
   color: transparent;
   -webkit-text-fill-color: transparent;
   caret-color: var(--t1);
-  line-height: 24px;
   white-space: pre;
   overflow-wrap: normal;
   word-break: normal;
@@ -2728,6 +2727,15 @@ body:not(.custom-theme) .menu > .tab[data-mode].active { background:var(--accent
   color: var(--t1);
   -webkit-text-fill-color: currentColor;
 }
+/* The coloured layer lies under a transparent textarea, so both have to break
+   lines at the same places: same width, and no letters widened by bold type. */
+.markdown-wrap .document-pane :is(.editor-box .box-body textarea,.secondary-editor-box textarea),
+.markdown-wrap .markdown-highlight,
+.editor-row-measure { white-space:pre-wrap;overflow-wrap:anywhere;word-break:normal; }
+.markdown-wrap .markdown-highlight { scrollbar-gutter:stable; }
+.markdown-wrap .markdown-highlight span { font-weight:400; }
+.markdown-wrap .markdown-highlight :is(.md-syntax,.md-heading,.md-strong,.md-code,.md-link,.md-tag,.md-attr,.md-list,.md-fence) { -webkit-text-stroke:.35px currentColor; }
+.editor-row-measure { position:fixed;left:-100000px;top:0;visibility:hidden;pointer-events:none; }
 .editor-box textarea::selection { background: color-mix(in srgb, var(--accent) 28%, transparent); }
 .md-syntax { color: #805ad5; font-weight: 600; }
 .md-heading { color: #b86f08; font-weight: 700; }
@@ -7951,7 +7959,7 @@ body.document-page-view :is(#primary-document-pane,#secondary-document-pane).pag
 .page-break-hover[hidden] { display:none; }
 .page-break-hover::before { content:'';position:absolute;inset:-.5px 0 auto;height:1px;background:var(--b2);pointer-events:none; }
 .page-break-hover.is-remove::before { display:none; }
-.page-break-hover > button { flex:none;position:relative;height:24px;padding:0 10px;transform:translateY(-12px);border:1px solid var(--b2);border-radius:4px;background:var(--white);color:var(--t1);font:600 12px/1 var(--font);white-space:nowrap;cursor:pointer; }
+.page-break-hover > button { flex:none;position:relative;height:24px;padding:0 10px;transform:translate(var(--button-shift,0px),-12px);border:1px solid var(--b2);border-radius:4px;background:var(--white);color:var(--t1);font:600 12px/1 var(--font);white-space:nowrap;cursor:pointer; }
 .page-break-hover > button:hover { background:var(--s2); }
 .print-screen-page[data-orientation="landscape"] { width:297mm;height:210mm; }
 .print-screen-area { position:absolute;left:calc(var(--margin-left,72px) / var(--print-factor,1));top:calc(var(--margin-top,96px) / var(--print-factor,1));zoom:var(--print-factor,1); }

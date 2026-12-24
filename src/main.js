@@ -60,6 +60,7 @@ const savedOption=(key,fallback=false)=>{
 let hashtagNavigatorEnabled=savedOption('md-option-hashtag-navigator',false);
 let documentSplitEnabled=savedOption('md-option-document-split',false);
 let documentSyncScrollEnabled=savedOption('md-option-document-sync-scroll',false);
+let markdownWrapEnabled=savedOption('md-option-markdown-wrap',true);
 let splitPreviewWrapEnabled=savedOption('md-option-split-preview-wrap',true);
 let splitPanePreviewFirstEnabled=savedOption('md-option-split-preview-first',true);
 let splitSelectionLinkEnabled=savedOption('md-option-split-selection-link',true);
@@ -1345,6 +1346,11 @@ function extractFormControls(source,replacements){
     return token;
   });
 }
+// A fenced code block, matched first so that nothing inside it counts.
+const FENCED_CODE_SOURCE='^[ \\t]*(`{3,}|~{3,})[^`\\n]*\\n[\\s\\S]*?(?:^[ \\t]*\\1[`~]*[ \\t]*$|(?![\\s\\S]))';
+const PAGE_BREAK_LINE=new RegExp(`${FENCED_CODE_SOURCE}|^[ \\t]*\\*\\*\\*[ \\t]*$`,'gm');
+const PAGE_BREAK_SOURCE_LINE=new RegExp(`${FENCED_CODE_SOURCE}|^[ \\t]*\\*\\*\\*[ \\t]*(?:\\n[ \\t]*\\n|\\n|$)`,'gm');
+const pageBreakSourceLines=text=>[...text.matchAll(PAGE_BREAK_SOURCE_LINE)].filter(match=>!match[1]);
 function preprocessEnhancedMarkdown(source){
   const replacements=new Map();
   let text=restoreEscapedFormControls(source);
@@ -1352,7 +1358,8 @@ function preprocessEnhancedMarkdown(source){
   // The Insert menu uses a line containing only *** as an explicit page
   // break. It remains plain Markdown in the saved file and becomes a visual
   // page boundary only while previewing or exporting.
-  text=text.replace(/^[ \t]*\*\*\*[ \t]*$/gm,()=>{
+  text=text.replace(PAGE_BREAK_LINE,(line,fence)=>{
+    if(fence)return line;
     const token=markdownToken('PAGEBREAK',true);
     replacements.set(token,pageBreakHtml());
     return token;
@@ -1875,6 +1882,7 @@ function applyDocumentPaneZoom(pane){
     paneElement?.style.setProperty('--document-zoom',String(ratio));
     paneElement?.toggleAttribute('data-document-zoom-low',zoom<=50);
     paneElement?.toggleAttribute('data-document-zoom-high',zoom>=200);
+    if(markdownWrapEnabled)requestAnimationFrame(()=>renderSourceLineNumberWindow());
     // The preview itself stays unscaled so its native scrollbars never move.
     // Reading scrollHeight before and after every zoom forced two full layouts
     // on large documents; the browser already preserves scrollTop here.
@@ -2123,6 +2131,77 @@ function setDocumentSplitEnabled(enabled,{persist=true}={}){
   $('document-split-options')?.classList.toggle('mobile-unavailable',mobile);
   if((mobile||!documentSplitEnabled)&&documentSplitState.secondaryFile)closeSecondaryDocument();
   if(persist)localStorage.setItem('md-option-document-split',documentSplitEnabled?'1':'0');
+}
+// Wrapped lines take several rows, so everything that places a source line by
+// its number asks here for the row instead. Only lines that can be wider than
+// the pane are measured, and each of them once per width.
+const editorRowCaches=new WeakMap();
+const editorRowMeasure=Object.assign(document.createElement('div'),{className:'editor-row-measure',ariaHidden:'true'});
+const editorLineHeight=editor=>parseFloat(getComputedStyle(editor).lineHeight)||24;
+function prepareEditorRowMeasure(editor){
+  const style=getComputedStyle(editor),width=editor.clientWidth-(parseFloat(style.paddingLeft)||0)-(parseFloat(style.paddingRight)||0);
+  if(width<=0)return null;
+  Object.assign(editorRowMeasure.style,{width:`${width}px`,font:style.font,letterSpacing:style.letterSpacing,tabSize:style.tabSize});
+  return{width,size:parseFloat(style.fontSize)||13,lineHeight:parseFloat(style.lineHeight)||24,key:`${width}|${style.font}|${style.letterSpacing}`};
+}
+// The first row of every line and the total at the end; null while off.
+function editorLineRows(editor){
+  if(!markdownWrapEnabled)return null;
+  const metrics=prepareEditorRowMeasure(editor);
+  if(!metrics)return null;
+  let cache=editorRowCaches.get(editor);
+  if(cache?.key!==metrics.key){cache={key:metrics.key,text:null,rows:null,heights:new Map()};editorRowCaches.set(editor,cache)}
+  const text=editor.value;
+  if(cache.text===text)return cache.rows;
+  const lines=text.split('\n'),room=metrics.width/(metrics.size*1.1),heights=new Map(),missing=[];
+  const long=lines.map(line=>line.length>room||line.length*8>room&&line.includes('\t'));
+  lines.forEach((line,index)=>{
+    if(!long[index]||heights.has(line))return;
+    heights.set(line,cache.heights.get(line)||0);
+    if(!heights.get(line))missing.push(line);
+  });
+  if(missing.length){
+    editorRowMeasure.replaceChildren(...missing.map(line=>Object.assign(document.createElement('div'),{textContent:line})));
+    document.body.appendChild(editorRowMeasure);
+    missing.forEach((line,index)=>heights.set(line,Math.max(1,Math.round(editorRowMeasure.children[index].offsetHeight/metrics.lineHeight))));
+    editorRowMeasure.remove();
+  }
+  const rows=[0];
+  lines.forEach((line,index)=>rows.push(rows[index]+(long[index]?heights.get(line):1)));
+  Object.assign(cache,{text,rows,heights});
+  return rows;
+}
+function editorRowOfLine(rows,line){
+  if(!rows)return line;
+  const index=Math.max(0,Math.min(rows.length-2,Math.floor(line)));
+  return rows[index]+Math.min(1,line-index)*(rows[index+1]-rows[index]);
+}
+function editorRowAt(editor,offset){
+  const before=editor.value.slice(0,offset),line=(before.match(/\n/g)||[]).length,rows=editorLineRows(editor);
+  if(!rows||rows[line+1]-rows[line]<2)return editorRowOfLine(rows,line);
+  const start=before.lastIndexOf('\n')+1,end=editor.value.indexOf('\n',offset),metrics=prepareEditorRowMeasure(editor),range=document.createRange();
+  editorRowMeasure.textContent=editor.value.slice(start,end<0?undefined:end);document.body.appendChild(editorRowMeasure);
+  range.setStart(editorRowMeasure.firstChild,offset-start);range.setEnd(editorRowMeasure.firstChild,Math.min(editorRowMeasure.firstChild.length,offset-start+1));
+  const inside=Math.floor((range.getBoundingClientRect().top-editorRowMeasure.getBoundingClientRect().top)/metrics.lineHeight+.01);
+  editorRowMeasure.remove();
+  return rows[line]+Math.max(0,inside);
+}
+function setMarkdownWrap(enabled,{persist=true}={}){
+  // The line at the top stays at the top.
+  const tops=[els.editor,els.secondaryEditor].filter(Boolean).map(editor=>{
+    const rows=editorLineRows(editor),row=editor.scrollTop/editorLineHeight(editor);
+    if(!rows)return{editor,line:row};
+    let line=rows.findIndex(start=>start>row)-1;
+    if(line<0)line=rows.length-2;
+    return{editor,line:line+(row-rows[line])/(rows[line+1]-rows[line])};
+  });
+  markdownWrapEnabled=!!enabled;
+  document.body.classList.toggle('markdown-wrap',markdownWrapEnabled);
+  const checkbox=$('enable-markdown-wrap');
+  if(checkbox)checkbox.checked=markdownWrapEnabled;
+  tops.forEach(({editor,line})=>{editor.scrollLeft=0;editor.scrollTop=editorRowOfLine(editorLineRows(editor),line)*editorLineHeight(editor)});
+  renderSourceLineNumberWindow(true);syncMarkdownHighlightScroll();
+  if(persist)localStorage.setItem('md-option-markdown-wrap',markdownWrapEnabled?'1':'0');
 }
 function setSplitPreviewWrap(enabled,{persist=true}={}){
   splitPreviewWrapEnabled=!!enabled;
@@ -7825,9 +7904,8 @@ function revealSplitSelectionLink(){
     const sourceEnd=els.editor.value.slice(sourceOffset,sourceOffset+text.length)===text
       ?sourceOffset+text.length
       :Math.max(sourceOffset+1,els.editor.value.indexOf('\n',sourceOffset)<0?els.editor.value.length:els.editor.value.indexOf('\n',sourceOffset));
-    const line=(els.editor.value.slice(0,sourceOffset).match(/\n/g)||[]).length;
-    const lineHeight=parseFloat(getComputedStyle(els.editor).lineHeight)||24;
-    els.editor.scrollTop=Math.max(0,line*lineHeight-(els.editor.clientHeight-glassUnder-lineHeight)/2);
+    const row=editorRowAt(els.editor,sourceOffset),lineHeight=editorLineHeight(els.editor);
+    els.editor.scrollTop=Math.max(0,row*lineHeight-(els.editor.clientHeight-glassUnder-lineHeight)/2);
     els.editor.focus({preventScroll:true});
     els.editor.setSelectionRange(sourceOffset,sourceEnd);
     state.lastEditorSelection={start:sourceOffset,end:sourceEnd};
@@ -7897,9 +7975,8 @@ function addArrivalMarkers(ranges,className=''){
 }
 function scrollMarkdownToSource(sourceOffset){
   if(!Number.isFinite(sourceOffset)||sourceOffset<0)return;
-  const line=(els.editor.value.slice(0,sourceOffset).match(/\n/g)||[]).length;
-  const lineHeight=parseFloat(getComputedStyle(els.editor).lineHeight)||24;
-  const top=Math.max(0,line*lineHeight-(els.editor.clientHeight-glassUnder-lineHeight)/2);
+  const row=editorRowAt(els.editor,sourceOffset),lineHeight=editorLineHeight(els.editor);
+  const top=Math.max(0,row*lineHeight-(els.editor.clientHeight-glassUnder-lineHeight)/2);
   els.editor.scrollTo({top,behavior:'smooth'});
 }
 function flashPreviewArrival(element,matchText='',sourceOffset=-1){
@@ -9038,7 +9115,7 @@ function syncMarkdownHighlightScroll(){
   els.markdownHighlight.scrollTop=els.editor.scrollTop;
   els.markdownHighlight.scrollLeft=els.editor.scrollLeft;
 }
-let previewLineNumberFrame=0,lastEditorLineNumberCount=0,lastSourceLineWindow='';
+let previewLineNumberFrame=0,lastEditorLineNumberCount=0,lastSourceLineWindow='',lastSourceRows=null;
 const SOURCE_LINE_NUMBER_VIRTUAL_THRESHOLD=5000;
 function previewVisualLineTops(){
   if(!els.preview)return[];
@@ -9087,23 +9164,31 @@ function schedulePreviewLineNumbers(){
 }
 function renderSourceLineNumberWindow(force=false){
   if(!els.lineGutter||!document.querySelector('.editor-box')?.classList.contains('show-lines'))return;
-  const count=lastEditorLineNumberCount;
+  const count=lastEditorLineNumberCount,rows=editorLineRows(els.editor);
+  if(rows&&rows.length-1!==count)return updateLineNumbers();
+  if(rows!==lastSourceRows){lastSourceRows=rows;force=true}
+  // A wrapped line keeps its number on the first row.
+  const numbers=(first,end)=>Array.from({length:end-first},(_,i)=>`${first+i+1}${rows?'\n'.repeat(rows[first+i+1]-rows[first+i]-1):''}`).join('\n').replace(/\n$/,'\n\u200b');
   if(count<=SOURCE_LINE_NUMBER_VIRTUAL_THRESHOLD){
-    if(force||lastSourceLineWindow!=='all')els.lineGutter.textContent=Array.from({length:count},(_,i)=>i+1).join('\n');
-    els.lineGutter.style.removeProperty('padding-top');
-    els.lineGutter.style.removeProperty('padding-bottom');
+    if(force||lastSourceLineWindow!=='all')els.lineGutter.textContent=numbers(0,count);
     lastSourceLineWindow='all';
     els.lineGutter.scrollTop=els.editor.scrollTop;
     return;
   }
   const lineHeight=parseFloat(getComputedStyle(els.editor).lineHeight)||24;
-  const overscan=12,first=Math.max(0,Math.floor((els.editor.scrollTop-glassUnder)/lineHeight)-overscan);
-  const visible=Math.ceil(els.editor.clientHeight/lineHeight)+overscan*2;
+  const overscan=12,visible=Math.ceil(els.editor.clientHeight/lineHeight)+overscan*2;
+  const topRow=Math.max(0,Math.floor((els.editor.scrollTop-glassUnder)/lineHeight)-overscan);
+  let first=topRow;
+  if(rows){let low=0,high=count-1;while(low<high){const middle=(low+high+1)>>1;if(rows[middle]<=topRow)low=middle;else high=middle-1}first=low}
   const end=Math.min(count,first+visible),signature=`${first}:${end}:${count}`;
   if(force||signature!==lastSourceLineWindow){
-    els.lineGutter.textContent=Array.from({length:end-first},(_,i)=>first+i+1).join('\n');
-    els.lineGutter.style.paddingTop=`${14+glassUnder+first*lineHeight}px`;
-    els.lineGutter.style.paddingBottom=`${14+Math.max(0,count-end)*lineHeight}px`;
+    // The space above and below belongs to the content. As padding of the gutter
+    // it would stretch the gutter itself and leave nothing to scroll.
+    const part=document.createElement('div');
+    part.textContent=numbers(first,end);
+    part.style.paddingTop=`${(rows?rows[first]:first)*lineHeight}px`;
+    part.style.paddingBottom=`${Math.max(0,rows?rows[count]-rows[end]:count-end)*lineHeight}px`;
+    els.lineGutter.replaceChildren(part);
     lastSourceLineWindow=signature;
   }
   els.lineGutter.scrollTop=els.editor.scrollTop;
@@ -9113,7 +9198,6 @@ function updateLineNumbers(){
   const visible=document.querySelector('.editor-box')?.classList.contains('show-lines');
   if(!visible){
     if(els.lineGutter.hasChildNodes())els.lineGutter.replaceChildren();
-    els.lineGutter.style.removeProperty('padding-top');els.lineGutter.style.removeProperty('padding-bottom');
     lastEditorLineNumberCount=0;lastSourceLineWindow='';
     scheduleMarkdownHighlight();
     return;
@@ -10863,9 +10947,8 @@ function showFindReplaceDialog(){
     if(!findOnly){
       sourceEditor.setSelectionRange(item.start,item.end);
       state.savedSelection={start:item.start,end:item.end};
-      const line=(sourceEditor.value.slice(0,item.start).match(/\n/g)||[]).length;
-      const lineHeight=parseFloat(getComputedStyle(sourceEditor).lineHeight)||24;
-      const editorTop=Math.max(0,line*lineHeight-(sourceEditor.clientHeight-lineHeight)/2);
+      const row=editorRowAt(sourceEditor,item.start),lineHeight=editorLineHeight(sourceEditor);
+      const editorTop=Math.max(0,row*lineHeight-(sourceEditor.clientHeight-lineHeight)/2);
       // Find navigation must land immediately. Smooth scrolling can keep an
       // older animation alive when the result wraps from end to start.
       sourceEditor.scrollTo({top:editorTop,behavior:'auto'});
@@ -14576,9 +14659,9 @@ function splitScrollPoints(){
   const lineHeight=parseFloat(getComputedStyle(els.editor).lineHeight)||24;
   const editorStart=(els.editor.clientHeight/2-glassUnder)/lineHeight,editorEnd=Math.max(editorStart,(els.editor.scrollHeight-els.editor.clientHeight/2-glassUnder)/lineHeight);
   const previewStart=els.preview.clientHeight/2,previewEnd=Math.max(previewStart,els.preview.scrollHeight-els.preview.clientHeight/2);
-  const points=[{line:editorStart,top:previewStart}];
+  const rows=editorLineRows(els.editor),points=[{line:editorStart,top:previewStart}];
   for(const anchor of anchors){
-    const point={line:(anchor.start+anchor.end)/2,top:anchor.top+anchor.height/2};
+    const point={line:(editorRowOfLine(rows,anchor.start)+editorRowOfLine(rows,anchor.end))/2,top:anchor.top+anchor.height/2};
     const previous=points[points.length-1];
     if(point.line>previous.line+.01&&point.top>previous.top+.5&&point.line<editorEnd&&point.top<previewEnd)points.push(point);
   }
@@ -14869,6 +14952,8 @@ document.addEventListener('scroll',event=>{
 }, {capture:true,passive:true});
 els.preview.addEventListener('load',()=>{scrollAnchorCache=null;schedulePreviewLineNumbers()},true);
 if(window.ResizeObserver)new ResizeObserver(()=>{scrollAnchorCache=null;schedulePreviewLineNumbers()}).observe(els.preview);
+// A new width wraps the source differently.
+if(window.ResizeObserver)new ResizeObserver(()=>{if(markdownWrapEnabled){renderSourceLineNumberWindow();syncMarkdownHighlightScroll()}}).observe(els.editor);
 window.addEventListener('resize',schedulePreviewLineNumbers);
 els.convertPreview.addEventListener('click',()=>{if(!state.files.length)els.fileInput.click()});
 $('home-convert-run').onclick=runHomeConvert;
@@ -17978,12 +18063,84 @@ function insertPreviewHtmlAtContext(html,context,enhancement='all'){
 }
 // Finds where a *** line has to go (or which one to remove) in the Markdown so
 // that only the page break changes and the rest of the source stays as written.
+function pageBreakSourceBlocks(source){
+  const template=document.createElement('template');template.innerHTML=markdownHtml(normalizeTableSourceForPreview(source));
+  return[...template.content.children];
+}
+const isPageBreak=node=>!!node?.classList.contains('zz-page-break');
+// The outer lists in written order, as Markdown or as HTML, with the position of
+// each of their items.
+function sourceLists(text){
+  const lists=[],open=[];
+  let offset=0,current=null;
+  parser.lexer(text).forEach(token=>{
+    const at=text.indexOf(token.raw,offset);
+    if(at<0)return;
+    offset=at+token.raw.length;
+    if(token.type==='list'){
+      let from=at;
+      const items=token.items.map(item=>{const found=text.indexOf(item.raw,from);from=found+item.raw.length;return found+item.raw.search(/\S/)});
+      lists.push({tag:token.ordered?'OL':'UL',start:Number(token.start)||1,items});
+    }else if(token.type==='html')for(const tag of token.raw.matchAll(/<(\/?)(ul|ol|li|table|blockquote|div|details|section)\b[^>]*>/gi)){
+      const name=tag[2].toUpperCase();
+      if(tag[1]){if(open.at(-1)===name)open.pop();if(!open.length)current=null;continue}
+      if(!open.length&&/^[UO]L$/.test(name)){
+        current={tag:name,start:Number(tag[0].match(/\sstart\s*=\s*["']?(\d+)/i)?.[1])||1,items:[],open:tag[0].replace(/\s(?:id|start)\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi,'')};
+        lists.push(current);
+      }else if(name==='LI'&&open.length===1&&current)current.items.push(at+tag.index);
+      open.push(name);
+    }
+  });
+  return lists;
+}
+const listItemsMarkup=(...lists)=>lists.flatMap(list=>[...list.children]).map(item=>item.innerHTML.replace(/<\/?p>/g,'').replace(/\s+/g,' ').trim()).join('\n');
+const sameBlocks=(left,right)=>left.length===right.length&&left.every((node,index)=>node.outerHTML===right[index].outerHTML);
+// Ends a list before its item number `count` and continues it after a break.
+function listBreakSourceEdit(text,blockIndex,count){
+  const original=pageBreakSourceBlocks(text),list=original[blockIndex];
+  if(!list?.matches('ul,ol')||count<1||count>=list.children.length)return null;
+  const alike=original.slice(0,blockIndex).filter(node=>node.tagName===list.tagName&&node.children.length===list.children.length).length;
+  const source=sourceLists(text).filter(entry=>entry.tag===list.tagName&&entry.items.length===list.children.length)[alike];
+  if(!source)return null;
+  let end=source.items[count],insert='';
+  const number=source.start+count;
+  if(source.open)insert=`\n</${list.localName}>\n\n***\n\n${list.localName==='ol'?source.open.replace(/>$/,` start="${number}">`):source.open}\n`;
+  else{
+    const marker=text.slice(end).match(/^\d+/)?.[0],lineStart=text.lastIndexOf('\n',end-1)+1;
+    insert=`\n\n***\n\n${text.slice(lineStart,end)}`;
+    if(marker){insert+=number;end+=marker.length}
+  }
+  const start=text.slice(0,source.items[count]).replace(/(?:\n[ \t]*)+$/,'').length,edit={start,end,insert};
+  const next=pageBreakSourceBlocks(text.slice(0,start)+insert+text.slice(end)),[first,mark,rest]=next.slice(blockIndex,blockIndex+3);
+  const exact=isPageBreak(mark)&&first.tagName===list.tagName&&rest?.tagName===list.tagName&&first.children.length===count&&listItemsMarkup(first,rest)===listItemsMarkup(list)
+    &&sameBlocks([...next.slice(0,blockIndex),...next.slice(blockIndex+3)],[...original.slice(0,blockIndex),...original.slice(blockIndex+1)]);
+  return exact?edit:null;
+}
+// Removing the break between two parts of a list makes them one list again.
+function listJoinSourceEdit(text,markIndex){
+  const original=pageBreakSourceBlocks(text),first=original[markIndex-1],rest=original[markIndex+1];
+  if(!isPageBreak(original[markIndex])||!first?.matches('ul,ol')||first.tagName!==rest?.tagName)return null;
+  if(first.tagName==='OL'&&(Number(first.getAttribute('start'))||1)+first.children.length!==(Number(rest.getAttribute('start'))||1))return null;
+  const line=pageBreakSourceLines(text)[original.slice(0,markIndex).filter(isPageBreak).length];
+  if(!line)return null;
+  const before=text.slice(0,line.index),after=text.slice(line.index+line[0].length),html=new RegExp(`\\s*</${first.localName}>\\s*$`,'i');
+  let start,end=text.length-after.replace(/^(?:[ \t]*\n)+/,'').length,insert;
+  if(html.test(before)){
+    start=before.replace(html,'').length;insert='\n';
+    const opening=text.slice(end).match(new RegExp(`^<${first.localName}\\b[^>]*>\\s*`,'i'));
+    if(!opening)return null;
+    end+=opening[0].length;
+  }else{
+    start=before.replace(/(?:\n[ \t]*)+$/,'').length;
+    insert=[first,rest].some(list=>list.querySelector(':scope > li > p'))?'\n\n':'\n';
+  }
+  const next=pageBreakSourceBlocks(text.slice(0,start)+insert+text.slice(end)),joined=next[markIndex-1];
+  const exact=joined?.tagName===first.tagName&&listItemsMarkup(joined)===listItemsMarkup(first,rest)
+    &&sameBlocks([...next.slice(0,markIndex-1),...next.slice(markIndex)],[...original.slice(0,markIndex-1),...original.slice(markIndex+2)]);
+  return exact?{start,end,insert}:null;
+}
 function pageBreakSourceEdit(text,blockIndex,markIndex=-1){
-  const render=source=>{
-    const template=document.createElement('template');template.innerHTML=markdownHtml(normalizeTableSourceForPreview(source));
-    return[...template.content.children];
-  };
-  const isBreak=node=>node.classList.contains('zz-page-break'),signature=nodes=>nodes.map(node=>node.outerHTML).join('\n');
+  const render=pageBreakSourceBlocks,isBreak=isPageBreak,signature=nodes=>nodes.map(node=>node.outerHTML).join('\n');
   const apply=edit=>text.slice(0,edit.start)+edit.insert+text.slice(edit.end);
   const original=render(text);
   const accepts=(edit,index,removing)=>{
@@ -17993,7 +18150,7 @@ function pageBreakSourceEdit(text,blockIndex,markIndex=-1){
   };
   if(markIndex>=0){
     const nth=original.slice(0,markIndex).filter(isBreak).length;
-    const line=[...text.matchAll(/^[ \t]*\*\*\*[ \t]*(?:\n[ \t]*\n|\n|$)/gm)][nth];
+    const line=pageBreakSourceLines(text)[nth];
     if(!line)return null;
     const edit={start:line.index,end:line.index+line[0].length,insert:''};
     return accepts(edit,markIndex,true)?edit:null;
@@ -18027,14 +18184,17 @@ function pageBreakSourceEdit(text,blockIndex,markIndex=-1){
   const edit=editAt(positions[found]);
   return accepts(edit,target,false)?edit:null;
 }
-function applyPageBreakToSource(preview,block,mark=null){
+function applyPageBreakToSource(preview,block,mark=null,item=null){
   const secondary=preview===els.secondaryPreview,editor=secondary?els.secondaryEditor:els.editor;
   const node=mark||block;
   if(node?.parentElement!==preview)return false;
   if(!secondary&&(state.editingPreview||previewSyncTimer||previewSyncIdle))syncFromPreview();
   const children=[...preview.children];
   let edit=null;
-  try{edit=pageBreakSourceEdit(editor.value,children.indexOf(block),mark?children.indexOf(mark):-1)}catch(error){console.error('Page break mapping failed',error)}
+  try{
+    if(item)edit=listBreakSourceEdit(editor.value,children.indexOf(block),[...block.children].indexOf(item)+1);
+    else edit=mark&&listJoinSourceEdit(editor.value,children.indexOf(mark))||pageBreakSourceEdit(editor.value,children.indexOf(block),mark?children.indexOf(mark):-1);
+  }catch(error){console.error('Page break mapping failed',error)}
   if(!edit)return false;
   if(secondary)commitSecondaryHistory();else pushHistory(true);
   const top=editor.scrollTop;
@@ -21028,7 +21188,7 @@ const acPanelHtml=`
     <label class="ac-search"><span aria-hidden="true">⌕</span><input type="search" id="option-search" placeholder="기능 찾기" autocomplete="off" aria-label="기능 찾기"></label>
   </div>
   <details class="ac-group" data-option-group open>
-    <summary><span>편집</span><small data-option-count>6</small></summary>
+    <summary><span>편집</span><small data-option-count>7</small></summary>
     <div class="ac-group-body">
     <label title="Enter를 누르면 마크다운 강제 줄바꿈 문법인 공백 두 칸 + 줄바꿈을 넣습니다.">
       <input type="checkbox" id="enable-paragraph-break" checked>
@@ -21045,6 +21205,10 @@ const acPanelHtml=`
     <label title="마크다운 편집창 왼쪽에 행 번호를 표시합니다.">
       <input type="checkbox" id="enable-line-numbers">
       <span><b>행 번호 보기</b><div class="ac-desc">Markdown 편집창 왼쪽에 행 번호 표시</div></span>
+    </label>
+    <label title="Markdown 편집창의 긴 줄을 창 너비에 맞춰 줄바꿈합니다. 문서 내용은 바뀌지 않습니다.">
+      <input type="checkbox" id="enable-markdown-wrap" checked>
+      <span><b>Markdown 창 줄바꿈</b><div class="ac-desc">긴 줄을 칸 너비에 맞춤</div></span>
     </label>
     <div class="ac-option-block">
       <label title="미리보기의 글씨에 설정한 시간 동안 마우스를 올리면 원문을 수정할 수 있는 작은 창을 표시합니다.">
@@ -21222,6 +21386,7 @@ const optionPreviewExamples={
   'enable-table-filter':{title:'표 필터·정렬',get body(){const [,first,second]=scoreSampleRows();return `<div class="option-live-demo"><small>머리글을 누른 뒤 필터 조건이나 정렬 순서를 선택합니다.</small><div class="option-table-animation"><div class="option-table-head"><b>이름</b><button type="button">점수 <i>▾</i></button></div><div class="option-table-menu"><span>높은 점수순</span><span>낮은 점수순</span></div><div class="option-table-rows"><span>${second[0]}</span><span>88</span><span>${first[0]}</span><span>95</span></div></div></div>`}},
   'enable-document-sync-scroll':{title:'분할 문서 스크롤 동기화',body:`<div class="option-live-demo"><small>한 문서를 내린 거리만큼 나란히 열린 다른 문서도 이동합니다.</small><div class="option-sync-playground option-document-sync-playground"><div><b>문서 A</b><section><div>${Array.from({length:10},(_,i)=>`<p>${i+1}. 왼쪽 문서 내용</p>`).join('')}</div></section></div><i>↔</i><div><b>문서 B</b><section><div>${Array.from({length:10},(_,i)=>`<p>${i+1}. 오른쪽 문서 내용</p>`).join('')}</div></section></div></div></div>`},
   'enable-split-preview-first':{title:'두 문서 내부 배치',body:'<div class="option-live-demo"><small>각 문서 안의 미리보기와 편집창이 위아래로 배치됩니다.</small><div class="option-dual-inner-layout"><div><b>문서 A</b><span>미리보기</span><span>편집</span></div><div><b>문서 B</b><span>미리보기</span><span>편집</span></div></div></div>'},
+  'enable-markdown-wrap':{title:'Markdown 창 줄바꿈',body:'<div class="option-live-demo"><small>켜면 칸 너비에 맞춰 줄바꿈하고, 끄면 한 줄을 가로로 스크롤합니다.</small><div class="option-wrap-playground"><div><b>자동 줄바꿈</b><section><span>&lt;h2&gt;&lt;u style=&quot;color:#ff6eb4&quot;&gt;ZZ&lt;/u&gt;&lt;/h2&gt;</span></section></div><div><b>가로 스크롤</b><section><span>&lt;h2&gt;&lt;u style=&quot;color:#ff6eb4&quot;&gt;ZZ&lt;/u&gt;&lt;/h2&gt;</span><i></i></section></div></div></div>'},
   'enable-split-preview-wrap':{title:'두 문서 미리보기 줄바꿈',body:'<div class="option-live-demo"><small>켜면 칸 너비에 맞춰 줄바꿈하고, 끄면 한 줄을 가로로 스크롤합니다.</small><div class="option-wrap-playground"><div><b>자동 줄바꿈</b><section><span>긴 문장을 미리보기 너비에 맞춰 자연스럽게 표시합니다.</span></section></div><div><b>가로 스크롤</b><section><span>긴 문장을 한 줄로 유지하여 가로 스크롤로 확인합니다.</span><i></i></section></div></div></div>'},
   'enable-sync-scroll':{title:'스크롤 동기화',body:`<div class="option-live-demo"><small>한쪽을 내리면 다른 쪽도 같은 위치로 이동합니다.</small><div class="option-sync-playground"><div><b>Markdown</b><section><div>${Array.from({length:10},(_,i)=>`<p>${i+1}. 문서 내용</p>`).join('')}</div></section></div><i>↔</i><div><b>Preview</b><section><div>${Array.from({length:10},(_,i)=>`<p>${i+1}. 문서 내용</p>`).join('')}</div></section></div></div></div>`},
   'enable-split-selection-link':{title:'분할 선택 위치 표시',body:'<div class="option-live-demo"><small>한쪽에서 글자를 선택하고 지정 키를 누르면 반대쪽의 같은 내용이 강조됩니다.</small><div class="option-selection-link-animation"><div class="option-selection-pane option-selection-md"><b>Markdown</b><p>오늘 회의에서 <mark>출시 일정</mark>을 확인합니다.</p><span>Shift</span></div><i>→</i><div class="option-selection-pane option-selection-preview"><b>Preview</b><p>오늘 회의에서 <mark>출시 일정</mark>을 확인합니다.</p></div></div></div>'},
@@ -21304,6 +21469,8 @@ $('enable-document-sync-scroll').onchange=e=>{
 setDocumentSplitEnabled(documentSplitEnabled,{persist:false});
 const documentSplitMobileQuery=matchMedia('(max-width: 860px)');
 documentSplitMobileQuery.addEventListener('change',()=>setDocumentSplitEnabled(documentSplitEnabled,{persist:false}));
+$('enable-markdown-wrap').onchange=e=>setMarkdownWrap(e.target.checked);
+setMarkdownWrap(markdownWrapEnabled,{persist:false});
 $('enable-split-preview-wrap').onchange=e=>setSplitPreviewWrap(e.target.checked);
 setSplitPreviewWrap(splitPreviewWrapEnabled,{persist:false});
 $('enable-autocorrect').checked=acEnabled;
@@ -21411,42 +21578,73 @@ pageBreakHover.innerHTML='<button type="button"></button>';
 document.body.appendChild(pageBreakHover);
 let pageBreakHoverTarget=null,pageBreakHoverFrame=0;
 function hidePageBreakHover(){pageBreakHover.hidden=true;pageBreakHoverTarget=null}
-function findPageBreakBoundary(preview,y,mark=null){
+const hasPageColumns=preview=>!!preview.closest('.document-pane')?.matches('.page-columns-2,.page-columns-3,.page-columns-4');
+function findPageBreakBoundary(preview,x,y,mark=null){
   const blocks=pagedBlocks(preview).filter(block=>block.matches('.zz-page-break')||block.getBoundingClientRect().height>.5);
   if(mark){
     const block=blocks[blocks.indexOf(mark)-1];
     return block?{preview,block,mark}:null;
   }
-  let low=0,high=blocks.length;
-  while(low<high){const middle=(low+high)>>1;if(blocks[middle].getBoundingClientRect().bottom<y)low=middle+1;else high=middle}
-  for(const after of [low,low+1]){
-    const pair=[blocks[after-1],blocks[after]];
-    // An existing break has its own label to point at.
-    if(!pair[0]||!pair[1]||pair.some(block=>block.matches('.zz-page-break')))continue;
-    const top=pair[0].getBoundingClientRect().bottom,bottom=pair[1].getBoundingClientRect().top;
-    if(y<top-5||y>bottom+5)continue;
-    return{preview,block:pair[0],mark:null,y:bottom-top<60?(top+bottom)/2:Math.min(bottom-14,Math.max(top+14,y))};
+  // With several columns only the part in the column under the pointer counts.
+  const columns=hasPageColumns(preview),area=element=>columns?[...element.getClientRects()].find(rect=>x>=rect.left-40&&x<=rect.right+20):element.getBoundingClientRect();
+  const between=all=>{
+    const elements=columns?all.filter(area):all;
+    let low=0,high=elements.length;
+    while(low<high){const middle=(low+high)>>1;if(area(elements[middle]).bottom<y)low=middle+1;else high=middle}
+    for(const after of [low,low+1]){
+      const pair=[elements[after-1],elements[after]];
+      // An existing break has its own label to point at.
+      if(!pair[0]||!pair[1]||pair.some(block=>block.matches('.zz-page-break')))continue;
+      const top=area(pair[0]).bottom,bottom=area(pair[1]).top;
+      if(y<top-5||y>bottom+5)continue;
+      return{previous:pair[0],y:bottom-top<60?(top+bottom)/2:Math.min(bottom-14,Math.max(top+14,y))};
+    }
+    return{inside:elements[low]};
+  };
+  const found=between(blocks);
+  if(found.previous)return{preview,block:found.previous,mark:null,y:found.y};
+  // Inside a list a break goes between two of its outer items.
+  if(!found.inside?.matches('ul,ol'))return null;
+  const item=between([...found.inside.children]);
+  return item.previous?{preview,block:found.inside,item:item.previous,mark:null,y:item.y}:null;
+}
+// The middle of the text area, where the label of a break is. With several
+// columns that is the middle of all of them.
+function pageBreakLabelCenter(preview,block){
+  if(!hasPageColumns(preview)){
+    const area=block.getBoundingClientRect();
+    return(area.left+area.right)/2;
   }
-  return null;
+  const area=preview.getBoundingClientRect(),style=getComputedStyle(preview);
+  return(area.left+parseFloat(style.paddingLeft)+area.right-parseFloat(style.paddingRight))/2;
 }
 // Pointing at the label of a break covers it with the button that removes the
 // break. Between two paragraphs a new break is offered, only in the mode.
 function showPageBreakHover(event){
   const label=event.target.closest?.('.zz-page-break > span');
   if(readingModeEnabled||event.buttons||event.pointerType==='touch'&&event.type!=='click'||tblResizeDrag||!label&&(!pageBreakHoverEnabled||!document.body.classList.contains('document-page-view')))return hidePageBreakHover();
-  const preview=event.currentTarget,{clientY}=event;
+  const preview=event.currentTarget,{clientX,clientY}=event;
+  // On the way to the button the pointer can cross other columns.
+  if(!label&&!pageBreakHover.hidden&&pageBreakHoverTarget?.preview===preview&&hasPageColumns(preview)){
+    const button=pageBreakHover.firstElementChild.getBoundingClientRect(),distance=Math.abs(clientX-(button.left+button.right)/2),closer=distance<pageBreakHoverTarget.distance;
+    if(closer&&clientY>=button.top&&clientY<=button.bottom){pageBreakHoverTarget.distance=distance;return}
+  }
   if(pageBreakHoverFrame)return;
   pageBreakHoverFrame=requestAnimationFrame(()=>{
     pageBreakHoverFrame=0;
-    const found=findPageBreakBoundary(preview,clientY,label?.parentElement);
+    const found=findPageBreakBoundary(preview,clientX,clientY,label?.parentElement);
     if(!found)return hidePageBreakHover();
-    const area=(label||found.block).getBoundingClientRect(),view=preview.getBoundingClientRect();
-    const left=label?area.left:Math.max(view.left,area.left),right=label?area.right:Math.min(view.right,area.right);
+    const area=(label||found.item||found.block).getBoundingClientRect(),view=(preview.closest('.box-body')||preview).getBoundingClientRect();
+    const left=label?area.left:Math.min(view.right,Math.max(view.left,area.left)),right=label?area.right:Math.max(left,Math.min(view.right,area.right));
     pageBreakHoverTarget=found;
     pageBreakHover.classList.toggle('is-remove',!!found.mark);
     pageBreakHover.firstElementChild.textContent=uiLanguage!=='ko'?(localized(found.mark?'Remove break':'Page break')):(found.mark?'나누기 해제':'장 나누기');
     Object.assign(pageBreakHover.style,{left:`${left}px`,top:`${label?(area.top+area.bottom)/2:found.y}px`,width:`${Math.max(0,right-left)}px`});
     pageBreakHover.hidden=false;
+    // In line with the labels, unless that is out of sight.
+    const half=pageBreakHover.firstElementChild.offsetWidth/2+4,center=label?(left+right)/2:Math.max(view.left+half,Math.min(view.right-half,pageBreakLabelCenter(preview,found.block)));
+    pageBreakHover.style.setProperty('--button-shift',`${center-(left+right)/2}px`);
+    found.distance=Math.abs(clientX-center);
   });
 }
 [els.preview,els.secondaryPreview].forEach(preview=>{
@@ -21465,11 +21663,19 @@ pageBreakHover.firstElementChild.addEventListener('pointerdown',event=>event.pre
 pageBreakHover.firstElementChild.onclick=()=>{
   const target=pageBreakHoverTarget;hidePageBreakHover();
   if(!target?.block.isConnected)return;
-  if(applyPageBreakToSource(target.preview,target.block,target.mark))return;
+  if(applyPageBreakToSource(target.preview,target.block,target.mark,target.item))return;
   const secondary=target.preview===els.secondaryPreview;
   if(secondary)commitSecondaryHistory();else{syncFromPreview();pushHistory(true)}
   if(target.mark)target.mark.remove();
-  else target.block.insertAdjacentHTML('afterend',pageBreakHtml());
+  else{
+    if(target.item){
+      const rest=target.block.cloneNode(false);rest.removeAttribute('id');
+      if(rest.matches('ol'))rest.start=target.block.start+[...target.block.children].indexOf(target.item)+1;
+      while(target.item.nextSibling)rest.append(target.item.nextSibling);
+      target.block.after(rest);
+    }
+    target.block.insertAdjacentHTML('afterend',pageBreakHtml());
+  }
   if(secondary)els.secondaryPreview.dispatchEvent(new Event('input',{bubbles:true}));
   else{syncFromPreview();pushHistory(true)}
 };
@@ -22084,6 +22290,7 @@ const EN_TEXT={
   '페이지 보기를 켠 뒤 사용해 주세요.':'Turn on page view first.',
   '여백 직접 입력':'Custom margins',
   '매우 좁게':'Very narrow','네 여백을 같은 비율로 조절':'Scale all margins together',
+  'Markdown 창 줄바꿈':'Wrap long Markdown lines','Markdown 편집창의 긴 줄을 창 너비에 맞춰 줄바꿈합니다. 문서 내용은 바뀌지 않습니다.':'Wraps long lines in the Markdown editor to its width. The document itself does not change.',
   '동기화 블록':'Synchronized block','같은 ID의 내용 연결':'Link content with the same ID',
   '서식':'Style','크기':'Size','양식':'Form','구분':'Separator','문법':'Syntax',
   'Enter를 누르면 다음 줄이 바로 만들어집니다.':'Press Enter to create the next line immediately.','첫 번째 줄':'First line','두 번째 줄':'Second line',
