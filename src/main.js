@@ -1644,7 +1644,7 @@ function pagedRowGroups(table){
 }
 function pagedTable(block){return block.matches('table')?block:block.matches('.sheet-table-scroll')?block.querySelector('table'):null}
 function pagedBlocks(root){
-  return[...root.children].flatMap(child=>child.matches('.document-fold-body')?child.hidden?[]:pagedBlocks(child):[child]);
+  return[...root.children].flatMap(child=>child.matches('.document-fold-body')?child.hidden?[]:pagedBlocks(child):child.matches('.zz-page-break[hidden],.document-fold-toggle')?[]:[child]);
 }
 function clearPagedStyle(preview){
   const style=pagedStyles.get(preview);
@@ -6844,30 +6844,34 @@ function makeDocumentFoldButton(label){
   const button=document.createElement('button');
   button.type='button';button.className='document-fold-toggle';button.contentEditable='false';
   button.setAttribute('aria-expanded','true');button.setAttribute('aria-label',label);button.title=label;
-  button.innerHTML='<span aria-hidden="true">⌄</span>';
+  button.innerHTML='<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 6.5 8 10l3.5-3.5"/></svg>';
   return button;
-}
-function bindDocumentFold(toggle,body,stateSet,key){
-  const apply=collapsed=>{
-    body.hidden=collapsed;
-    toggle.classList.toggle('collapsed',collapsed);
-    toggle.setAttribute('aria-expanded',String(!collapsed));
-  };
-  apply(stateSet.has(key));
-  toggle.onclick=event=>{
-    event.preventDefault();event.stopPropagation();
-    const collapsed=!body.hidden;
-    if(collapsed)stateSet.add(key);else stateSet.delete(key);
-    apply(collapsed);
-  };
 }
 function applyDocumentFolding(root){
   if(!root)return;
   root.querySelectorAll('.document-fold-toggle').forEach(button=>button.remove());
   root.querySelectorAll('.document-fold-body').forEach(body=>body.replaceWith(...body.childNodes));
+  root.querySelectorAll('.zz-page-break[hidden]').forEach(pageBreak=>pageBreak.hidden=false);
   const secondary=root===els.secondaryPreview;
   const headingState=secondary?documentFoldState.secondaryHeading:documentFoldState.primaryHeading;
   const dividerState=secondary?documentFoldState.secondaryDivider:documentFoldState.primaryDivider;
+  const folds=[];
+  const addFold=(toggle,kind,from,ends,stateSet,key,place)=>{
+    const nodes=[];
+    for(let next=from.nextSibling;next&&!(next.nodeType===Node.ELEMENT_NODE&&ends(next));next=next.nextSibling)nodes.push(next);
+    if(!nodes.some(node=>node.nodeType===Node.ELEMENT_NODE||node.nodeValue.trim())){toggle.remove();return}
+    toggle.dataset.foldKind=kind;place?.();
+    folds.push({toggle,nodes,stateSet,key});
+  };
+  if(dividerFoldEnabled){
+    const rules=[...root.querySelectorAll('hr:not(.zz-page-break)')],toggles=rules.map(rule=>{
+      const toggle=makeDocumentFoldButton('구분선 다음 내용 접기 또는 펼치기');
+      toggle.classList.add('document-divider-fold-toggle');rule.after(toggle);
+      return toggle;
+    });
+    // Up to the next divider, whatever headings and page breaks lie between.
+    rules.forEach((rule,index)=>addFold(toggles[index],'divider',toggles[index],next=>next.matches('hr:not(.zz-page-break)'),dividerState,`d:${index}`));
+  }
   if(headingFoldEnabled){
     const headingInfo=element=>{
       if(/^H[1-6]$/.test(element.tagName))return{element,level:Number(element.tagName.slice(1))};
@@ -6877,39 +6881,37 @@ function applyDocumentFolding(root){
     };
     const headings=[...root.querySelectorAll('h1,h2,h3,h4,h5,h6,p')].map(headingInfo).filter(Boolean);
     const headingLevels=new Map(headings.map(item=>[item.element,item.level]));
-    headings.map((item,index)=>({...item,index})).reverse().forEach(({element:heading,level,index})=>{
-      if(heading.closest('.document-fold-body'))return;
-      const nodes=[];let next=heading.nextSibling;
-      while(next){
-        if(next.nodeType===Node.ELEMENT_NODE&&((headingLevels.has(next)&&headingLevels.get(next)<=level)||next.classList.contains('zz-page-break')))break;
-        const current=next;next=next.nextSibling;nodes.push(current);
-      }
-      if(!nodes.length)return;
-      const body=document.createElement('div');body.className='document-fold-body document-heading-fold-body';
-      heading.after(body);nodes.forEach(node=>body.appendChild(node));
-      const headingLabel=heading.textContent.replace(/^\s*#{1,6}\s+/,'').trim()||'제목';
-      const toggle=makeDocumentFoldButton(`${headingLabel} 내용 접기 또는 펼치기`);
-      toggle.dataset.foldKind='heading';
-      heading.prepend(toggle);bindDocumentFold(toggle,body,headingState,`h:${index}`);
+    headings.forEach(({element:heading,level},index)=>{
+      const headingLabel=heading.textContent.replace(/^\s*#{1,6}\s+/,'').trim()||'제목',toggle=makeDocumentFoldButton(`${headingLabel} 내용 접기 또는 펼치기`);
+      addFold(toggle,'heading',heading,next=>headingLevels.get(next)<=level||next.classList.contains('zz-page-break'),headingState,`h:${index}`,()=>heading.prepend(toggle));
     });
   }
-  if(dividerFoldEnabled){
-    const rules=[...root.querySelectorAll('hr:not(.zz-page-break)')];
-    rules.map((rule,index)=>({rule,index})).reverse().forEach(({rule,index})=>{
-      if(rule.classList.contains('zz-page-break'))return;
-      const nodes=[];let next=rule.nextSibling;
-      while(next){
-        if(next.nodeType===Node.ELEMENT_NODE&&(next.matches('hr')||next.classList.contains('zz-page-break')))break;
-        const current=next;next=next.nextSibling;nodes.push(current);
-      }
-      if(!nodes.length)return;
-      const body=document.createElement('div');body.className='document-fold-body document-divider-fold-body';
-      rule.after(body);nodes.forEach(node=>body.appendChild(node));
-      const toggle=makeDocumentFoldButton('구분선 다음 내용 접기 또는 펼치기');
-      toggle.classList.add('document-divider-fold-toggle');toggle.dataset.foldKind='divider';
-      rule.before(toggle);bindDocumentFold(toggle,body,dividerState,`d:${index}`);
+  if(!folds.length)return;
+  // Folds may overlap, so the content is wrapped in runs that belong to the same
+  // folds instead of in one box for each fold.
+  const owners=new Map(),runs=[];
+  folds.forEach(fold=>fold.nodes.forEach(node=>{const list=owners.get(node);if(list)list.push(fold);else owners.set(node,[fold])}));
+  let run=null;
+  owners.forEach((list,node)=>{
+    // Page breaks have to stay direct children of the page.
+    if(node.nodeType===Node.ELEMENT_NODE&&node.classList.contains('zz-page-break')){runs.push({body:node,folds:list});run=null;return}
+    if(run?.body.nextSibling===node&&run.folds.length===list.length&&run.folds.every((fold,index)=>fold===list[index])){run.body.appendChild(node);return}
+    const body=document.createElement('div');body.className='document-fold-body';
+    node.before(body);body.appendChild(node);run={body,folds:list};runs.push(run);
+  });
+  const update=()=>{
+    folds.forEach(({toggle,stateSet,key})=>{
+      const collapsed=stateSet.has(key);
+      toggle.classList.toggle('collapsed',collapsed);toggle.setAttribute('aria-expanded',String(!collapsed));
     });
-  }
+    runs.forEach(({body,folds})=>{body.hidden=folds.some(({stateSet,key})=>stateSet.has(key))});
+  };
+  folds.forEach(({toggle,stateSet,key})=>toggle.onclick=event=>{
+    event.preventDefault();event.stopPropagation();
+    if(!stateSet.delete(key))stateSet.add(key);
+    update();
+  });
+  update();
 }
 function releasePreviewInteractionReferences(){
   const hadPreviewSelection=!!state.savedPreviewRange||!!textContextRange||!!pendingTextContextRange||!!lastTextContextRange;
@@ -15560,14 +15562,69 @@ function rememberPreviewPoint(e){
   rememberPreviewPointFrame=requestAnimationFrame(()=>{
     rememberPreviewPointFrame=0;
     rememberPreviewRange();
-    updatePreviewLineHeight();
     scheduleFormatStateRefresh();
   });
 }
-function updatePreviewLineHeight(){
+// Blocks and table cells that hold selected text.
+function selectedPreviewTextBlocks(range){
+  const blocks=new Set(),add=node=>{
+    const block=node.parentElement?.closest('td,th,p,div,li,h1,h2,h3,h4,h5,h6,blockquote,pre')||null;
+    if(block&&block!==els.preview&&els.preview.contains(block)&&!block.closest('.code-head'))blocks.add(block);
+  };
+  if(!range.collapsed){
+    const root=range.commonAncestorContainer;
+    if(root.nodeType===Node.TEXT_NODE)add(root);
+    else{
+      const walker=document.createTreeWalker(root,NodeFilter.SHOW_TEXT);
+      for(let node;(node=walker.nextNode());){
+        if(!node.nodeValue.trim()||!range.intersectsNode(node))continue;
+        const start=node===range.startContainer?range.startOffset:0,end=node===range.endContainer?range.endOffset:node.nodeValue.length;
+        if(node.nodeValue.slice(start,end).trim())add(node);
+      }
+    }
+  }
+  if(!blocks.size)add(range.startContainer.nodeType===Node.TEXT_NODE?range.startContainer:{parentElement:range.startContainer});
+  return[...blocks];
+}
+function updatePreviewLineHeight(blocks){
   if($('fmt-line-height-combo').contains(document.activeElement))return;
-  const range=previewRange();if(!range)return;const block=closestPreviewBlock(range.startContainer);if(!block)return;
-  const value=parseFloat(getComputedStyle(block).lineHeight),fontSize=parseFloat(getComputedStyle(block).fontSize),numeric=Number.isFinite(value)&&Number.isFinite(fontSize)?value/fontSize:1.8;setLineHeightUi(numeric);
+  const heights=new Set();
+  for(const block of blocks){
+    const style=getComputedStyle(block),value=parseFloat(style.lineHeight)/parseFloat(style.fontSize);
+    heights.add(Number.isFinite(value)?Math.round(value*100)/100:1.8);
+    if(heights.size>1)break;
+  }
+  if(!heights.size)return;
+  setLineHeightUi([...heights][0]);
+  if(heights.size>1){
+    $('fmt-line-height-label').textContent=previewUiText('혼합',localized('Mixed'));
+    $('fmt-line-height-menu').querySelectorAll('.active').forEach(button=>button.classList.remove('active'));
+  }
+}
+// "p", "h1" to "h6", or "mixed".
+function setHeadingUi(kind){
+  const text=({mixed:'혼합',h1:'제목 1',h2:'제목 2',h3:'제목 3',h4:'제목 4',h5:'제목 5',h6:'제목 6'})[kind]||'본문',toggle=$('fmt-heading-toggle');
+  toggle.textContent=uiLanguage!=='ko'?translatedUiText(text):text;toggle.dataset.kind=kind;
+  $('fmt-heading-menu').querySelectorAll('[data-heading]').forEach(button=>button.classList.toggle('active',button.dataset.heading===kind));
+}
+function updatePreviewBlockState(range){
+  const blocks=selectedPreviewTextBlocks(range);
+  if(!blocks.length)return;
+  updatePreviewLineHeight(blocks);
+  const kinds=new Set(blocks.map(block=>block.closest('h1,h2,h3,h4,h5,h6')?.tagName.toLowerCase()||'p'));
+  setHeadingUi(kinds.size>1?'mixed':[...kinds][0]);
+}
+// The same for text selected in the Markdown pane, read from its source lines.
+function updateSourceBlockState(){
+  const value=els.editor.value,start=els.editor.selectionStart,end=Math.max(start,els.editor.selectionEnd-(value[els.editor.selectionEnd-1]==='\n'?1:0));
+  const from=value.lastIndexOf('\n',start-1)+1,to=value.indexOf('\n',end),kinds=new Set();
+  for(const line of value.slice(from,to<0?value.length:to).split('\n')){
+    if(!line.trim())continue;
+    const match=line.match(/^\s{0,3}(?:(#{1,6})\s|<h([1-6])\b)/i);
+    kinds.add(match?`h${match[2]||match[1].length}`:'p');
+    if(kinds.size>1)break;
+  }
+  setHeadingUi(kinds.size>1?'mixed':[...kinds][0]||'p');
 }
 function previewRange(){
   if(state.lastInsertionSurface!=='preview')return null;
@@ -20364,8 +20421,9 @@ function scheduleFormatStateRefresh(){
     if(range&&els.preview.contains(range.commonAncestorContainer)){
       updateFormatButtons();
       updatePreviewFontSize();
+      updatePreviewBlockState(range);
       updatePreviewSelectionColors(range);
-    }else if(document.activeElement===els.editor)updateFormatButtons();
+    }else if(document.activeElement===els.editor){updateFormatButtons();updateSourceBlockState()}
   });
 }
 els.editor.addEventListener('mouseup',scheduleFormatStateRefresh);
@@ -21660,19 +21718,8 @@ pageBreakHover.firstElementChild.onclick=()=>{
 };
 $('enable-heading-fold').checked=headingFoldEnabled;
 $('enable-divider-fold').checked=dividerFoldEnabled;
-// Margins typed before the page view was turned off, offered again for "직접 입력".
-const typedPageMargins=new WeakMap();
 $('enable-document-page-view').onchange=e=>{
   documentPageViewEnabled=e.target.checked;localStorage.setItem('md-option-document-page-view',documentPageViewEnabled?'1':'0');
-  // Turning the page view off returns the open documents to the default margins.
-  if(!documentPageViewEnabled){
-    [state.files[state.active],documentSplitState.secondaryFile].forEach(file=>{
-      if(!file?.pageMargin)return;
-      if(file.pageMargin.preset==='custom')typedPageMargins.set(file,file.pageMargin);
-      file.pageMargin=undefined;
-    });
-    applyDocumentPageLayout();scheduleWorkspaceSave();
-  }
   if(documentPageViewEnabled)[els.secondaryPreview,els.preview].forEach(preview=>fitDocumentPaper(preview,true));
   applyDocumentPageView();paginateAllPreviews();
 };
@@ -21711,7 +21758,7 @@ function showPageMarginDialog(){
   const reset=()=>{
     Object.assign(margin,PAGE_MARGIN_PRESETS.default);ratios={...margin};applied=JSON.stringify(margin);
     inputs.forEach(input=>input.value=pageMarginText(margin[input.dataset.pageMargin]));
-    draw();file.pageMargin=undefined;typedPageMargins.delete(file);applyDocumentPageLayout();scheduleWorkspaceSave();
+    draw();file.pageMargin=undefined;applyDocumentPageLayout();scheduleWorkspaceSave();
   };
   let restorePanel=()=>{};
   const close=()=>{apply();wrap.remove();restorePanel();(file.pageMargin?document.querySelector('.page-margin-custom button'):$('document-page-margin'))?.focus()};
@@ -21739,8 +21786,8 @@ function showPageMarginDialog(){
   inputs[0].select();
 }
 $('document-page-margin').onchange=e=>{
-  const preset=e.target.value,file=activePageSettingsFile(),typed=!file?.pageMargin&&typedPageMargins.get(file);
-  setActiveDocumentPageSetting('pageMargin',preset==='default'?undefined:preset==='custom'?{...documentPageSettings(typed?{pageMargin:typed}:file).margin,preset}:{preset});
+  const preset=e.target.value;
+  setActiveDocumentPageSetting('pageMargin',preset==='default'?undefined:preset==='custom'?{preset,...documentPageSettings(activePageSettingsFile()).margin}:{preset});
   if(preset==='custom')showPageMarginDialog();
 };
 document.querySelector('.page-margin-custom button').onclick=showPageMarginDialog;
@@ -22628,7 +22675,7 @@ async function setUiLanguage(language){
   renderSecondaryPreview();
   renderSavedColorWindows();renderCustomFormatSavedWindow();
   if(customFormatPanel&&!customFormatPanel.hidden)renderCustomFormatPanel();
-  translateUi();localizeFontSizeControl();refreshDocumentDefaultLineHeightUi();setLineHeightUi(Number($('fmt-line-height-custom')?.value)||defaultDocumentLineHeight);localizeRenderedZzTocs();updateDocumentPaneTitles();
+  translateUi();if($('fmt-heading-toggle').dataset.kind)setHeadingUi($('fmt-heading-toggle').dataset.kind);localizeFontSizeControl();refreshDocumentDefaultLineHeightUi();setLineHeightUi(Number($('fmt-line-height-custom')?.value)||defaultDocumentLineHeight);localizeRenderedZzTocs();updateDocumentPaneTitles();
   return true;
 }
 const pendingUiTranslationRoots=new Set();

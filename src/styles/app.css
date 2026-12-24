@@ -1784,6 +1784,7 @@ body:not(.custom-theme) .menu > .tab[data-mode].active { background:var(--accent
 .line-height-custom > button { height:28px;padding:0 7px;border-radius:4px;background:var(--s2);color:var(--t1);font-size:11px;font-weight:700; }
 .size-menu button:hover,
 .heading-menu button:hover { background: var(--s2); }
+.heading-menu button.active { color:var(--accent);font-weight:700; }
 .heading-menu { min-width: 86px; }
 
 .status { display: none; }
@@ -2872,12 +2873,20 @@ textarea {
 .reading-mode :is(.table-position-bar,#tbl-ctx,.file-context-menu.math-context-menu,.file-context-menu.image-context-menu) { display:none!important; }
 .ac-inline-setting { grid-template-columns:minmax(0,1fr) 92px!important; }
 .ac-inline-setting > select { min-width:88px;height:32px;padding:0 28px 0 9px;border:1px solid var(--b1);border-radius:5px;background:var(--bg);color:var(--t1);font:inherit; }
-.preview :is(h1,h2,h3,h4,h5,h6):has(> .document-fold-toggle) { position:relative; }
-.document-fold-toggle { position:absolute;z-index:5;left:-34px;top:.04em;display:grid;place-items:center;width:28px;height:28px;margin:0;padding:0;border:2px solid color-mix(in srgb,var(--accent) 70%,var(--white));border-radius:50%;background:var(--accent);color:var(--on-accent);cursor:pointer;box-shadow:0 3px 10px color-mix(in srgb,var(--accent) 38%,transparent); }
-.document-fold-toggle:hover,.document-fold-toggle:focus-visible { border-color:var(--t1);background:color-mix(in srgb,var(--accent) 84%,var(--t1));color:var(--on-accent);outline:0;transform:scale(1.07); }
-.document-fold-toggle > span { width:0;height:0;border-top:5px solid currentColor;border-right:4px solid transparent;border-left:4px solid transparent;font-size:0;transition:transform .16s ease; }
-.document-fold-toggle.collapsed > span { transform:rotate(-90deg); }
-.document-divider-fold-toggle { position:relative;left:-34px;top:18px;float:left;margin:-14px -28px 0 0; }
+.preview :is(h1,h2,h3,h4,h5,h6,p):has(> .document-fold-toggle) { position:relative; }
+.document-fold-toggle { position:absolute;z-index:5;left:-23px;top:0;display:grid;place-items:center;width:20px;height:1lh;margin:0;padding:0;border:0;border-radius:4px;background:none;color:var(--t2);font:inherit;opacity:.55;cursor:pointer;user-select:none;transition:opacity .12s ease; }
+.document-fold-toggle::before { content:'';position:absolute;inset:50% 0 auto;height:20px;border-radius:4px;transform:translateY(-50%); }
+.document-fold-toggle > svg { position:relative;width:16px;height:16px;transition:transform .12s ease; }
+:is(h1,h2,h3,h4,h5,h6,p):hover > .document-fold-toggle,.document-fold-toggle:is(:hover,:focus-visible,.collapsed),hr:hover + .document-fold-toggle { opacity:1; }
+.document-fold-toggle:is(:hover,:focus-visible) { color:var(--t1);outline:0; }
+.document-fold-toggle:is(:hover,:focus-visible)::before { background:color-mix(in srgb,var(--t1) 12%,transparent); }
+.document-fold-toggle.collapsed { color:var(--t1); }
+.document-fold-toggle.collapsed > svg { transform:rotate(-90deg); }
+/* Stands after its divider, which is 25px high with 1.5em - 12px below it. */
+.document-divider-fold-toggle { left:auto;top:auto;height:20px;margin:calc(-1.5em - 10.5px) 0 0 -23px; }
+/* Room for the arrows beside the text. */
+body:not(.document-page-view) .preview:has(.document-fold-toggle) { padding-left:32px; }
+@media (hover:none) { .document-fold-toggle { opacity:.7; } .document-fold-toggle::after { content:'';position:absolute;inset:-8px; } }
 .document-fold-body[hidden] { display:none!important; }
 .zz-page-break { position:relative;clear:both;height:30px;margin:22px 0;border:0;border-top:1px dashed var(--b1);break-before:page;page-break-before:always;column-span:all; }
 .zz-page-break > span { position:absolute;left:50%;top:0;transform:translate(-50%,-50%);padding:2px 8px;border:1px solid var(--b1);border-radius:999px;background:var(--white);color:var(--t3);font-size:10px;font-weight:700;white-space:nowrap; }
@@ -2888,7 +2897,7 @@ body.document-page-view .secondary-preview-box .box-body { min-height:0;justify-
 body.document-page-view .preview-box .preview,
 body.document-page-view .secondary-preview-box .preview { --paper:calc(794px / var(--print-factor,1));--margin-scale:calc(var(--scale) / var(--print-factor,1));--page-ratio:1.4142;--scale:calc(var(--page-fit,1) * var(--document-zoom,1));--paper-w:calc(var(--paper) * var(--scale));--page-h:calc(var(--paper-w) * var(--page-ratio));--paper-side:max(var(--paper-edge,24px),(var(--pane-width,100%) - var(--paper-w)) / 2);display:block;flex:1 1 auto!important;width:100%;height:100%!important;min-height:0!important;max-height:100%!important;padding:calc(var(--glass-under,0px) + var(--paper-edge,24px) + var(--margin-top,96px) * var(--margin-scale)) calc(var(--paper-side) + var(--margin-right,72px) * var(--margin-scale)) calc(var(--paper-edge,24px) + var(--margin-bottom,96px) * var(--margin-scale)) calc(var(--paper-side) + var(--margin-left,72px) * var(--margin-scale))!important;overflow:auto!important;box-sizing:border-box;background:linear-gradient(var(--white),var(--white)) max(var(--paper-edge,24px),50%) calc(var(--glass-under,0px) + var(--paper-edge,24px)) / var(--paper-w) calc(100% - var(--glass-under,0px) - var(--paper-edge,24px) * 2) no-repeat local; }
 /* Zooming enlarges the sheet with its content, so lines never rewrap. */
-body.document-page-view :is(#primary-document-pane,#secondary-document-pane).page-columns-1 :is(.preview-box,.secondary-preview-box) .preview > :not(img,video,iframe,.zz-page-break) { min-width:calc(var(--paper) - (var(--margin-left,72px) + var(--margin-right,72px)) / var(--print-factor,1))!important; }
+body.document-page-view :is(#primary-document-pane,#secondary-document-pane).page-columns-1 :is(.preview-box,.secondary-preview-box) .preview > :not(img,video,iframe,.zz-page-break,.document-fold-toggle) { min-width:calc(var(--paper) - (var(--margin-left,72px) + var(--margin-right,72px)) / var(--print-factor,1))!important; }
 body.document-page-view :is(#primary-document-pane,#secondary-document-pane):is(.page-columns-2,.page-columns-3,.page-columns-4) :is(.preview-box,.secondary-preview-box) .preview { min-width:calc(var(--paper-w) + var(--paper-edge,24px) * 2); }
 body.document-page-view .document-pane.page-landscape .preview-box .preview,
 body.document-page-view .document-pane.page-landscape .secondary-preview-box .preview { --paper:calc(1123px / var(--print-factor,1));--page-ratio:.7071; }
