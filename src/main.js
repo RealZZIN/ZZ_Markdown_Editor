@@ -2832,6 +2832,7 @@ function persistFormControlState(control){
     });
   }
 }
+let selectPreviewTable=()=>{};
 let movingElement=null,moveMarker=null,moveGuide=null,moveDropTarget=null,selectedPreviewImage=null,imageResizeHandle=null;
 function selectPreviewImage(image){
   if(selectedPreviewImage&&selectedPreviewImage!==image){
@@ -2848,12 +2849,85 @@ function selectPreviewImage(image){
     window.getSelection()?.removeAllRanges();
   }else if(imageResizeHandle){imageResizeHandle.remove();imageResizeHandle=null}
 }
+// Typing or moving the caret goes on behind the object that was selected.
+function leaveSelectedPreviewObject(){
+  const table=els.preview.querySelector('table.table-selected'),object=table||selectedPreviewImage||(clickMoveArmed&&!clickMoveElement?.matches('.zz-math')?null:clickMoveElement)||selectedHorizontalRule;
+  if(!object||!els.preview.contains(object))return;
+  if(table)selectPreviewTable(null);
+  selectPreviewImage(null);clearClickMove();selectHorizontalRule(null);
+  const range=document.createRange(),next=object.nextSibling;
+  if(object.parentElement===els.preview&&next?.nodeType===Node.ELEMENT_NODE&&next.matches('p,div,h1,h2,h3,h4,h5,h6'))range.setStart(next,0);
+  else if(next?.nodeType===Node.TEXT_NODE&&next.data.trim())range.setStart(next,0);
+  else range.setStartAfter(object);
+  range.collapse(true);
+  const selection=getSelection();selection.removeAllRanges();selection.addRange(range);rememberPreviewRange();
+}
+// The object right next to the caret, or null when there is text in between.
+function previewObjectBesideCaret(range,backward){
+  const side=node=>backward?node.previousSibling:node.nextSibling,text=/^[\u200b\n]*$/;
+  let node=range.startContainer,next;
+  if(node.nodeType===Node.TEXT_NODE){
+    if(!text.test(backward?node.data.slice(0,range.startOffset):node.data.slice(range.startOffset)))return null;
+    next=side(node);
+  }else next=node.childNodes[backward?range.startOffset-1:range.startOffset]||null;
+  while(true){
+    while(!next){
+      if(node===els.preview||node.nodeType===Node.ELEMENT_NODE&&node.matches('td,th,li,blockquote,pre,summary,.zz-lens,.obsidian-callout,.zz-sync-block'))return null;
+      next=side(node);
+      if(!next)node=node.parentNode;
+    }
+    node=next;
+    if(node.nodeType===Node.COMMENT_NODE||node.nodeType===Node.TEXT_NODE&&(text.test(node.data)||node.parentNode===els.preview&&!node.data.trim())||node.nodeType===Node.ELEMENT_NODE&&(node.matches('.block-move-handle,.form-move-handle,.img-resize-handle,.document-fold-toggle')||node.matches('br')&&!side(node)&&node.parentNode!==els.preview)){next=null;continue}
+    if(node.nodeType!==Node.ELEMENT_NODE)return null;
+    if(node.matches(`img,hr,table,.zz-math,.code-block,.zz-form-control,${uniquePreviewBlockSelector}`))return node;
+    if(node.parentNode===els.preview&&!(node.matches('p,div,figure')&&!node.textContent.trim()&&node.querySelector('img')))return node.matches('p,div,figure')&&node.querySelector(':scope > .zz-math:only-child')||null;
+    next=backward?node.lastChild:node.firstChild;
+    if(!next)return null;
+  }
+}
+// Delete and Backspace reach the object beside the caret. An image, a formula
+// or a rule goes at once; anything that holds content is selected first.
+function deletePreviewObjectBesideCaret(event){
+  if(!['Delete','Backspace'].includes(event.key)||event.defaultPrevented||event.isComposing||event.ctrlKey||event.metaKey||event.altKey||readingModeEnabled)return;
+  if(event.target!==els.preview)return;
+  // The selected object goes before any handler that works on the text around it.
+  if(selectedPreviewImage?deleteSelectedPreviewImage():deleteSelectedPreviewElement()){event.preventDefault();event.stopImmediatePropagation();return}
+  if(selectedHorizontalRule||els.preview.querySelector('.table-selected,.table-cell-selected'))return;
+  const selection=getSelection();
+  if(!selection.rangeCount||!selection.isCollapsed)return;
+  const range=selection.getRangeAt(0);
+  if(!els.preview.contains(range.startContainer))return;
+  const object=previewObjectBesideCaret(range,event.key==='Backspace');
+  if(!object)return;
+  event.preventDefault();event.stopImmediatePropagation();
+  if(object.matches('img')){selectPreviewImage(object);deleteSelectedPreviewImage();return}
+  if(object.matches('hr,.zz-math')){
+    const caret=document.createRange(),block=object.closest('p,div,li,td,th');
+    clearClickMove();pushHistory(true);
+    caret.setStartBefore(object);caret.collapse(true);
+    const kept=range.cloneRange();object.remove();
+    if(block&&els.preview!==block&&els.preview.contains(block)&&previewBlockIsEmpty(block)&&!block.querySelector('br'))block.appendChild(document.createElement('br'));
+    selection.removeAllRanges();selection.addRange(kept.startContainer.isConnected&&kept.startContainer!==els.preview?kept:caret);
+    rememberPreviewRange();syncFromPreview();pushHistory(true);return;
+  }
+  // Held down, the key must not run through a whole table.
+  if(event.repeat)return;
+  if(object.matches('table')){selectPreviewTable(object);return}
+  clickMoveElement=object;clickMoveArmed=false;
+  object.classList.add('move-selected');object.setAttribute('aria-selected','true');
+  object.scrollIntoView({block:'nearest'});
+}
 function deleteSelectedPreviewImage(){
   if(!selectedPreviewImage||!els.preview.contains(selectedPreviewImage))return false;
   pushHistory(true);
-  const image=selectedPreviewImage;
+  const image=selectedPreviewImage,range=document.createRange();
   selectPreviewImage(null);
+  // Writing goes on where the image was.
+  range.setStartBefore(image);range.collapse(true);
+  const block=image.closest('p,div,li,td,th,figure');
   image.remove();
+  if(block&&block!==els.preview&&!block.textContent.trim()&&!block.querySelector('img,br,input,table,.zz-math')){block.replaceChildren(document.createElement('br'));range.setStart(block,0);range.collapse(true)}
+  const selection=getSelection();selection.removeAllRanges();selection.addRange(range);rememberPreviewRange();
   syncFromPreview();
   pushHistory(true);
   return true;
@@ -3216,7 +3290,9 @@ function removeHorizontalRule(rule){
   if(!rule||!els.preview.contains(rule))return false;
   pushHistory(true);
   if(selectedHorizontalRule===rule)selectedHorizontalRule=null;
+  const after=rule.nextElementSibling,before=rule.previousElementSibling,topLevel=rule.parentElement===els.preview;
   rule.remove();
+  if(topLevel)placeCaretBetweenBlocks(before,after);
   syncFromPreview();
   pushHistory(true);
   return true;
@@ -3708,7 +3784,9 @@ onPreviews('pointerdown',e=>{
   document.addEventListener('pointerup',up);
   document.addEventListener('pointercancel',cancel);
 });
-let clickMoveElement=null;
+// One click selects an object, so it can be deleted; a double click also picks
+// it up, and the next click puts it down.
+let clickMoveElement=null,clickMoveArmed=true;
 let activeSourceChipEdit=null;
 function finishSourceChipInlineEdit(save=true){
   const edit=activeSourceChipEdit;if(!edit)return false;
@@ -3952,7 +4030,7 @@ function clearClickMove(){
     clickMoveElement.removeAttribute('aria-selected');
     if(!clickMoveElement.className)clickMoveElement.removeAttribute('class');
   }
-  clickMoveElement=null;
+  clickMoveElement=null;clickMoveArmed=true;
   clearMoveMarker();
 }
 let copiedPreviewElementHtml='';
@@ -3963,16 +4041,30 @@ function selectedPreviewElementHtml(element){
   cleanPreviewHtml(host);
   return{html:serializePreviewHtml(host),plain:source||host.textContent||''};
 }
+// With nothing selected, what is typed next would land at the top of the document.
+function placeCaretBetweenBlocks(before,after){
+  const selection=getSelection(),caret=selection.rangeCount?selection.getRangeAt(0):null;
+  // The browser puts a caret at the very top when a key is pressed without one,
+  // so only a caret that ends the block before is taken as the user's own.
+  if(caret&&before?.contains(caret.startContainer)&&previewRangeSideIsEmpty(before,caret,false))return;
+  const text='p,div:not([class]),h1,h2,h3,h4,h5,h6',range=document.createRange();
+  if(after?.parentElement===els.preview&&after.matches(text)){range.setStart(after,0);range.collapse(true)}
+  else if(before?.parentElement===els.preview&&before.matches(text)){range.selectNodeContents(before);range.collapse(false)}
+  else return;
+  selection.removeAllRanges();selection.addRange(range);rememberPreviewRange();
+}
 function deleteSelectedPreviewElement(){
   if(!clickMoveElement||!els.preview.contains(clickMoveElement)||clickMoveElement.matches('table,img'))return false;
   pushHistory(true);
-  const target=clickMoveElement;
+  const target=clickMoveElement,topLevel=target.parentElement===els.preview;
   const editableExit=target.matches('.zz-html-embed,.zz-sheet,.zz-doc-embed')&&target.nextElementSibling?.matches('.zz-embed-exit')?target.nextElementSibling:null;
   // Clear both the selected outline and any insertion guide before detaching
   // the object.  Clearing only the reference leaves a move marker behind when
   // a selected formula is removed with Backspace/Delete.
   clearClickMove();
+  const after=target.nextElementSibling,before=target.previousElementSibling;
   target.remove();
+  if(topLevel)placeCaretBetweenBlocks(before,after);
   if(editableExit?.isConnected){
     if(!editableExit.firstChild)editableExit.appendChild(document.createElement('br'));
     const range=document.createRange();range.selectNodeContents(editableExit);range.collapse(true);
@@ -4222,7 +4314,7 @@ onPreviews('keydown',e=>{
   }
 });
 onPreviews('mousemove',e=>{
-  if(!clickMoveElement||movingElement||activeSourceChipEdit)return;
+  if(!clickMoveElement||!clickMoveArmed||movingElement||activeSourceChipEdit)return;
     movingElement=mathMovementElement(clickMoveElement);
   showPointerMoveTarget(e.target,e.clientY,e.clientX);
   movingElement=null;
@@ -4260,7 +4352,7 @@ onPreviews('click',e=>{
   }
   const image=e.target.closest('img.img-resizable,img[data-movable]');
   if(image){
-    if(e.detail<2)return;
+    if(readingModeEnabled)return;
     e.preventDefault();
     e.stopPropagation();
     selectPreviewImage(image);
@@ -4269,9 +4361,9 @@ onPreviews('click',e=>{
   if(selectedPreviewImage)selectPreviewImage(null);
   const horizontalRule=previewHorizontalRuleAtEvent(e);
   if(horizontalRule){
-    if(e.detail<2)return;
+    if(readingModeEnabled)return;
     e.preventDefault();e.stopPropagation();
-    const startMoving=selectedHorizontalRule===horizontalRule&&clickMoveElement!==horizontalRule;
+    const startMoving=e.detail>1&&selectedHorizontalRule===horizontalRule&&clickMoveElement!==horizontalRule;
     clearClickMove();
     selectHorizontalRule(horizontalRule);
     if(startMoving){
@@ -4288,15 +4380,23 @@ onPreviews('click',e=>{
     e.preventDefault();
     e.stopPropagation();
     clearClickMove();
+    if(readingModeEnabled)return;
+    const object=handle.closest('.code-block')||handle.parentElement;
+    if(handle.matches('.table-move-handle')){selectPreviewTable(handle.closest('table'));return}
+    if(!object||object===els.preview||!els.preview.contains(object))return;
+    clickMoveElement=object;clickMoveArmed=false;
+    object.classList.add('move-selected');object.setAttribute('aria-selected','true');
+    els.preview.focus({preventScroll:true});window.getSelection()?.removeAllRanges();
     return;
   }
   const direct=e.target.closest('a[data-movable],code[data-movable],hr[data-movable],.zz-math[data-movable],mark[data-movable]')||formMoveCandidate(e);
   const candidate=direct?.matches('hr,.zz-math')||e.altKey?direct:null;
+  if(clickMoveElement&&!clickMoveArmed)clearClickMove();
   if(!clickMoveElement&&candidate){
-    if(e.detail<2)return;
+    if(readingModeEnabled)return;
     e.preventDefault();
     e.stopPropagation();
-    clickMoveElement=candidate;
+    clickMoveElement=candidate;clickMoveArmed=e.detail>1;
     clickMoveElement.classList.add('move-selected');
     clickMoveElement.setAttribute('aria-selected','true');
     els.preview.focus({preventScroll:true});
@@ -4372,6 +4472,9 @@ document.addEventListener('click',event=>{
 },true);
 document.addEventListener('keydown',e=>{
   if(e.key==='Escape'){clearClickMove();selectPreviewImage(null);return}
+  if(!['Delete','Backspace','Shift','Control','Alt','Meta','CapsLock','F2'].includes(e.key)&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&e.target===els.preview)leaveSelectedPreviewObject();
+  // Erasing in a field or a dialog must not reach the object selected in the document.
+  if((e.key==='Delete'||e.key==='Backspace')&&e.target.closest?.('input,textarea,select,.modal-backdrop'))return;
   if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='a'&&clickMoveElement&&els.preview.contains(clickMoveElement)&&clickMoveElement.matches('.zz-sheet,.zz-html-embed,.zz-doc-embed,.code-block')){
     e.preventDefault();e.stopImmediatePropagation();
     els.preview.focus({preventScroll:true});window.getSelection()?.removeAllRanges();
@@ -5626,7 +5729,10 @@ let selectPreviewTableForFormatting=()=>{};
   }
   function deleteSelectedTable(table=selectedTable){
     if(!table||!els.preview.contains(table))return false;
-    return runTableTransaction(table,()=>{table.remove();selectedTable=null;return true},{rebuild:false,preserveSelection:false});
+    const after=table.nextElementSibling,before=table.previousElementSibling;
+    const removed=runTableTransaction(table,()=>{table.remove();selectedTable=null;return true},{rebuild:false,preserveSelection:false});
+    if(removed)placeCaretBetweenBlocks(before,after);
+    return removed;
   }
   function findCell(el){return el.closest('td,th');}
   function getCellPos(cell){
@@ -5962,6 +6068,7 @@ let selectPreviewTableForFormatting=()=>{};
       if(entered)endSecondaryFormatContext();
     }
   });
+  selectPreviewTable=selectTable;
   const handleTableSelectionMouseDown=e=>{
     const table=e.target.closest('table');
     if(!table){selectTable(null);return;}
@@ -6098,7 +6205,9 @@ let selectPreviewTableForFormatting=()=>{};
         return;
       }
     }
-    if(e.target.closest?.('input,textarea,select,[contenteditable="true"],.modal-backdrop'))return;
+    // The document itself has the focus while a table or its cells are selected.
+    const erase=e.key==='Delete'||e.key==='Backspace';
+    if(!(erase&&e.target===els.preview)&&e.target.closest?.('input,textarea,select,[contenteditable="true"],.modal-backdrop'))return;
     if(selectedCells().length){
       if((e.key==='Delete'||e.key==='Backspace')){e.preventDefault();clearCellRange();return}
       if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='a'&&cellAnchor){e.preventDefault();selectAllTableCells(cellAnchor.table);return}
@@ -6706,7 +6815,7 @@ function ensureImageResizeHandle(img){
 }
 function beginImageResize(img,e,force=false,onFinish=null){
   if(e.button!==0||!img?.isConnected)return false;
-  const r=img.getBoundingClientRect(),edgeSize=usesMobileObjectGesture()?40:14;
+  const r=img.getBoundingClientRect(),edgeSize=Math.min(usesMobileObjectGesture()?40:14,r.width/3,r.height/3);
   if(!force&&!((r.right-e.clientX<edgeSize)&&(r.bottom-e.clientY<edgeSize)))return false;
   e.preventDefault();e.stopPropagation();selectPreviewImage(img);
   const startX=e.clientX,startY=e.clientY,startW=r.width,startH=r.height;
@@ -6737,7 +6846,7 @@ function installImageResizeEvents(root=els.preview){
   imageResizeEventRoots.add(root);
   root.addEventListener('mousemove',e=>{
     const img=e.target.closest?.('img.img-resizable');if(!img)return;
-    const r=img.getBoundingClientRect();img.style.cursor=(r.right-e.clientX<14&&r.bottom-e.clientY<14)?'nwse-resize':'default';
+    const r=img.getBoundingClientRect();img.style.cursor=(r.right-e.clientX<Math.min(14,r.width/3)&&r.bottom-e.clientY<Math.min(14,r.height/3))?'nwse-resize':'default';
   });
   root.addEventListener('mouseout',e=>{const img=e.target.closest?.('img.img-resizable');if(img&&!img.contains(e.relatedTarget))img.style.cursor=''});
   root.addEventListener('pointerdown',e=>{
@@ -13861,7 +13970,8 @@ els.convertSearch?.addEventListener('input',()=>{
 });
 $('convert-run-selected').onclick=runSelectedConvert;
 function explicitInlineFormatHost(element){
-  if(!element||element.nodeType!==1)return null;
+  // A formula is built from styled spans too, but nothing can be typed in it.
+  if(!element||element.nodeType!==1||element.matches('.zz-math,[contenteditable="false"]'))return null;
   const selector='span[style],font[color],strong,b,em,i,u,mark,s,del';
   if(element.matches(selector))return element;
   const formatted=[...element.querySelectorAll(selector)];
@@ -13967,6 +14077,7 @@ onPreviews('click',e=>{
   if(next!==point){next.selectNodeContents(cell);next.collapse(false)}
   els.preview.focus({preventScroll:true});selection.removeAllRanges();selection.addRange(next);rememberPreviewRange();
 });
+onPreviews('keydown',deletePreviewObjectBesideCaret,true);
 onPreviews('beforeinput',e=>{if(!e.defaultPrevented)preserveTableInlineFormatOnDelete(e)},true);
 onPreviews('keydown',e=>{
   if(e.key==='Backspace'&&!e.defaultPrevented)preserveTableInlineFormatOnDelete(e);
@@ -17543,10 +17654,12 @@ function renderCustomFormatSavedWindow(){
   const grouped=[...store.folders.map(folder=>({name:folder.name,presets:store.presets.filter(preset=>preset.folderId===folder.id)})),{name:'',presets:store.presets.filter(preset=>!store.folders.some(folder=>folder.id===preset.folderId))}].filter(group=>group.presets.length);
   grouped.forEach(({presets,name})=>{
     const group=document.createElement('section');group.className='saved-custom-format-group';
-    if(name){const title=document.createElement('strong');title.textContent=`${name} [${presets.length}]`;group.appendChild(title)}
+    if(name){const title=document.createElement('strong');title.textContent=name;const count=document.createElement('small');count.textContent=`[${presets.length}]`;title.append(' ',count);group.appendChild(title)}
     presets.forEach(preset=>{
       const button=document.createElement('button');button.type='button';button.className='saved-custom-format-apply';
-      button.innerHTML=`<span>${htmlEsc(preset.name)}${preset.shortcut?`<kbd>${htmlEsc(preset.shortcut)}</kbd>`:''}</span><em style="${htmlEsc(customFormatInlineStyle(preset))}">${htmlEsc(preset.previewText||(uiLanguage!=='ko'?localized('Preview text'):'미리보기 텍스트'))}</em>`;
+      button.title=preset.name;
+      button.innerHTML=`<span>${htmlEsc(preset.name)}</span><em><span>${htmlEsc(preset.previewText||(uiLanguage!=='ko'?localized('Preview text'):'미리보기 텍스트'))}</span></em>${preset.shortcut?`<kbd>${htmlEsc(preset.shortcut)}</kbd>`:''}`;
+      showCustomFormatStyle(button.querySelector('em > span'),preset);
       button.addEventListener('mousedown',event=>event.preventDefault());
       button.addEventListener('click',event=>{event.stopPropagation();applyCustomFormatPreset(preset)});
       group.appendChild(button);
@@ -19438,7 +19551,7 @@ function previewRangeSideIsEmpty(block,range,beforeCaret){
   side.selectNodeContents(block);
   if(beforeCaret)side.setEnd(range.startContainer,range.startOffset);
   else side.setStart(range.endContainer,range.endOffset);
-  return !side.toString().replace(/\u200b/g,'').trim();
+  return !side.toString().replace(/\u200b/g,'').trim()&&!side.cloneContents().querySelector('img');
 }
 function mergeAdjacentPreviewTextBlocks(previous,current,previewScrollTop){
   const mergeable='p,div,h1,h2,h3,h4,h5,h6,blockquote';
@@ -19446,6 +19559,8 @@ function mergeAdjacentPreviewTextBlocks(previous,current,previewScrollTop){
   if(previous.parentElement!==els.preview||current.parentElement!==els.preview)return false;
   pushHistory(true);
   const marker=document.createComment('preview-merge-caret');
+  // The text of a quote is in its last paragraph, not in the quote itself.
+  if(previous.matches('blockquote'))previous=[...previous.children].filter(child=>child.matches('p')).pop()||previous;
   if(previewBlockIsEmpty(previous))previous.replaceChildren();
   previous.appendChild(marker);
   while(current.firstChild)previous.appendChild(current.firstChild);
@@ -20581,7 +20696,9 @@ onPreviews('dblclick',async event=>{
   event.stopPropagation();
   const url=safePreviewLinkUrl(link);
   if(!url){showInfoNotice('링크 이동','열 수 있는 링크 주소가 아닙니다.');return}
+  const image=event.target.closest('img');
   if(await confirmPreviewLinkNavigation(url))window.open(url,'_blank','noopener,noreferrer');
+  else if(image?.isConnected){enterPaneContext();selectPreviewImage(image)}
 },true);
 document.addEventListener('keydown',event=>{
   if(event.key!=='F2'||!clickMoveElement?.matches?.('a.zz-source-chip')||!els.preview.contains(clickMoveElement))return;
@@ -20926,16 +21043,22 @@ function renderSavedColorWindow(type){
   if(!panel)return;
   panel.querySelector('[data-saved-color-title]').textContent=savedColorWindowLabel(type);
   panel.querySelector('[data-saved-color-close]').setAttribute('aria-label',uiLanguage!=='ko'?localized('Close'):'닫기');
-  panel.querySelector(':scope > small').textContent=uiLanguage!=='ko'?localized('Right-click a color to remove it.'):'색을 우클릭하면 저장 목록에서 삭제됩니다.';
   const colors=savedColorWindowValues(type),swatches=panel.querySelector('[data-saved-color-swatches]');
-  swatches.replaceChildren();
+  const removeHint=uiLanguage!=='ko'?localized('Right-click a color to remove it.'):'색을 우클릭하면 저장 목록에서 삭제됩니다.';
+  const none=document.createElement('button');none.type='button';none.className='saved-color-none';
+  none.title=type==='text'?(uiLanguage!=='ko'?localized('Reset text color'):'글자색 초기화'):(uiLanguage!=='ko'?localized('Reset background'):'배경색 초기화');
+  none.setAttribute('aria-label',none.title);
+  none.addEventListener('mousedown',event=>event.preventDefault());
+  none.onclick=event=>{event.stopPropagation();applyPickedColor(type,'')};
+  swatches.replaceChildren(none);
   if(!colors.length){
     const empty=document.createElement('span');empty.className='cp-empty';
     empty.textContent=uiLanguage!=='ko'?localized('No saved colors'):'저장된 색 없음';swatches.appendChild(empty);return;
   }
   colors.forEach(color=>{
     const button=document.createElement('button');button.type='button';button.className='cp-swatch saved';
-    button.style.background=color;button.title=color;
+    button.style.background=color;button.title=`${color}\n${removeHint}`;button.setAttribute('aria-label',color);
+    button.addEventListener('mousedown',event=>event.preventDefault());
     button.onclick=event=>{event.stopPropagation();applyPickedColor(type,color)};
     button.oncontextmenu=event=>{
       event.preventDefault();event.stopPropagation();
@@ -21002,7 +21125,7 @@ function openSavedColorWindow(type,anchor){
   if(panel){panel.style.zIndex=String(10021+[...savedColorWindows.keys()].indexOf(type));renderSavedColorWindow(type);return true}
   panel=document.createElement('section');panel.className='saved-color-window';panel.dataset.savedColorWindow=type;
   panel.setAttribute('role','dialog');panel.setAttribute('aria-modal','false');
-  panel.innerHTML=`<header><strong data-saved-color-title></strong><button type="button" data-saved-color-close aria-label="${uiLanguage!=='ko'?localized('Close'):'닫기'}">×</button></header><div class="cp-swatches" data-saved-color-swatches></div><small>${uiLanguage!=='ko'?localized('Right-click a color to remove it.'):'색을 우클릭하면 저장 목록에서 삭제됩니다.'}</small>`;
+  panel.innerHTML=`<header><strong data-saved-color-title></strong><button type="button" data-saved-color-close aria-label="${uiLanguage!=='ko'?localized('Close'):'닫기'}">×</button></header><div class="cp-swatches" data-saved-color-swatches></div>`;
   panel.querySelector('[data-saved-color-close]').onclick=event=>{event.stopPropagation();closeSavedColorWindow(type)};
   panel.addEventListener('click',event=>event.stopPropagation());
   document.body.appendChild(panel);savedColorWindows.set(type,panel);enableSavedColorWindowDrag(panel);renderSavedColorWindow(type);
