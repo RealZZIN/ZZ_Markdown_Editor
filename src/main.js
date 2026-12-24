@@ -110,7 +110,7 @@ const codeLanguageByExt={
   vue:'vue',svelte:'svelte',gradle:'gradle',properties:'properties',env:'bash',ipynb:'json'
 };
 const codeLanguageByName={dockerfile:'dockerfile',makefile:'makefile'};
-const els={app:$('app'),sidebar:$('sidebar'),list:$('file-list'),outline:$('outline-list'),fileSearch:$('sidebar-file-search'),fileSearchWrap:$('sidebar-file-search-wrap'),count:$('file-count'),status:$('status'),editor:$('editor'),markdownHighlight:$('markdown-highlight'),preview:$('preview'),convertPreview:$('convert-preview'),convertList:$('convert-list'),convertSearch:$('convert-search'),home:$('home'),homeMergeList:$('home-merge-list'),homeUploadedFiles:$('home-uploaded-files'),homeImageSummary:$('home-image-summary'),mergeList:$('merge-list'),mergeOrderList:$('merge-order-list'),mergeOrderCount:$('merge-order-count'),mergeSearch:$('merge-search'),mergeResult:$('merge-result'),editSplit:$('edit-split'),documentSplit:$('document-split'),primaryDocumentPane:$('primary-document-pane'),secondaryDocumentPane:$('secondary-document-pane'),secondaryEditor:$('secondary-editor'),secondaryPreview:$('secondary-preview'),secondaryEditSplit:$('secondary-edit-split'),hoverPreview:$('hover-preview'),lineGutter:$('line-gutter'),previewLineGutter:$('preview-line-gutter'),folderInput:$('folder-input'),openDocumentInput:$('open-document-input'),fileInput:$('file-input'),imageInput:$('image-input'),pdfInput:$('pdf-input'),homeSource:$('home-source-name'),homeOutput:$('home-output-name'),homeOutputExt:$('home-output-ext')};
+const els={app:$('app'),sidebar:$('sidebar'),list:$('file-list'),outline:$('outline-list'),fileSearch:$('sidebar-file-search'),fileSearchWrap:$('sidebar-file-search-wrap'),count:$('file-count'),status:$('status'),editor:$('editor'),preview:$('preview'),convertPreview:$('convert-preview'),convertList:$('convert-list'),convertSearch:$('convert-search'),home:$('home'),homeMergeList:$('home-merge-list'),homeUploadedFiles:$('home-uploaded-files'),homeImageSummary:$('home-image-summary'),mergeList:$('merge-list'),mergeOrderList:$('merge-order-list'),mergeOrderCount:$('merge-order-count'),mergeSearch:$('merge-search'),mergeResult:$('merge-result'),editSplit:$('edit-split'),documentSplit:$('document-split'),primaryDocumentPane:$('primary-document-pane'),secondaryDocumentPane:$('secondary-document-pane'),secondaryEditor:$('secondary-editor'),secondaryPreview:$('secondary-preview'),secondaryEditSplit:$('secondary-edit-split'),hoverPreview:$('hover-preview'),lineGutter:$('line-gutter'),previewLineGutter:$('preview-line-gutter'),folderInput:$('folder-input'),openDocumentInput:$('open-document-input'),fileInput:$('file-input'),imageInput:$('image-input'),pdfInput:$('pdf-input'),homeSource:$('home-source-name'),homeOutput:$('home-output-name'),homeOutputExt:$('home-output-ext')};
 // Two documents can be open side by side. What a pane does is registered for
 // both here; while an event of the right one is handled, els.editor, els.preview
 // and the history in `state` stand for it (see enterPaneContext).
@@ -2082,7 +2082,7 @@ function closeSecondaryDocument(){
   // uses horizontal tracks. Clear both inline axes before restoring one pane.
   if(els.editSplit){els.editSplit.style.gridTemplateRows='';els.editSplit.style.gridTemplateColumns=''}
   if(els.secondaryEditSplit){els.secondaryEditSplit.style.gridTemplateRows='';els.secondaryEditSplit.style.gridTemplateColumns=''}
-  if(els.secondaryEditor)els.secondaryEditor.value='';
+  if(els.secondaryEditor){els.secondaryEditor.value='';renderMarkdownHighlight('',els.secondaryEditor)}
   if(els.secondaryPreview)els.secondaryPreview.replaceChildren();
   els.secondaryDocumentPane.hidden=true;
   $('document-split-resizer').hidden=true;
@@ -2108,7 +2108,7 @@ function openFileInSecondary(index,{activate=true,focus=true}={}){
   $('document-split-resizer').hidden=false;
   els.documentSplit.classList.add('has-secondary');
   if(openingNewSplit)setDocumentSplitRatio(.5);
-  els.secondaryEditor.value=file.text||'';
+  els.secondaryEditor.value=file.text||'';highlightTypedMarkdown(els.secondaryEditor);
   setSecondaryView(file.secondaryEditView||currentEditView(),{persist:false,deferRender:true});
   updateDocumentPaneTitles();
   if(activate)setDocumentActivePane('secondary');
@@ -8168,7 +8168,7 @@ function revealSplitSelectionLink(){
     state.savedPreviewRange=previewRange.cloneRange();state.lastInsertionSurface='preview';
     settleSplitLinkedScroll(()=>revealRangeInScrollSurface(previewRange,els.preview,{centerY:true}));
     renderMarkdownHighlight(els.editor.value);
-    markdownRange=rangeFromTextOffsets(els.markdownHighlight,start,end);
+    markdownRange=rangeFromTextOffsets(markdownHighlightOf(els.editor).layer,start,end);
   }
   if(window.Highlight&&CSS.highlights){
     if(previewRange)CSS.highlights.set('preview-arrival',new Highlight(previewRange));
@@ -8196,7 +8196,7 @@ function markdownArrivalInfo(matchText='',sourceOffset=-1){
   if(end<0)end=source.length;
   if(end<=start)end=Math.min(source.length,start+1);
   renderMarkdownHighlight(source);
-  const range=rangeFromTextOffsets(els.markdownHighlight,start,end);
+  const range=rangeFromTextOffsets(markdownHighlightOf(els.editor).layer,start,end);
   return range?{range,start}:null;
 }
 function addArrivalMarkers(ranges,className=''){
@@ -9156,7 +9156,7 @@ function renderConvertList(skipPreview=false){
   filterConvertList();
   if(!skipPreview)updateConvertPreview();
 }
-function renderHomeMergeList(){if(!els.homeMergeList)return;const checkedBefore=new Set([...els.homeMergeList.querySelectorAll('input:checked')].map(i=>i.value));const hadChecks=els.homeMergeList.querySelectorAll('input').length>0;els.homeMergeList.innerHTML='';if(state.homeMergeNotice){const note=document.createElement('div');note.className='muted';note.textContent=state.homeMergeNotice;els.homeMergeList.appendChild(note)}if(!state.files.length){const empty=document.createElement('div');empty.className='muted home-merge-empty';empty.textContent='왼쪽에서 MD 파일을 추가하면 여기에 표시됩니다.';els.homeMergeList.appendChild(empty);return}orderedMergeFiles().forEach(file=>{const i=state.files.indexOf(file),row=document.createElement('label');row.className='home-merge-item';row.innerHTML=`<input type="checkbox" ${!hadChecks||checkedBefore.has(String(i))?'checked':''} value="${i}"><span>${htmlEsc(file.displayName||file.name)}</span>`;els.homeMergeList.appendChild(row)})}
+function renderHomeMergeList(){if(!els.homeMergeList)return;const checkedBefore=new Set([...els.homeMergeList.querySelectorAll('input:checked')].map(i=>i.value));const hadChecks=els.homeMergeList.querySelectorAll('input').length>0;els.homeMergeList.innerHTML='';if(state.homeMergeNotice){const note=document.createElement('div');note.className='muted';note.textContent=state.homeMergeNotice;els.homeMergeList.appendChild(note)}if(!state.files.length){const empty=document.createElement('div');empty.className='muted home-merge-empty';empty.textContent='왼쪽에서 MD 파일을 추가하면 여기에 표시됩니다.';els.homeMergeList.appendChild(empty);return}orderedMergeFiles().forEach(file=>{const i=state.files.indexOf(file),row=document.createElement('label');row.className='home-merge-item';row.innerHTML=`<input type="checkbox" ${!hadChecks||checkedBefore.has(String(i))?'checked':''} value="${i}"><span title="${htmlEsc(file.displayName||file.name)}">${htmlEsc(file.displayName||file.name)}</span>`;els.homeMergeList.appendChild(row)})}
 function updateDocumentActionAvailability(){
   const hasDocument=state.active>=0&&!!state.files[state.active];
   if(state.files.length)hideRecoveryToast();
@@ -9271,6 +9271,22 @@ function highlightMarkdownInline(text){
   }
   return output;
 }
+// Outside a code fence a line looks the same wherever it stands, so only lines
+// that were not seen before are worked out.
+const highlightedLines=new Map();
+function highlightMarkdownLine(line){
+  const known=highlightedLines.get(line);
+  if(known!==undefined)return known;
+  const heading=line.match(/^(\s*)(#{1,6})(\s+)(.*)$/),quote=line.match(/^(\s*)(>+)(\s?)(.*)$/),list=line.match(/^(\s*)([-+*]|\d+\.)(\s+)(.*)$/);
+  const markup=/^\s*(?:[-*_]\s*){3,}$/.test(line)?mdHighlightToken('md-syntax',line)
+    :heading?htmlEsc(heading[1])+mdHighlightToken('md-syntax',heading[2])+htmlEsc(heading[3])+`<span class="md-heading">${highlightMarkdownInline(heading[4])}</span>`
+    :quote?htmlEsc(quote[1])+mdHighlightToken('md-quote',quote[2])+htmlEsc(quote[3])+highlightMarkdownInline(quote[4])
+    :list?htmlEsc(list[1])+mdHighlightToken('md-list',list[2])+htmlEsc(list[3])+highlightMarkdownInline(list[4])
+    :highlightMarkdownInline(line);
+  if(highlightedLines.size>20000)highlightedLines.clear();
+  highlightedLines.set(line,markup);
+  return markup;
+}
 function highlightMarkdownSource(text){
   let fence='',fenceLength=0;
   return String(text||'').split('\n').map(line=>{
@@ -9285,29 +9301,27 @@ function highlightMarkdownSource(text){
       fenceLength=opening[2].length;
       return htmlEsc(opening[1])+mdHighlightToken('md-fence',opening[2])+mdHighlightToken('md-tag',opening[3]);
     }
-    if(/^\s*(?:[-*_]\s*){3,}$/.test(line))return mdHighlightToken('md-syntax',line);
-    let match=line.match(/^(\s*)(#{1,6})(\s+)(.*)$/);
-    if(match)return htmlEsc(match[1])+mdHighlightToken('md-syntax',match[2])+htmlEsc(match[3])+`<span class="md-heading">${highlightMarkdownInline(match[4])}</span>`;
-    match=line.match(/^(\s*)(>+)(\s?)(.*)$/);
-    if(match)return htmlEsc(match[1])+mdHighlightToken('md-quote',match[2])+htmlEsc(match[3])+highlightMarkdownInline(match[4]);
-    match=line.match(/^(\s*)([-+*]|\d+\.)(\s+)(.*)$/);
-    if(match)return htmlEsc(match[1])+mdHighlightToken('md-list',match[2])+htmlEsc(match[3])+highlightMarkdownInline(match[4]);
-    return highlightMarkdownInline(line);
+    return highlightMarkdownLine(line);
   }).join('\n');
 }
 const MARKDOWN_HIGHLIGHT_PLAIN_THRESHOLD=750_000;
 const MARKDOWN_HIGHLIGHT_DISABLE_THRESHOLD=1_500_000;
-let markdownHighlightTimer=0,markdownHighlightIdle=0,pendingMarkdownHighlight='',lastMarkdownHighlightText=null;
+// Both documents have a coloured layer under their source, each with its own state.
+const markdownHighlights=new WeakMap();
+function markdownHighlightOf(editor){
+  let state=markdownHighlights.get(editor);
+  if(!state)markdownHighlights.set(editor,state={layer:editor.parentElement.querySelector('.markdown-highlight'),lines:[],text:null,pending:'',timer:0,idle:0});
+  return state;
+}
 function deferredEditorDelay(text,base,max){
   return Math.min(max,base+Math.floor(String(text||'').length/12000)*12);
 }
 // One element per source line, so an edit re-lays out only the lines it changed
 // instead of the whole highlighted document.
-let markdownHighlightLines=[];
-function patchMarkdownHighlight(lines){
-  const layer=els.markdownHighlight,last=lines.length-1;
+function patchMarkdownHighlight(state,lines){
+  const layer=state.layer,last=lines.length-1;
   const next=lines.map((line,index)=>index<last?`${line}\n`:line);
-  const previous=layer.childElementCount===markdownHighlightLines.length?markdownHighlightLines:[];
+  const previous=layer.childElementCount===state.lines.length?state.lines:[];
   const limit=Math.min(previous.length,next.length);
   let start=0,end=0;
   while(start<limit&&previous[start]===next[start])start++;
@@ -9319,49 +9333,54 @@ function patchMarkdownHighlight(lines){
     if(start<layer.childElementCount)layer.children[start].insertAdjacentHTML('beforebegin',markup);
     else layer.insertAdjacentHTML('beforeend',markup);
   }
-  markdownHighlightLines=next;
+  state.lines=next;
 }
-function renderMarkdownHighlight(text=els.editor.value){
-  if(!els.markdownHighlight)return;
-  const source=String(text||'');
-  const layer=els.editor.closest('.markdown-editor-layer');
+function renderMarkdownHighlight(text=els.editor.value,editor=els.editor,align=true){
+  const state=markdownHighlightOf(editor),source=String(text||'');
   const plainSource=source.length>MARKDOWN_HIGHLIGHT_DISABLE_THRESHOLD;
-  layer?.classList.toggle('source-highlight-disabled',plainSource);
+  state.layer.parentElement.classList.toggle('source-highlight-disabled',plainSource);
   if(plainSource){
-    lastMarkdownHighlightText=source;
-    els.markdownHighlight.replaceChildren();
+    state.text=source;
+    state.layer.replaceChildren();
     return;
   }
-  if(source===lastMarkdownHighlightText){
-    syncMarkdownHighlightScroll();
-    return;
+  if(source!==state.text){
+    state.text=source;
+    const highlighted=source.length>MARKDOWN_HIGHLIGHT_PLAIN_THRESHOLD?htmlEsc(source):highlightMarkdownSource(source);
+    patchMarkdownHighlight(state,(highlighted+(source.endsWith('\n')?'\n':'')||'\u200b').split('\n'));
   }
-  lastMarkdownHighlightText=source;
-  const highlighted=source.length>MARKDOWN_HIGHLIGHT_PLAIN_THRESHOLD?htmlEsc(source):highlightMarkdownSource(source);
-  patchMarkdownHighlight((highlighted+(source.endsWith('\n')?'\n':'')||'\u200b').split('\n'));
-  syncMarkdownHighlightScroll();
+  if(align)alignMarkdownHighlight(editor);
 }
-function scheduleMarkdownHighlight(text=els.editor.value){
-  pendingMarkdownHighlight=text;
-  clearTimeout(markdownHighlightTimer);
-  if(markdownHighlightIdle&&'cancelIdleCallback' in window)cancelIdleCallback(markdownHighlightIdle);
-  markdownHighlightIdle=0;
-  markdownHighlightTimer=setTimeout(()=>{
-    markdownHighlightTimer=0;
-    const render=()=>{markdownHighlightIdle=0;if(pendingMarkdownHighlight===els.editor.value)renderMarkdownHighlight(pendingMarkdownHighlight)};
-    if('requestIdleCallback' in window)markdownHighlightIdle=requestIdleCallback(render,{timeout:700});
+function scheduleMarkdownHighlight(text=els.editor.value,editor=els.editor){
+  const state=markdownHighlightOf(editor);
+  state.pending=text;
+  clearTimeout(state.timer);
+  if(state.idle&&'cancelIdleCallback' in window)cancelIdleCallback(state.idle);
+  state.idle=0;
+  state.timer=setTimeout(()=>{
+    state.timer=0;
+    const render=()=>{state.idle=0;if(state.pending===editor.value)renderMarkdownHighlight(state.pending,editor)};
+    if('requestIdleCallback' in window)state.idle=requestIdleCallback(render,{timeout:700});
     else setTimeout(render,0);
   },deferredEditorDelay(text,140,520));
 }
-function syncMarkdownHighlightScroll(){
-  if(!els.markdownHighlight)return;
-  if(els.editor.value&&!els.markdownHighlight.firstChild&&!els.editor.closest('.markdown-editor-layer')?.classList.contains('source-highlight-disabled')){
-    lastMarkdownHighlightText='';
-    renderMarkdownHighlight(els.editor.value);
+function alignMarkdownHighlight(editor){
+  const {layer}=markdownHighlightOf(editor);
+  if(editor.value&&!layer.firstChild&&!layer.parentElement.classList.contains('source-highlight-disabled')){
+    markdownHighlightOf(editor).text='';
+    renderMarkdownHighlight(editor.value,editor);
     return;
   }
-  els.markdownHighlight.scrollTop=els.editor.scrollTop;
-  els.markdownHighlight.scrollLeft=els.editor.scrollLeft;
+  layer.scrollTop=editor.scrollTop;
+  layer.scrollLeft=editor.scrollLeft;
+}
+function syncMarkdownHighlightScroll(){alignMarkdownHighlight(els.editor)}
+// The letters are drawn by the coloured layer, so they must appear as they are
+// typed. Reading scroll positions waits for the frame, which lays out once.
+function highlightTypedMarkdown(editor){
+  if(editor.value.length>200000){scheduleMarkdownHighlight(editor.value,editor);return}
+  renderMarkdownHighlight(editor.value,editor,false);
+  requestAnimationFrame(()=>alignMarkdownHighlight(editor));
 }
 let previewLineNumberFrame=0,lastEditorLineNumberCount=0,lastSourceLineWindow='',lastSourceRows=null;
 const SOURCE_LINE_NUMBER_VIRTUAL_THRESHOLD=5000;
@@ -10263,7 +10282,7 @@ function flushSecondaryHistory(){
 function restoreSecondaryHistoryEntry(file,value){
   if(file!==documentSplitState.secondaryFile)return;
   clearTimeout(documentSplitState.secondaryTimer);
-  els.secondaryEditor.value=value;file.text=value;
+  els.secondaryEditor.value=value;file.text=value;highlightTypedMarkdown(els.secondaryEditor);
   const location=file.editHistoryLocations.get(value)||{};
   const start=Math.max(0,Math.min(value.length,Number(location.editorStart)||0)),end=Math.max(start,Math.min(value.length,Number(location.editorEnd)||start));
   els.secondaryEditor.setSelectionRange(start,end);els.secondaryEditor.scrollTop=Math.max(0,Number(location.editorTop)||0);
@@ -13694,6 +13713,10 @@ els.homeSource?.parentElement?.addEventListener('click',()=>{
   els.homeUploadedFiles.dataset.open=els.homeUploadedFiles.dataset.open==='1'?'0':'1';
   els.homeUploadedFiles.classList.toggle('active',els.homeUploadedFiles.dataset.open==='1');
 });
+document.addEventListener('pointerdown',event=>{
+  if(els.homeUploadedFiles?.dataset.open!=='1'||event.target.closest?.('.home-source-summary'))return;
+  els.homeUploadedFiles.dataset.open='0';els.homeUploadedFiles.classList.remove('active');
+});
 els.pdfInput.onchange=e=>addFiles(e.target.files);
 document.querySelectorAll('[data-mode]').forEach(b=>b.onclick=()=>setMode(b.dataset.mode,false));
 document.querySelectorAll('.home [data-mode]').forEach(b=>b.onclick=e=>{
@@ -13861,6 +13884,7 @@ els.editor.oninput=()=>{
   scheduleEditorSyncBlocks();
   state.lastEditorSelection={start:els.editor.selectionStart,end:els.editor.selectionEnd};
   state.lastInsertionSurface='editor';
+  highlightTypedMarkdown(els.editor);
   syncActive();pushHistory();
   els.documentSplit?.classList.toggle('has-empty-document',!els.editor.value.trim());
   els.primaryDocumentPane?.classList.toggle('is-empty-document',!els.editor.value.trim());
@@ -14646,7 +14670,7 @@ els.primaryDocumentPane.addEventListener('pointerdown',()=>{if(documentSplitStat
 els.secondaryDocumentPane.addEventListener('pointerdown',()=>{if(documentSplitState.activePane!=='secondary')setDocumentActivePane('secondary')});
 els.secondaryEditor.addEventListener('input',()=>{
   const file=documentSplitState.secondaryFile;if(!file)return;
-  file.text=els.secondaryEditor.value;
+  file.text=els.secondaryEditor.value;highlightTypedMarkdown(els.secondaryEditor);
   els.secondaryDocumentPane?.classList.toggle('is-empty-document',!els.secondaryEditor.value.trim());
   scheduleSecondaryHistory(file);
   file.secondaryEditView=documentSplitState.secondaryView;
@@ -14760,7 +14784,7 @@ function endSecondaryFormatContext(){
   state.savedSelection=context.savedSelection;state.lastEditorSelection=context.lastEditorSelection;
   state.lastInsertionSurface=context.lastInsertionSurface;state.savedPreviewRange=context.savedPreviewRange;state.pendingInsertionContext=context.pendingInsertionContext;
   secondaryFormatContext=null;
-  if(file&&sourceChanged)commitSecondaryHistory(file);
+  if(file&&sourceChanged){commitSecondaryHistory(file);highlightTypedMarkdown(els.secondaryEditor)}
   if(file&&sourceChanged){
     // An edit made in the preview is already on screen.
     if(context.previewText===text)els.secondaryPreview._zzRenderText=text;else renderSecondaryPreview({defer:true});
@@ -15088,7 +15112,7 @@ function syncSecondaryInnerScroll(source,target,sourceIsEditor){
   if(sourceIsEditor)secondaryExpectedPreviewScroll=target.scrollTop;else secondaryExpectedEditorScroll=target.scrollTop;
   requestAnimationFrame(()=>{secondaryInnerScrollLock=false});
 }
-els.secondaryEditor.addEventListener('scroll',()=>syncSecondaryInnerScroll(els.secondaryEditor,els.secondaryPreview,true),{passive:true});
+els.secondaryEditor.addEventListener('scroll',()=>{alignMarkdownHighlight(els.secondaryEditor);syncSecondaryInnerScroll(els.secondaryEditor,els.secondaryPreview,true)},{passive:true});
 els.secondaryPreview.addEventListener('scroll',()=>syncSecondaryInnerScroll(els.secondaryPreview,els.secondaryEditor,false),{passive:true});
 let documentSyncScrollFrame=0;
 let documentSyncSettleTimer=0;
@@ -15252,7 +15276,10 @@ document.addEventListener('scroll',event=>{
 els.preview.addEventListener('load',()=>{scrollAnchorCache=new WeakMap();schedulePreviewLineNumbers()},true);
 if(window.ResizeObserver)new ResizeObserver(()=>{scrollAnchorCache=new WeakMap();schedulePreviewLineNumbers()}).observe(els.preview);
 // A new width wraps the source differently.
-if(window.ResizeObserver)new ResizeObserver(()=>{if(markdownWrapEnabled){renderSourceLineNumberWindow();syncMarkdownHighlightScroll()}}).observe(els.editor);
+if(window.ResizeObserver){
+  new ResizeObserver(()=>{if(markdownWrapEnabled){renderSourceLineNumberWindow();syncMarkdownHighlightScroll()}}).observe(els.editor);
+  new ResizeObserver(()=>alignMarkdownHighlight(els.secondaryEditor)).observe(els.secondaryEditor);
+}
 window.addEventListener('resize',schedulePreviewLineNumbers);
 els.convertPreview.addEventListener('click',()=>{if(!state.files.length)els.fileInput.click()});
 $('home-convert-run').onclick=runHomeConvert;
@@ -22758,7 +22785,7 @@ const EN_TEXT={
   '행 × 열':'Rows × columns','표 크기':'Table size','숫자로 직접 입력':'Enter numbers','붙여넣은 데이터로 표 만들기':'Create from pasted data',
   '아래에 새 줄':'New line below','커서가 줄 가운데 있어도 그 줄을 나누지 않고 아래에 새 줄 추가':'Add a line below without splitting the current line, wherever the cursor is','찾기, 줄 추가와 실행 취소·다시 실행':'Find, add lines, undo and redo','연도':'Year','연도 늘리기':'Next year','연도 줄이기':'Previous year',
   '삽입 방식':'How to insert','켜면 저장한 서식을 고를 때 그 서식의 행·열 수로 바뀝니다.\n끄면 지금 정한 행·열 수를 그대로 둡니다.':'On: choosing a saved style also sets its rows and columns.\nOff: the rows and columns you set stay as they are.',
-  '이 모습으로 되돌렸습니다.':'Restored this version.','이전에 열었던 문서':'Previously open:','되돌아올 내용':'Will return:','없어질 내용':'Will be removed:','지금과 내용이 같습니다.':'Same content as now.','되돌리기 전':'Before restoring','쓰는 동안 5분마다, 저장할 때마다 기록합니다. 최근 30개까지 남습니다.':'Recorded every 5 minutes while you write and each time you save. The latest 30 are kept.',
+  '이 모습으로 되돌렸습니다.':'Restored this version.','함께 열기':'Open alongside','이전 문서를 함께 열었습니다.':'Earlier documents are now open too.','이미 모두 열려 있는 문서입니다.':'These documents are already open.','지금 문서는 그대로 두었습니다.':'Your current documents were left as they are.','내용이 다른 문서는 지금 내용을 두고, 예전 내용은 버전 기록에 넣었습니다.':'Where the text differs, the current text was kept and the earlier text was added to the version history.','이전에 열었던 문서':'Previously open:','되돌아올 내용':'Will return:','없어질 내용':'Will be removed:','지금과 내용이 같습니다.':'Same content as now.','되돌리기 전':'Before restoring','쓰는 동안 5분마다, 저장할 때마다 기록합니다. 최근 30개까지 남습니다.':'Recorded every 5 minutes while you write and each time you save. The latest 30 are kept.',
   '이 문서의 최근 30개만 보관합니다. 저장할 때마다, 쓰는 동안에는 5분에 하나씩 남습니다.':'Only the latest 30 for this document are kept: one each time you save, and one every 5 minutes while you write.',
   '문장 안에 놓기':'Place within the text',
   '따로 한 줄로 놓기':'Place on its own line',
@@ -25668,6 +25695,33 @@ function applyWorkspaceSnapshot(snapshot){
   updateUndoRedoButtons();
   return true;
 }
+// Earlier documents join the open ones. A document that is already open keeps
+// its text, and what it said earlier goes to its version history.
+async function addWorkspaceSnapshot(snapshot){
+  leavePaneContext();
+  const keyOf=file=>`${file?.source==='local'?'local':'uploaded'}:${String(file?.path||file?.name||'').replace(/\\/g,'/').toLocaleLowerCase()}`;
+  const open=new Map(state.files.map(file=>[keyOf(file),file])),added=[];let differing=0;
+  for(const file of snapshot.files){
+    const current=open.get(keyOf(file));
+    if(!current){open.set(keyOf(file),file);added.push(file);continue}
+    if(current.text===file.text)continue;
+    differing++;
+    const key=current.path||current.name,versions=await zzStoreGet('versions',key)||[];
+    if(versions.some(version=>version.text===file.text))continue;
+    const at=versions.findIndex(version=>version.time<snapshot.savedAt);
+    versions.length=Math.min(versions.length,29);
+    versions.splice(at<0?versions.length:at,0,{time:snapshot.savedAt,reason:'자동 기록',text:file.text,name:file.name});
+    await zzStorePut('versions',key,versions);
+  }
+  for(const folder of snapshot.sidebarFolders||[])if(!state.sidebarFolders.some(item=>item.root===folder.root&&item.path===folder.path))state.sidebarFolders.push(folder);
+  state.sidebarOrder={...snapshot.sidebarOrder,...state.sidebarOrder};
+  for(const [path,asset] of snapshot.assets||[])if(!state.assets.has(path)){state.assets.set(path,asset);if(snapshot.assetRoots?.[path])state.assetRoots[path]=snapshot.assetRoots[path]}
+  rebuildSidebarImageIndex();
+  state.files.push(...added);
+  if(added.length)openFile(state.files.indexOf(added.includes(snapshot.files[snapshot.active])?snapshot.files[snapshot.active]:added[0]));else renderList();
+  scheduleWorkspaceSave();
+  showRestoredNotice(added.length?'이전 문서를 함께 열었습니다.':'이미 모두 열려 있는 문서입니다.',differing?'내용이 다른 문서는 지금 내용을 두고, 예전 내용은 버전 기록에 넣었습니다.':'지금 문서는 그대로 두었습니다.');
+}
 function waitForActivePreviewRender(text=els.editor.value,timeout=5000){
   const started=performance.now();
   return new Promise(resolve=>{
@@ -25711,13 +25765,12 @@ async function keepPreviousWorkspace(snapshot){
   catch{await zzStorePut('session','previous',{...snapshot,assets:[]}).catch(()=>{})}
 }
 async function restoreWorkspaceFrom(snapshot){
-  const replaced=state.files.length?serializableWorkspace():null;
   const finishBusy=beginBusyNotice(uiLanguage!=='ko'?localized('Restoring workspace…'):'작업을 복원하는 중…',{immediate:true,longLabel:uiLanguage!=='ko'?localized('There are many documents. They are being restored safely; this may take a little longer.'):'문서가 많아 예상보다 오래 걸리고 있어요. 작업을 안전하게 복구하는 중입니다.'});
   await waitForBusyNoticePaint();
   try{
     if(snapshot===retainedRecoverySnapshot)workspaceRecovered=true;
-    if(replaced)await keepPreviousWorkspace(replaced);
-    if(!applyWorkspaceSnapshot(snapshot))return;
+    if(state.files.length)await addWorkspaceSnapshot(snapshot);
+    else if(!applyWorkspaceSnapshot(snapshot))return;
     scheduleWorkspaceSave();
     await waitForActivePreviewRender();
   }finally{finishBusy()}
@@ -25734,11 +25787,12 @@ async function replaceDocumentText(file,text){
   await new Promise(resolve=>restoreEditor(text,{onRendered:resolve}));
   pushHistory(true);
 }
-function showVersionRestored(when,undo){
+function showVersionRestored(when,undo){showRestoredNotice(when,'이 모습으로 되돌렸습니다.',undo)}
+function showRestoredNotice(title,detail,undo=null){
   hideRecoveryToast();
   const toast=document.createElement('aside');toast.className='recovery-toast is-notice';toast.setAttribute('role','status');
-  toast.innerHTML=`<div class="recovery-text"><strong>${htmlEsc(when)}</strong><small>이 모습으로 되돌렸습니다.</small></div><button class="recovery-continue" type="button">취소</button>`;
-  toast.querySelector('button').onclick=()=>{hideRecoveryToast();undo()};
+  toast.innerHTML=`<div class="recovery-text"><strong>${htmlEsc(title)}</strong><small>${htmlEsc(detail)}</small></div>${undo?'<button class="recovery-continue" type="button">취소</button>':''}`;
+  if(undo)toast.querySelector('button').onclick=()=>{hideRecoveryToast();undo()};
   recoveryToast=toast;document.body.appendChild(toast);
   setTimeout(()=>{if(recoveryToast===toast)hideRecoveryToast()},8000);
 }
@@ -25785,7 +25839,7 @@ async function showVersionHistory(){
       ${file?'<p class="version-basis">이 문서의 최근 30개만 보관합니다. 저장할 때마다, 쓰는 동안에는 5분에 하나씩 남습니다.</p>':''}
       <div class="version-list" role="listbox" aria-label="버전 기록">${items.map(row).join('')}${items.length>1?'':'<p class="version-empty">저장된 버전이 없습니다.</p>'}</div>
       ${items.length>1?'<button class="version-restore" type="button" data-restore-version>이 모습으로 되돌리기</button>':''}
-      ${workspaces.length?`<div class="version-workspaces"><h4>이전에 열었던 문서</h4>${workspaces.map((item,index)=>`<div class="version-workspace"><span><span class="user-content" translate="no">${htmlEsc(item.files.map(entry=>documentPaneFileName(entry)).join(', '))}</span><small>${htmlEsc(time(item.savedAt,{...day,...clock}))}</small></span><button type="button" data-recover-workspace="${index}">전체 복원</button></div>`).join('')}</div>`:''}
+      ${workspaces.length?`<div class="version-workspaces"><h4>이전에 열었던 문서</h4>${workspaces.map((item,index)=>`<div class="version-workspace"><span><span class="user-content" translate="no">${htmlEsc(item.files.map(entry=>documentPaneFileName(entry)).join(', '))}</span><small>${htmlEsc(time(item.savedAt,{...day,...clock}))}</small></span><button type="button" data-recover-workspace="${index}">${state.files.length?'함께 열기':'전체 복원'}</button></div>`).join('')}</div>`:''}
     </aside>
   </section>`;
   const viewer=wrap.firstElementChild,frame=wrap.querySelector('.version-page'),list=wrap.querySelector('.version-list');

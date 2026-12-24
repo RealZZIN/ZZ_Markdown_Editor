@@ -2118,7 +2118,7 @@ body .theme-btn.active { background:color-mix(in srgb,var(--t1) 11%,var(--white)
 .home-drop-symbol svg { width:22px;height:22px; }
 .home-convert-drop strong { font-size:16px; }
 .home-source-summary { position:relative; }
-.home-uploaded-files { position:absolute;z-index:80;top:calc(100% + 7px);left:0;display:none;width:min(390px,calc(100vw - 40px));max-height:220px;overflow:auto;padding:8px;border:1px solid var(--b1);border-radius:9px;background:var(--white);box-shadow:0 14px 38px rgba(0,0,0,.24); }
+.home-uploaded-files { position:absolute;z-index:80;bottom:calc(100% + 6px);left:0;display:none;width:min(390px,calc(100vw - 40px));max-height:min(320px,46vh);overflow:auto;padding:8px;border:1px solid var(--b1);border-radius:9px;background:var(--white);box-shadow:0 14px 38px rgba(0,0,0,.24); }
 .home-uploaded-files.active { display:grid;gap:4px; }
 .home-uploaded-files span { min-width:0;padding:6px 8px;border-radius:5px;color:var(--t2);font-size:12.5px;font-weight:600;overflow-wrap:anywhere; }
 .home-uploaded-files span:hover { background:var(--s2);color:var(--t1); }
@@ -2133,7 +2133,7 @@ body .theme-btn.active { background:color-mix(in srgb,var(--t1) 11%,var(--white)
 .home-start-card p { margin:0;color:var(--t3); }
 .home-start-button { min-height:46px;margin-top:2px;padding:0 16px;border-radius:7px;transition:opacity .15s ease,transform .15s ease; }
 .home-start-button:hover { opacity:.92;transform:translateY(-1px); }
-.home-merge-workflow .home-merge-list { flex:0 1 auto;min-height:0;max-height:320px;margin-bottom:4px;overflow:auto; }
+.home-merge-workflow .home-merge-list { flex:1 1 0;grid-template-columns:minmax(0,1fr);min-height:240px;max-height:none;margin-bottom:4px;overflow:auto; }
 .home-merge-empty { border-color:var(--b1);border-radius:8px;background:var(--s1);color:var(--t3); }
 .home-merge-workflow .home-merge-item { min-height:46px;border-color:transparent;border-radius:7px;background:var(--s1); }
 .home-merge-workflow .home-merge-item:hover { border-color:var(--b1);background:var(--s2); }
@@ -2185,7 +2185,7 @@ body .theme-btn.active { background:color-mix(in srgb,var(--t1) 11%,var(--white)
   .home-start-card,.home-merge-workflow { min-width:0; }
   .home-convert-workflow { border-right:0;border-bottom:1px solid var(--b1); }
   .home-start-card { border-right:1px solid var(--b1);border-bottom:0; }
-  .home-merge-workflow .home-merge-list { max-height:280px; }
+  .home-merge-workflow .home-merge-list { flex:0 1 auto;min-height:0;max-height:420px; }
   .convert-grid,.merge-grid { height:auto;min-height:100%;grid-template-columns:minmax(0,1fr);gap:10px;overflow:visible; }
   .convert-grid > .box,.merge-grid > .box { min-height:320px; }
   .convert-resizer,.merge-resizer { display:none!important; }
@@ -2729,7 +2729,7 @@ body .theme-btn.active { background:color-mix(in srgb,var(--t1) 11%,var(--white)
   height: 100%;
   overflow: hidden;
 }
-.editor-box .box-body textarea {
+:is(.editor-box,.secondary-editor-box) .box-body textarea {
   position: absolute;
   inset: 0;
   z-index: 2;
@@ -2779,6 +2779,8 @@ body .theme-btn.active { background:color-mix(in srgb,var(--t1) 11%,var(--white)
 .markdown-wrap .markdown-highlight { scrollbar-gutter:stable; }
 .markdown-highlight,.editor-row-measure,:is(.editor-box,.secondary-editor-box) textarea { font-kerning:none;font-variant-ligatures:none; }
 .markdown-highlight span { font-weight:400; }
+/* Lines of their own are laid out one by one, so typing in a long document stays light. */
+.markdown-highlight > span { display:block; }
 .markdown-highlight :is(.md-syntax,.md-heading,.md-strong,.md-code,.md-link,.md-tag,.md-attr,.md-list,.md-fence) { -webkit-text-stroke:.35px currentColor; }
 .editor-row-measure { position:fixed;left:-100000px;top:0;visibility:hidden;pointer-events:none; }
 .editor-box textarea::selection { background: color-mix(in srgb, var(--accent) 28%, transparent); }
@@ -2853,6 +2855,8 @@ body .document-pane-view button.active { background:none;color:var(--t1);font-we
 .document-split :is(.editor-box,.preview-box,.secondary-editor-box,.secondary-preview-box) > .box-head { border-bottom-color:var(--b2);background:color-mix(in srgb,var(--s1) 55%,var(--white));color:var(--t2);font-size:11px;font-weight:750;letter-spacing:.055em; }
 .document-split :is(.preview,.secondary-editor-box textarea) { background:var(--white); }
 .document-split .editor-box .markdown-editor-layer textarea { background:transparent; }
+.document-split .secondary-editor-box .markdown-editor-layer { background:var(--white); }
+.document-split .secondary-editor-box .markdown-editor-layer textarea { background:transparent; }
 /* Side by side with the preview, the source lies on its own shade of paper. */
 .document-split { --source-paper:color-mix(in srgb,var(--t1) 4.5%,var(--white)); }
 #edit-split:not(.edit-md-only):not(.edit-preview-only) > .editor-box,
