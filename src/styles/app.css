@@ -5522,6 +5522,9 @@ body.custom-theme .merge-complete-card > button:hover { background:var(--ink-sof
 .page-layout-panel label b { font-size:13px; }
 .page-layout-panel input[type="checkbox"] { flex:0 0 auto;width:17px;height:17px;margin:0;accent-color:var(--accent); }
 .page-layout-panel select { flex:0 0 92px;height:32px;padding:0 26px 0 9px;border:1px solid var(--b2);border-radius:5px;background:var(--s1);color:var(--t1);font:inherit; }
+.page-layout-panel label:has(select:disabled) { cursor:default; }
+.page-layout-panel label:has(select:disabled) > * { opacity:.42; }
+.page-layout-panel select:disabled { cursor:default; }
 .page-layout-panel-sep { height:1px;margin:7px;background:var(--b1); }
 .ac-panel-head { position:sticky;z-index:3;top:-10px;display:grid;gap:8px;margin:-10px -10px 1px;padding:10px;background:var(--white);cursor:move;touch-action:none; }
 .ac-panel-head .ac-search { cursor:text!important;touch-action:auto; }

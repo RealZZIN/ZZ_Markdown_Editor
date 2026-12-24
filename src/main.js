@@ -79,6 +79,8 @@ function setPreviewHeadingDividers(enabled,{persist=true}={}){
 setPreviewHeadingDividers(previewHeadingDividersEnabled,{persist:false});
 function applyDocumentPageView({persist=true}={}){
   document.body.classList.toggle('document-page-view',documentPageViewEnabled);
+  // Paper orientation has no effect without page view.
+  if($('document-page-orientation'))$('document-page-orientation').disabled=!documentPageViewEnabled;
   if(persist){
     localStorage.setItem('md-option-document-page-view',documentPageViewEnabled?'1':'0');
   }
@@ -21323,6 +21325,7 @@ $('enable-color-correct').onchange=e=>{
 };
 $('enable-preview-heading-dividers').onchange=e=>setPreviewHeadingDividers(e.target.checked);
 $('enable-document-page-view').checked=documentPageViewEnabled;
+applyDocumentPageView({persist:false});
 const setDocumentPageGuides=enabled=>{document.body.classList.toggle('document-page-guides',enabled);$('enable-document-page-guides').checked=enabled;paginateAllPreviews()};
 setDocumentPageGuides(savedOption('md-option-document-page-guides',false));
 $('enable-document-page-guides').onchange=e=>{setDocumentPageGuides(e.target.checked);localStorage.setItem('md-option-document-page-guides',e.target.checked?'1':'0')};
@@ -25413,6 +25416,7 @@ window.addEventListener('keydown',e=>{
   if(command==='pageOrientation'){
     consume();if(e.repeat||state.mode!=='edit')return;
     const select=$('document-page-orientation');
+    if(select.disabled)return;
     select.value=select.value==='landscape'?'portrait':'landscape';select.onchange({target:select});return;
   }
   if(command==='save'||command==='saveAs'){consume();if(e.repeat)return;command==='saveAs'&&state.mode==='edit'?shortcutSaveAs():shortcutSaveResult();return}
