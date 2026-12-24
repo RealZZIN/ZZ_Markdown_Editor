@@ -21061,11 +21061,13 @@ const acPanelHtml=`
 document.body.insertAdjacentHTML('beforeend',acPanelHtml);
 const pageLayoutPanelHtml=`
 <div id="page-layout-panel" class="page-layout-panel hidden" role="dialog" aria-label="페이지 설정">
-  <div class="page-layout-panel-head"><strong>페이지 설정</strong><small id="page-layout-target"></small><small>Markdown 파일에는 저장되지 않습니다.</small></div>
+  <div class="page-layout-panel-head"><small id="page-layout-target"></small></div>
   <label title="문서 내용을 종이 크기의 페이지로 보여줍니다."><span><b>페이지 보기</b><small>종이 크기와 여백을 표시합니다.</small></span><input type="checkbox" id="enable-document-page-view"></label>
+  <label><span><b>용지 방향</b><small>가로에서는 분할 화면을 위아래로 배치합니다.</small></span><select id="document-page-orientation" aria-label="용지 방향"><option value="portrait">세로</option><option value="landscape">가로</option></select></label>
+  <div class="page-layout-panel-sep"></div>
   <label><span><b>장 단위로 나누기</b><small>넘치는 내용을 다음 장으로 옮깁니다. PDF도 같게 나뉩니다. 1단에서 사용할 수 있습니다.</small></span><input type="checkbox" id="enable-document-page-guides"></label>
   <label><span><b>문단 사이 장 나누기</b><small>${matchMedia('(hover:none)').matches?'문단 사이를 누르면 버튼이 나타납니다.':'문단 사이에 마우스를 올리면 버튼이 나타납니다.'}</small></span><input type="checkbox" id="enable-page-break-hover"></label>
-  <label><span><b>용지 방향</b><small>가로에서는 분할 화면을 위아래로 배치합니다.</small></span><select id="document-page-orientation" aria-label="용지 방향"><option value="portrait">세로</option><option value="landscape">가로</option></select></label>
+  <div class="page-layout-panel-sep"></div>
   <label><span><b>본문 단</b><small>페이지 안의 본문을 최대 네 단으로 나눕니다.</small></span><select id="document-page-columns" aria-label="본문 단 수"><option value="1">1단</option><option value="2">2단</option><option value="3">3단</option><option value="4">4단</option></select></label>
 </div>`;
 document.body.insertAdjacentHTML('beforeend',pageLayoutPanelHtml);
@@ -21326,8 +21328,20 @@ const setDocumentPageGuides=enabled=>{document.body.classList.toggle('document-p
 setDocumentPageGuides(savedOption('md-option-document-page-guides',false));
 $('enable-document-page-guides').onchange=e=>{setDocumentPageGuides(e.target.checked);localStorage.setItem('md-option-document-page-guides',e.target.checked?'1':'0')};
 let pageBreakHoverEnabled=savedOption('md-option-page-break-hover',false);
-$('enable-page-break-hover').checked=pageBreakHoverEnabled;
-$('enable-page-break-hover').onchange=e=>{pageBreakHoverEnabled=e.target.checked;localStorage.setItem('md-option-page-break-hover',pageBreakHoverEnabled?'1':'0');hidePageBreakHover()};
+$('document-split').insertAdjacentHTML('beforeend',`<div class="page-break-mode" role="status"><strong>장 나누기 모드 사용 중</strong><span data-mode-hint>${matchMedia('(hover:none)').matches?'나눌 문단 사이를 누르세요.':'나눌 문단 사이에 마우스를 올리세요.'}</span><span data-mode-hint="source">보기나 분할 화면에서 나눌 수 있습니다.</span><button type="button">종료</button></div>`);
+function setPageBreakMode(enabled,{persist=true}={}){
+  pageBreakHoverEnabled=enabled;
+  $('enable-page-break-hover').checked=enabled;
+  document.body.classList.toggle('page-break-mode-on',enabled);
+  if(!persist)return;
+  localStorage.setItem('md-option-page-break-hover',enabled?'1':'0');
+  hidePageBreakHover();
+  // Breaks exist only between sheets, so the mode needs page view.
+  if(enabled&&!documentPageViewEnabled)$('enable-document-page-view').click();
+}
+setPageBreakMode(pageBreakHoverEnabled,{persist:false});
+$('enable-page-break-hover').onchange=e=>setPageBreakMode(e.target.checked);
+document.querySelector('.page-break-mode > button').onclick=()=>setPageBreakMode(false);
 const pageBreakHover=document.createElement('div');
 pageBreakHover.className='page-break-hover';pageBreakHover.hidden=true;
 pageBreakHover.innerHTML='<button type="button"></button>';
@@ -21350,7 +21364,7 @@ function findPageBreakBoundary(preview,y){
   return null;
 }
 function showPageBreakHover(event){
-  if(!pageBreakHoverEnabled||event.buttons||event.pointerType==='touch'&&event.type!=='click'||!document.body.classList.contains('document-page-view')||tblResizeDrag)return hidePageBreakHover();
+  if(!pageBreakHoverEnabled||readingModeEnabled||event.buttons||event.pointerType==='touch'&&event.type!=='click'||!document.body.classList.contains('document-page-view')||tblResizeDrag)return hidePageBreakHover();
   const preview=event.currentTarget,{clientY}=event;
   if(pageBreakHoverFrame)return;
   pageBreakHoverFrame=requestAnimationFrame(()=>{
@@ -21799,7 +21813,7 @@ function closeGuideModal(wrap){
   wrap.remove();
 }
 const EN_TEXT={
-  '달력 설정':'Calendar','장 단위로 나누기':'Split into pages','넘치는 내용을 다음 장으로 옮깁니다. PDF도 같게 나뉩니다. 1단에서 사용할 수 있습니다.':'Moves overflowing content to the next page. The PDF breaks at the same places. Works with one column.','한 장에 다 들어가지 않는 문단, 이미지, 표의 행을 다음 장으로 옮깁니다.':'Moves paragraphs, images and table rows that do not fit to the next page.','문단 사이 장 나누기':'Break between paragraphs','문단 사이에 마우스를 올리면 버튼이 나타납니다.':'Shows a button when you point between paragraphs.','문단 사이를 누르면 버튼이 나타납니다.':'Shows a button when you tap between paragraphs.','버튼을 누르면 그 아래 내용이 새 장에서 시작합니다. 나눈 자리에 다시 마우스를 올리면 해제할 수 있습니다.':'Click the button to start a new page there. Point at the break again to remove it.','나누기 해제':'Remove break','Markdown 파일에는 저장되지 않습니다.':'Not saved in the Markdown file.','페이지 보기 전환':'Toggle page view','종이 모양 페이지 보기를 켜거나 끄기':'Turn paper page view on or off','용지 방향 전환':'Toggle orientation','선택한 문서의 세로·가로 방향 바꾸기':'Switch the selected document between portrait and landscape','장 나누기':'Page break','편집 화면에서 현재 위치 아래에 장 나누기 삽입':'Insert a page break below the current line','페이지':'Page','페이지 보기와 장 나누기':'Page view and page breaks','구분선':'Dividers','한 문서':'Single document','두 문서':'Two documents',
+  '달력 설정':'Calendar','장 단위로 나누기':'Split into pages','넘치는 내용을 다음 장으로 옮깁니다. PDF도 같게 나뉩니다. 1단에서 사용할 수 있습니다.':'Moves overflowing content to the next page. The PDF breaks at the same places. Works with one column.','한 장에 다 들어가지 않는 문단, 이미지, 표의 행을 다음 장으로 옮깁니다.':'Moves paragraphs, images and table rows that do not fit to the next page.','문단 사이 장 나누기':'Break between paragraphs','장 나누기 모드 사용 중':'Page break mode is on','종료':'Turn off','나눌 문단 사이에 마우스를 올리세요.':'Point between the paragraphs to split.','나눌 문단 사이를 누르세요.':'Tap between the paragraphs to split.','보기나 분할 화면에서 나눌 수 있습니다.':'Pages can be split in Preview or Split view.','문단 사이에 마우스를 올리면 버튼이 나타납니다.':'Shows a button when you point between paragraphs.','문단 사이를 누르면 버튼이 나타납니다.':'Shows a button when you tap between paragraphs.','버튼을 누르면 그 아래 내용이 새 장에서 시작합니다. 나눈 자리에 다시 마우스를 올리면 해제할 수 있습니다.':'Click the button to start a new page there. Point at the break again to remove it.','나누기 해제':'Remove break','페이지 보기 전환':'Toggle page view','종이 모양 페이지 보기를 켜거나 끄기':'Turn paper page view on or off','용지 방향 전환':'Toggle orientation','선택한 문서의 세로·가로 방향 바꾸기':'Switch the selected document between portrait and landscape','장 나누기':'Page break','편집 화면에서 현재 위치 아래에 장 나누기 삽입':'Insert a page break below the current line','페이지':'Page','페이지 보기와 장 나누기':'Page view and page breaks','구분선':'Dividers','한 문서':'Single document','두 문서':'Two documents',
   '데이터 앞의 빈 행·열까지 A1부터 보여줍니다. 삽입할 범위는 바뀌지 않습니다.':'Show empty rows and columns before the data, starting at A1. The inserted range does not change.','끔':'Off','켬':'On',
   '분할 및 병합':'Split & merge','분할 및 병합 작업':'Split and merge tasks','문서 분할':'Split document','문서 병합':'Merge documents','원본 문서':'Source document','분할할 문서':'Document to split','분할할 파일':'Files to split','분할 결과':'Split results','분할 지점을 추가하세요.':'Add split points.','분할 위치':'Split points','텍스트나 개체를 누르면 그 뒤에서 나뉩니다.':'Click text or an object to split after it.','이 개체 뒤에서 분할':'Split after this object','저장할 문서':'Documents to save','파일 형식':'File format','ZIP으로 묶어서 저장':'Save in a ZIP','끄면 문서를 각각 저장합니다.':'Turn off to save each document separately.','분할 문서 저장':'Save split documents','분할 저장':'Save split files','분할할 문서를 먼저 열어 주세요.':'Open a document to split first.','분할할 MD 파일이 없습니다.':'No Markdown files to split.','일치하는 문서가 없습니다.':'No matching documents.','분할 문서명 검색':'Search documents to split','분할 영역 너비 조절':'Resize split panels','열린 문서가 없습니다.':'No document is open.','분할할 문서의 내용을 확인해 주세요.':'Check the contents of the document to split.','분할 저장 설정':'Split export settings','잘린 문서의 파일 형식과 저장 방식을 정합니다.':'Choose the file format and save method for split documents.','편집 가능한 MD 파일로 저장합니다.':'Save as editable Markdown files.','같은 PDF 설정으로 문서마다 인쇄 창을 엽니다.':'Open a print dialog for each document using the same PDF settings.','PDF 저장 안내':'PDF export notice','브라우저 인쇄로 만드는 PDF는 ZIP에 바로 담을 수 없습니다. ZIP 선택을 끄고 PDF를 각각 저장해 주세요.':'PDFs created through browser printing cannot be placed directly in a ZIP. Turn off ZIP and save each PDF separately.',
   '설정 백업 파일 도움말':'Settings backup file help',

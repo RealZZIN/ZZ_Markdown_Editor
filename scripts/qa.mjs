@@ -701,6 +701,7 @@ assert(mainSource.includes('function updateGlassUnder(')&&styleSource.includes('
 assert(mainSource.includes("columns:Number(file?.pageColumns)||1}")&&!mainSource.includes('documentPageColumns'),'A document without its own page settings must start with one column, not a leftover shared choice.');
 assert(styleSource.includes(':where(body.custom-theme) :where(input,textarea)::placeholder')&&!/body\.dark \.(?:brand:hover|file-item\.active) \{ color: #fff/.test(styleSource),'A custom theme must not fall back to grey placeholders or fixed white text.');
 assert(mainSource.includes('buildScreenPrintPages(live,scale,shouldCancel)')&&!/print-scale-input'\)\.closest/.test(mainSource),'The PDF scale must stay available and apply to paged documents.');
+assert(/class="page-break-mode" role="status">[\s\S]{0,420}<button type="button">종료/.test(mainSource)&&mainSource.includes("onclick=()=>setPageBreakMode(false)"),'The page break mode must be visible and end from its own notice.');
 auditSaveMenu(mainSource,indexSource);
 auditFormattingStability(mainSource,indexSource,styleSource);
 auditDomContracts(mainSource,indexSource);
