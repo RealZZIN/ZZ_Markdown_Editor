@@ -384,16 +384,16 @@ async function insertDelimitedFile(file){
   const text=await readText(file),extension=file.name.split('.').pop().toLowerCase(),detected=detectedDelimitedSeparator(text,extension);
   const delimiterValue=detected==='\t'?'tab':detected===','?'comma':detected===';'?'semicolon':detected===' '?'space':'pipe';
   const tableItems=[...TABLE_TEMPLATES,...loadCustomTableTemplates()];let chosenCsvTemplate=tableItems[0]||normalizedTableTemplate(TABLE_TEMPLATES[0]);
-  const dialog=await showInsertDialog('CSV 파일 삽입',`<div class="import-layout"><section class="import-stage"><div class="import-view"><pre data-csv-source></pre><div data-csv-preview hidden></div></div><div class="import-stage-foot"><span class="csv-detected-delimiter">감지됨: ${delimiterValue==='tab'?'탭':delimiterValue==='comma'?'쉼표':delimiterValue==='space'?'공백':delimiterValue==='semicolon'?'세미콜론':'파이프'}</span><output data-import-size></output></div></section><aside class="import-options"><div class="import-options-head"><div class="import-modes" role="radiogroup" aria-label="삽입 방식"><label><input type="radio" name="zz-csv-mode" value="source" checked><span>원본 그대로</span></label><label><input type="radio" name="zz-csv-mode" value="table"><span>표로 정리</span></label></div><p data-csv-mode-note></p></div><div class="csv-table-settings" hidden>${importSection('표 표시',importSwitch('zz-csv-header','첫 행을 열 이름으로 사용',true)+importSwitch('zz-csv-row-names','첫 열을 행 이름으로 강조'))}${importSection('구분자','<select id="zz-csv-delimiter" aria-label="구분자"><option value="auto">자동 감지</option><option value="comma">쉼표 (,)</option><option value="tab">탭</option><option value="space">공백</option><option value="semicolon">세미콜론 (;)</option><option value="pipe">파이프 (|)</option></select>')}${importSection('표 서식',importTemplateButton)}</div></aside></div>`,'삽입',wrap=>{
+  const dialog=await showInsertDialog('CSV 파일 삽입',`<div class="import-layout"><section class="import-stage"><div class="import-view"><pre data-csv-source></pre><div data-csv-preview hidden></div></div><div class="import-stage-foot"><span class="csv-detected-delimiter">감지됨: ${delimiterValue==='tab'?'탭':delimiterValue==='comma'?'쉼표':delimiterValue==='space'?'공백':delimiterValue==='semicolon'?'세미콜론':'파이프'}</span><output data-import-size></output></div></section><aside class="import-options"><div class="import-options-head"><div class="import-modes" role="radiogroup" aria-label="삽입 방식"><label><input type="radio" name="zz-csv-mode" value="source" checked><span>원본 그대로</span></label><label><input type="radio" name="zz-csv-mode" value="table"><span>표로 정리</span></label></div></div><div class="csv-table-settings" hidden>${importSection('표 표시',importSwitch('zz-csv-header','첫 행을 열 이름으로 사용',true)+importSwitch('zz-csv-row-names','첫 열을 행 이름으로 강조'))}${importSection('구분자','<select id="zz-csv-delimiter" aria-label="구분자"><option value="auto">자동 감지</option><option value="comma">쉼표 (,)</option><option value="tab">탭</option><option value="space">공백</option><option value="semicolon">세미콜론 (;)</option><option value="pipe">파이프 (|)</option></select>')}${importSection('표 서식',importTemplateButton)}</div></aside></div>`,'삽입',wrap=>{
     wrap.classList.add('import-dialog');
-    const source=wrap.querySelector('[data-csv-source]'),size=wrap.querySelector('[data-import-size]'),note=wrap.querySelector('[data-csv-mode-note]');
+    const source=wrap.querySelector('[data-csv-source]'),size=wrap.querySelector('[data-import-size]');
     source.textContent=text.split(/\r?\n/,300).join('\n');
     const settings=wrap.querySelector('.csv-table-settings');
     const delimiter=wrap.querySelector('#zz-csv-delimiter'),header=wrap.querySelector('#zz-csv-header'),rowNames=wrap.querySelector('#zz-csv-row-names'),preview=wrap.querySelector('[data-csv-preview]');
     const drawPreview=()=>{const chosen=delimiter.value,separator=chosen==='auto'?detected:chosen==='tab'?'\t':chosen==='space'?' ':chosen==='semicolon'?';':chosen==='pipe'?'|':',';const all=parseCsvRows(text,separator),width=Math.min(20,Math.max(0,...all.map(row=>row.length))),rows=all.slice(0,40);size.textContent=previewUiText(`${all.length}행 × ${Math.max(0,...all.map(row=>row.length))}열`);wrap.querySelector('.csv-detected-delimiter').hidden=chosen!=='auto';preview.innerHTML=rows.length?`<table><tbody>${rows.map((row,r)=>`<tr>${row.slice(0,width).map((value,c)=>`<${header.checked&&r===0?'th':'td'} class="${rowNames.checked&&c===0&&r>0?'is-row-name':''}">${htmlEsc(value)}</${header.checked&&r===0?'th':'td'}>`).join('')}</tr>`).join('')}</tbody></table>`:'<span class="muted">표시할 데이터가 없습니다.</span>';const table=preview.querySelector('table');if(table)styleTableFromTemplate(table,chosenCsvTemplate)};
     const templateButton=wrap.querySelector('[data-import-template]');paintImportTemplate(templateButton,chosenCsvTemplate);
     templateButton.onclick=()=>showTableTemplateStudio({selectOnly:true,title:'표 템플릿',onSelect:template=>{chosenCsvTemplate=template;paintImportTemplate(templateButton,template);drawPreview()}});
-    const updateMode=()=>{const tableMode=wrap.querySelector('[name="zz-csv-mode"]:checked')?.value==='table';settings.hidden=!tableMode;preview.hidden=!tableMode;source.hidden=tableMode;note.textContent=previewUiText(tableMode?'행과 열을 나눠 문서 표로 변환합니다.':'내용을 스크롤 가능한 CSV 개체로 넣습니다.')};
+    const updateMode=()=>{const tableMode=wrap.querySelector('[name="zz-csv-mode"]:checked')?.value==='table';settings.hidden=!tableMode;preview.hidden=!tableMode;source.hidden=tableMode};
     wrap.querySelectorAll('[name="zz-csv-mode"]').forEach(input=>input.addEventListener('change',updateMode));
     [delimiter,header,rowNames].forEach(control=>control.addEventListener('change',drawPreview));drawPreview();updateMode();
   });
@@ -17324,15 +17324,11 @@ function positionCustomFormatPanel(){
 }
 // Shows a style at list size, on paper or ink when its colour would vanish on the panel.
 function showCustomFormatStyle(node,preset){
-  node.style.cssText=preset?customFormatInlineStyle(preset):'';node.classList.remove('is-paper','is-ink');
+  node.style.cssText=preset?customFormatInlineStyle(preset):'';
   if(!preset)return;
   const fields=new Set(preset.fields||[]);
   node.style.textAlign='';
   if(fields.has('fontSize'))node.style.fontSize=`${Math.max(12,Math.min(22,Number(preset.fontSize)||14))}px`;
-  if(fields.has('color')&&/^#[0-9a-f]{6}$/i.test(preset.color||'')&&!node.style.backgroundColor){
-    const surface=cssColorSample(getComputedStyle(customFormatPanel).backgroundColor)?.hex||'#ffffff';
-    if(themeContrastRatio(preset.color,surface)<2.6)node.classList.add(themeContrastRatio(preset.color,'#fdfcfa')>=2.6?'is-paper':'is-ink');
-  }
 }
 function renderCustomFormatTarget(preset=null){
   const target=customFormatPanel?.querySelector('.custom-format-target > span');if(!target)return;
@@ -17376,9 +17372,9 @@ function renderCustomFormatPanel(){
       item.className='custom-format-item'+(selectedCustomFormatIds.has(preset.id)?' is-selected':'');
       item.dataset.presetId=preset.id;
       item.draggable=true;
-      const sample=preset.previewText&&!['미리보기 텍스트',localized('Preview text')].includes(preset.previewText)?preset.previewText:'';
-      item.innerHTML=`<button class="custom-format-apply" type="button" data-custom-format-action="apply" title="${htmlEsc(preset.name)}"><span class="custom-format-name">${htmlEsc(preset.name)}</span><span class="custom-format-sample">${htmlEsc(sample)}</span>${preset.shortcut?`<kbd>${htmlEsc(preset.shortcut)}</kbd>`:''}</button><div class="custom-format-item-actions"><button type="button" data-custom-format-action="edit" title="서식 수정" aria-label="서식 수정"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"></path></svg></button><button type="button" data-custom-format-action="duplicate" title="복제" aria-label="복제"><svg class="custom-format-duplicate-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="11" height="11" rx="2"></rect><path d="M9 19.5h9.5a1 1 0 0 0 1-1V9"></path></svg></button><button type="button" data-custom-format-action="delete" title="삭제" aria-label="삭제"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"></path></svg></button></div>`;
-      showCustomFormatStyle(item.querySelector('.custom-format-name'),preset);
+      const sample=preset.previewText||previewUiText('미리보기 텍스트');
+      item.innerHTML=`<button class="custom-format-apply" type="button" data-custom-format-action="apply" title="${htmlEsc(preset.name)}"><span class="custom-format-name">${htmlEsc(preset.name)}</span><span class="custom-format-sample"><span>${htmlEsc(sample)}</span></span>${preset.shortcut?`<kbd>${htmlEsc(preset.shortcut)}</kbd>`:''}</button><div class="custom-format-item-actions"><button type="button" data-custom-format-action="edit" title="서식 수정" aria-label="서식 수정"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"></path></svg></button><button type="button" data-custom-format-action="duplicate" title="복제" aria-label="복제"><svg class="custom-format-duplicate-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="11" height="11" rx="2"></rect><path d="M9 19.5h9.5a1 1 0 0 0 1-1V9"></path></svg></button><button type="button" data-custom-format-action="delete" title="삭제" aria-label="삭제"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"></path></svg></button></div>`;
+      showCustomFormatStyle(item.querySelector('.custom-format-sample > span'),preset);
       items.appendChild(item);
     });
     if(!presets.length&&!query){
@@ -17484,9 +17480,10 @@ function ensureCustomFormatPanel(){
   const tryOn=event=>{const id=event.target.closest?.('[data-preset-id]')?.dataset.presetId;renderCustomFormatTarget(id?loadCustomFormats().presets.find(preset=>preset.id===id):null)};
   list.addEventListener('pointerover',tryOn);list.addEventListener('focusin',tryOn);list.addEventListener('pointerleave',()=>renderCustomFormatTarget());
   document.addEventListener('selectionchange',()=>{if(!customFormatPanel.hidden&&els.preview.contains(getSelection()?.anchorNode))renderCustomFormatTarget()});
-  customFormatPanel.querySelector('.custom-format-tabs').onclick=event=>{const button=event.target.closest('[data-format-folder-tab]');if(!button)return;customFormatFolderFilter=button.dataset.formatFolderTab;list.scrollTop=0;renderCustomFormatPanel()};
+  customFormatPanel.querySelector('.custom-format-tabs').onclick=event=>{const button=event.target.closest('[data-format-folder-tab]');if(!button)return;customFormatFolderFilter=button.dataset.formatFolderTab;list.scrollTop=0;renderCustomFormatPanel();customFormatPanel.querySelector('.custom-format-tabs .active')?.scrollIntoView({block:'nearest',inline:'center',behavior:'smooth'})};
   customFormatPanel.querySelector('[data-custom-format-search]').addEventListener('input',renderCustomFormatPanel);
   customFormatPanel.addEventListener('click',handleCustomFormatPanelClick);
+  installScrollStepButtons(customFormatPanel.querySelector('.custom-format-tabs'),'horizontal','table-template-folder-scroll custom-format-tabs-scroll');
   installScrollStepButtons(customFormatPanel.querySelector('.custom-format-list'),'vertical','custom-format-folder-scroll');
   installCustomFormatListInteractions(customFormatPanel);
   document.body.appendChild(customFormatPanel);
@@ -17780,10 +17777,10 @@ function customFormatEditor(preset=null,source=null){
       if(colorPanel.classList.contains('hidden'))return;
       const buttonRect=button.getBoundingClientRect();
       const panelRect=colorPanel.getBoundingClientRect();
-      const gap=8,preferredLeft=colorChannel==='backgroundColor'?buttonRect.right+gap:buttonRect.left-panelRect.width-gap;
+      const gap=8,preferredLeft=buttonRect.right+gap;
       let left=Math.max(8,Math.min(innerWidth-panelRect.width-8,preferredLeft));
       let top=Math.max(8,Math.min(innerHeight-panelRect.height-8,buttonRect.top));
-      if((colorChannel==='color'&&preferredLeft<8)||(colorChannel==='backgroundColor'&&preferredLeft+panelRect.width>innerWidth-8)){
+      if(preferredLeft+panelRect.width>innerWidth-8){
         left=Math.max(8,Math.min(innerWidth-panelRect.width-8,buttonRect.left));
         top=buttonRect.bottom+6;if(top+panelRect.height>innerHeight-8)top=Math.max(8,buttonRect.top-panelRect.height-6);
       }
@@ -21574,7 +21571,11 @@ $('table-delimited-submit').onclick=e=>{
   if(!rows.length){showInfoNotice('표 만들기','구분할 텍스트와 올바른 구분자를 입력해 주세요.');return}
   insertDelimitedTable(rows);
 };
-tableSizePanel.querySelector('.table-delimiter-options').addEventListener('change',updateDelimiterControls);
+tableSizePanel.querySelector('.table-delimiter-options').addEventListener('change',event=>{
+  // Without a separator there is nothing to split by, so the last one stays on.
+  if(!event.currentTarget.querySelector('input:checked'))event.target.checked=true;
+  updateDelimiterControls();
+});
 $('table-delimited-text').addEventListener('input',updateDelimiterControls);
 $('table-custom-delimiter').addEventListener('input',updateDelimiterControls);
 document.addEventListener('click',e=>{
@@ -22543,6 +22544,8 @@ function hideFeatureGuide(immediate=false){
   else featureGuideCloseTimer=setTimeout(()=>{if(featureGuidePopover)featureGuidePopover.hidden=true},150);
 }
 document.addEventListener('keydown',event=>{
+  // The style guide waits behind any window opened over it.
+  if(featureGuidePopover?.dataset.guideKey==='customFormat'&&document.querySelector('.modal-backdrop:not([hidden])'))return;
   if(event.key==='Escape'&&featureGuidePopover&&!featureGuidePopover.hidden){event.preventDefault();event.__zzFeatureGuideClosed=true;hideFeatureGuide(true)}
 },true);
 function scheduleFeatureGuideClose(){hideFeatureGuide(false)}
@@ -25875,7 +25878,7 @@ async function showSheetInsertDialog(file){
   const first=workbook.Sheets[workbook.SheetNames[0]],defaultRange=first?.['!ref']||'A1:F20';
   const tableItems=[...TABLE_TEMPLATES,...loadCustomTableTemplates()];let chosenSheetTemplate=tableItems[0]||normalizedTableTemplate(TABLE_TEMPLATES[0]);
   const sheetColumnWidths=new Map(),sheetRowHeights=new Map();
-  const dialog=await showInsertDialog('스프레드시트 삽입',`<div class="import-layout"><section class="import-stage"><div class="import-stage-head sheet-insert-fields"><label><span>시트</span><select id="zz-sheet-name">${sheetOptions}</select></label><label><span>범위</span><input id="zz-sheet-range" value="${htmlEsc(defaultRange)}" placeholder="A1:F20" autocomplete="off" spellcheck="false"></label><output data-import-size></output></div><div class="sheet-range-preview" data-sheet-range-preview></div><div class="import-stage-foot"><span>범위를 선택하세요</span><button class="sheet-size-reset" type="button">셀 크기 초기화</button><button class="table-template-expand sheet-picker-expand" type="button" aria-pressed="false" aria-label="전체 화면" title="전체 화면"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="is-out" d="M14 5h5v5M19 5l-6 6M10 19H5v-5M5 19l6-6"></path><path class="is-in" d="M19 11h-6V5M13 11l6-6M5 13h6v6M11 13l-6 6"></path></svg></button></div></section><aside class="import-options">${importSection('표 표시',importSwitch('zz-sheet-headers','행·열 머리글',true)+importSwitch('zz-sheet-origin','빈 시작 행·열 표시')+importSwitch('zz-sheet-freeze-row','첫 행 고정')+importSwitch('zz-sheet-freeze-col','첫 열 고정'))}${importSection('세부 설정',importSwitch('zz-sheet-trim','빈 행·열 자동 제외',true)+importSwitch('zz-sheet-results','수식 결과만 가져오기',true)+importSwitch('zz-sheet-formats','날짜·숫자 표시 형식 유지',true)+importSwitch('zz-sheet-hidden','숨긴 행·열 포함')+importSwitch('zz-sheet-fill-merged','병합 셀 값을 빈 셀에도 채우기'),false)}${importSection('표 서식',importTemplateButton)}</aside></div>`,'표 삽입',wrap=>{
+  const dialog=await showInsertDialog('스프레드시트 삽입',`<div class="import-layout"><section class="import-stage"><div class="import-stage-head sheet-insert-fields"><label><span>시트</span><select id="zz-sheet-name">${sheetOptions}</select></label><label><span>범위</span><input id="zz-sheet-range" value="${htmlEsc(defaultRange)}" placeholder="A1:F20" autocomplete="off" spellcheck="false"></label><output data-import-size></output></div><div class="sheet-range-preview" data-sheet-range-preview></div><div class="import-stage-foot"><button class="sheet-size-reset" type="button">셀 크기 초기화</button><button class="table-template-expand sheet-picker-expand" type="button" aria-pressed="false" aria-label="전체 화면" title="전체 화면"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="is-out" d="M14 5h5v5M19 5l-6 6M10 19H5v-5M5 19l6-6"></path><path class="is-in" d="M19 11h-6V5M13 11l6-6M5 13h6v6M11 13l-6 6"></path></svg></button></div></section><aside class="import-options">${importSection('표 표시',importSwitch('zz-sheet-headers','행·열 머리글',true)+importSwitch('zz-sheet-origin','빈 시작 행·열 표시')+importSwitch('zz-sheet-freeze-row','첫 행 고정')+importSwitch('zz-sheet-freeze-col','첫 열 고정'))}${importSection('세부 설정',importSwitch('zz-sheet-trim','빈 행·열 자동 제외',true)+importSwitch('zz-sheet-results','수식 결과만 가져오기',true)+importSwitch('zz-sheet-formats','날짜·숫자 표시 형식 유지',true)+importSwitch('zz-sheet-hidden','숨긴 행·열 포함')+importSwitch('zz-sheet-fill-merged','병합 셀 값을 빈 셀에도 채우기'),false)}${importSection('표 서식',importTemplateButton)}</aside></div>`,'표 삽입',wrap=>{
     wrap.classList.add('import-dialog');
     const sheetSelect=wrap.querySelector('#zz-sheet-name');
     const rangeInput=wrap.querySelector('#zz-sheet-range');
