@@ -6132,7 +6132,7 @@ function normalizedTableTemplate(source={}){
     return Object.keys(normalized).length?normalized:null;
   }):[]):[];
   return{...tableTemplateBase,...source,
-    background:source.background==='transparent'?'transparent':color(source.background,tableTemplateBase.background),headerBackground:source.headerBackground==='transparent'?'transparent':color(source.headerBackground,tableTemplateBase.headerBackground),stripeBackground:source.stripeBackground==='transparent'?'transparent':color(source.stripeBackground,tableTemplateBase.stripeBackground),textColor:color(source.textColor,tableTemplateBase.textColor),headerTextColor:color(source.headerTextColor,tableTemplateBase.headerTextColor),borderColor:color(source.borderColor,tableTemplateBase.borderColor),fontSize:number(source.fontSize,9,36,14),width:number(source.width,20,100,100),padding:number(source.padding,0,30,8),spacing:number(source.spacing,0,20,0),borderWidth,rowHeight:number(source.rowHeight,18,100,34),rows:number(source.rows,1,30,4),cols:number(source.cols,1,20,4),includeDimensions:source.includeDimensions===true,textAlign:['left','center','right'].includes(source.textAlign)?source.textAlign:'left',alignmentMode:source.alignmentMode==='mixed'?'mixed':'uniform',layout:source.layout==='auto'?'auto':'fixed',cellStyleOptions,cellStyles};
+    background:source.background==='transparent'?'transparent':color(source.background,tableTemplateBase.background),headerBackground:source.headerBackground==='transparent'?'transparent':color(source.headerBackground,tableTemplateBase.headerBackground),stripeBackground:source.stripeBackground==='transparent'?'transparent':color(source.stripeBackground,tableTemplateBase.stripeBackground),textColor:color(source.textColor,tableTemplateBase.textColor),headerTextColor:color(source.headerTextColor,tableTemplateBase.headerTextColor),borderColor:color(source.borderColor,tableTemplateBase.borderColor),fontSize:number(source.fontSize,9,36,14),width:number(source.width,20,100,100),padding:number(source.padding,0,30,8),spacing:number(source.spacing,0,20,0),borderWidth,rowHeight:number(source.rowHeight,18,100,34),lines:['horizontal','none'].includes(source.lines)?source.lines:'',rows:number(source.rows,1,30,4),cols:number(source.cols,1,20,4),includeDimensions:source.includeDimensions===true,textAlign:['left','center','right'].includes(source.textAlign)?source.textAlign:'left',alignmentMode:source.alignmentMode==='mixed'?'mixed':'uniform',layout:source.layout==='auto'?'auto':'fixed',cellStyleOptions,cellStyles};
 }
 function tableCellStylesFromExisting(table){
   if(!table)return[];
@@ -6162,6 +6162,7 @@ function tableTemplateFromExistingTable(table){
     fontSize:rounded(parseFloat(table.style.fontSize)||parseFloat(tableStyle.fontSize)||parseFloat(bodyStyle.fontSize)||tableTemplateBase.fontSize),textAlign:bodyCell?.style.textAlign||bodyStyle.textAlign,
     background:dominantColor(bodyCells,'backgroundColor',tableTemplateBase.background),headerBackground:dominantColor(headerCells,'backgroundColor',tableTemplateBase.headerBackground),stripeBackground:dominantColor(stripeCells,'backgroundColor',color(stripeStyle.backgroundColor,tableTemplateBase.stripeBackground)),
     textColor:dominantColor(bodyCells,'color',tableTemplateBase.textColor),headerTextColor:dominantColor(headerCells,'color',tableTemplateBase.headerTextColor),borderColor:dominantColor(bodyCells,'borderTopColor',tableTemplateBase.borderColor),borderWidth:rounded(parseFloat(bodyCell?.style.borderTopWidth||bodyCell?.style.borderWidth)||parseFloat(bodyStyle.borderTopWidth)||0),
+    lines:bodyCell&&!parseFloat(bodyStyle.borderLeftWidth)?(parseFloat(bodyStyle.borderTopWidth)?'horizontal':'none'):'',
     alignmentMode:'mixed',layout:tableStyle.tableLayout==='auto'?'auto':'fixed',rows:rows.length,cols:Math.max(1,...rows.map(row=>row.cells.length)),includeDimensions:false,cellStyleOptions:{alignment:false,textColor:false,backgroundColor:false,border:false},cellStyles:tableCellStylesFromExisting(table)
   });
 }
@@ -6175,7 +6176,7 @@ function styleTableFromTemplate(table,source,{preserve=false}={}){
       const heading=rowIndex===0||cell.tagName==='TH',explicitBg=cell.style.backgroundColor||cell.style.background;
       cell.style.padding=`${template.padding}px`;cell.style.verticalAlign='middle';
       if(options.alignment)cell.style.textAlign=template.textAlign;
-      if(options.border){cell.style.borderStyle='solid';cell.style.borderColor=template.borderColor;cell.style.borderWidth=template.lines==='horizontal'?`${template.borderWidth}px 0 0 0`:`${template.borderWidth}px`}
+      if(options.border){cell.style.borderStyle='solid';cell.style.borderColor=template.borderColor;cell.style.borderWidth=template.lines==='none'?'0':template.lines==='horizontal'?`${template.borderWidth}px 0 0 0`:`${template.borderWidth}px`}
       if(options.backgroundColor&&(!preserve||!explicitBg))cell.style.backgroundColor=heading?template.headerBackground:(rowIndex%2===0?template.stripeBackground:template.background);
       if(options.textColor&&(!preserve||!cell.style.color))cell.style.color=heading?template.headerTextColor:template.textColor;
       if(heading&&options.textColor)cell.style.fontWeight='700';
@@ -6198,6 +6199,10 @@ function createTemplateTable(rows=4,cols=4){
   for(let r=0;r<rows;r++){const row=body.insertRow();for(let c=0;c<cols;c++){const cell=document.createElement(r===0?'th':'td');cell.textContent=r===0?previewUiText(`제목 ${c+1}`,`Heading ${c+1}`):previewUiText('내용','Content');row.appendChild(cell)}}
   return table;
 }
+function fillTemplateTable(table,texts){
+  texts?.forEach((row,rowIndex)=>row?.forEach((text,colIndex)=>{const cell=table.rows[rowIndex]?.cells[colIndex];if(cell&&typeof text==='string'){if(text)cell.textContent=text;else cell.innerHTML='<br>'}}));
+  return table;
+}
 function tableTemplateSample(template,{detail=false}={}){
   const source=normalizedTableTemplate(template),rows=detail?source.rows:3,cols=detail?source.cols:3;
   const table=createTemplateTable(rows,cols);table.className='table-template-sample';styleTableFromTemplate(table,source);return table.outerHTML;
@@ -6217,7 +6222,7 @@ function resizeTemplateTable(table,rows,cols){
   });
 }
 let tableTemplateColorTarget=null;
-function applyOrCreateTableTemplate(template,{rows=4,cols=4,preserve=false,applyDimensions=true,target=null}={}){
+function applyOrCreateTableTemplate(template,{rows=4,cols=4,preserve=false,applyDimensions=true,target=null,texts=null}={}){
   const selected=target?.isConnected&&els.preview.contains(target)?target:selectedPreviewTableForFormatting();
   if(selected){
     pushPreviewFormatHistory();if(applyDimensions)resizeTemplateTable(selected,rows,cols);styleTableFromTemplate(selected,template,{preserve});syncFromPreview();pushHistory(true);resetTableInteractionState();
@@ -6225,7 +6230,7 @@ function applyOrCreateTableTemplate(template,{rows=4,cols=4,preserve=false,apply
     requestAnimationFrame(()=>{els.preview.setAttribute('contenteditable','true');els.preview.focus({preventScroll:true})});
     return;
   }
-  const table=createTemplateTable(rows,cols);styleTableFromTemplate(table,template);
+  const table=fillTemplateTable(createTemplateTable(rows,cols),texts);styleTableFromTemplate(table,template);
   if(!insertPreviewBlockBelow(table.outerHTML)){els.preview.appendChild(table);syncFromPreview();pushHistory(true)}
 }
 function showTableTemplateStudio(){return openTableTemplateStudio(arguments[0])}
@@ -6233,33 +6238,35 @@ function openTableTemplateStudio(options={}){
   if(options instanceof Event)options={};
   if(document.querySelector('.table-template-studio'))return;
   const selectOnly=!!options.selectOnly,onSelect=typeof options.onSelect==='function'?options.onSelect:null;
-  const existing=selectOnly?null:selectedPreviewTableForFormatting(),custom=loadCustomTableTemplates();let category='all',selectedId=existing?'__current__':'basic',working=existing?tableTemplateFromExistingTable(existing):normalizedTableTemplate(TABLE_TEMPLATES[0]),pinnedIds=loadTableTemplateIds(TABLE_TEMPLATE_PINNED_KEY),hiddenIds=new Set(loadTableTemplateIds(TABLE_TEMPLATE_HIDDEN_KEY)),folders=loadTemplateFolders(TABLE_TEMPLATE_FOLDERS_KEY),templateMenu=null,draftVisible=false,detailMode=false;
+  const existing=selectOnly?null:selectedPreviewTableForFormatting(),custom=loadCustomTableTemplates();let category='all',selectedId=existing?'__current__':'basic',working=existing?tableTemplateFromExistingTable(existing):normalizedTableTemplate(TABLE_TEMPLATES[0]),pinnedIds=loadTableTemplateIds(TABLE_TEMPLATE_PINNED_KEY),hiddenIds=new Set(loadTableTemplateIds(TABLE_TEMPLATE_HIDDEN_KEY)),folders=loadTemplateFolders(TABLE_TEMPLATE_FOLDERS_KEY),templateMenu=null,draftVisible=false;
   const selectedTemplateIds=new Set(existing?[]:['basic']);let selectionAnchorId=existing?null:'basic';
   const initialRows=existing?.rows?.length||4,initialCols=existing?Math.max(1,...[...existing.rows].map(row=>row.cells.length)):4;
   const wrap=document.createElement('div');wrap.className='modal-backdrop table-template-studio';
   wrap.dataset.tableCategory=category;
-  wrap.innerHTML=`<section class="table-template-card" role="dialog" aria-modal="true" aria-labelledby="table-template-title"><header class="table-template-head"><div><h2 id="table-template-title">${existing?'표 서식 적용':'새 표 만들기'}</h2><p>${existing?'현재 표의 설정을 불러왔습니다. 표 크기는 선택한 경우에만 바뀝니다.':'템플릿과 표 크기를 선택해 새 표를 만듭니다.'}</p></div><button type="button" data-table-template-close aria-label="닫기">×</button></header><div class="table-template-body"><main class="table-template-gallery"><nav class="table-template-tabs"><button type="button" class="active" data-table-category="all">전체</button><button type="button" data-table-category="custom">커스텀</button><button type="button" class="template-defaults-restore" data-table-restore-defaults>기본 항목 복원</button></nav><div class="table-template-grid" data-table-template-grid></div></main><aside class="table-template-controls"><h3>세부 설정</h3><div class="table-template-fields"><label>표 너비 (%)<input type="number" min="20" max="100" data-table-field="width"></label><label>행 높이<input type="number" min="18" max="100" data-table-field="rowHeight"></label><label>셀 여백<input type="number" min="0" max="30" data-table-field="padding"></label><label>셀 간격<input type="number" min="0" max="20" data-table-field="spacing"></label><label>글자 크기<input type="number" min="9" max="36" data-table-field="fontSize"></label><label>기본 정렬<select data-table-field="textAlign"><option value="left">왼쪽</option><option value="center">가운데</option><option value="right">오른쪽</option></select></label><label>표 배경색<input type="color" data-table-field="background"></label><label>머리글 배경색<input type="color" data-table-field="headerBackground"></label><label>글자색<input type="color" data-table-field="textColor"></label><label>머리글 글자색<input type="color" data-table-field="headerTextColor"></label><label>테두리색<input type="color" data-table-field="borderColor"></label><label>테두리 굵기<input type="number" min="0" max="6" data-table-field="borderWidth"></label><label>행 수<input type="number" min="1" max="30" value="${initialRows}" data-table-rows></label><label>열 수<input type="number" min="1" max="20" value="${initialCols}" data-table-cols></label><label class="wide table-template-dimension-option"><span><input type="checkbox" data-table-include-dimensions ${existing?'':'checked disabled'}> 행·열 수도 함께 적용</span></label><fieldset class="table-template-cell-style-options"><legend>셀별 서식 저장</legend><label><input type="checkbox" data-table-cell-style="alignment" ${existing?'':'disabled'}> 정렬</label><label><input type="checkbox" data-table-cell-style="textColor" ${existing?'':'disabled'}> 글자색</label><label><input type="checkbox" data-table-cell-style="backgroundColor" ${existing?'':'disabled'}> 배경색</label></fieldset></div><div class="table-template-custom-save"><input type="text" maxlength="30" placeholder="커스텀 서식 이름" data-table-custom-name><button type="button" data-table-custom-save aria-label="서식 저장" title="서식 저장"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h12l2 2v14H5z"></path><path d="M8 4v6h8V4M8 20v-6h8v6"></path></svg></button></div></aside></div><footer class="table-template-foot"><button type="button" data-table-template-close>취소</button><button type="button" class="primary" data-table-template-apply>${existing?'적용':'표 만들기'}</button></footer></section>`;
+  wrap.innerHTML=`<section class="table-template-card" role="dialog" aria-modal="true" aria-labelledby="table-template-title"><header class="table-template-head"><div><h2 id="table-template-title">${existing?'표 서식 적용':'새 표 만들기'}</h2><p>${existing?'현재 표의 설정을 불러왔습니다. 표 크기는 선택한 경우에만 바뀝니다.':'칸을 눌러 고르고 두 번 눌러 글을 적습니다. 모서리를 끌면 크기가 바뀝니다.'}</p></div><button type="button" data-table-template-close aria-label="닫기">×</button></header><div class="table-template-body"><main class="table-template-gallery"><nav class="table-template-tabs"><button type="button" class="active" data-table-category="all">전체</button><button type="button" data-table-category="custom">커스텀</button><button type="button" class="template-defaults-restore" data-table-restore-defaults>기본 항목 복원</button></nav><div class="table-template-stage"><div class="table-template-paper" data-table-stage tabindex="0"></div></div></main><aside class="table-template-controls"><h3>세부 설정</h3><div class="table-template-fields"><label>표 너비 (%)<input type="number" min="20" max="100" data-table-field="width"></label><label>행 높이<input type="number" min="18" max="100" data-table-field="rowHeight"></label><label>셀 여백<input type="number" min="0" max="30" data-table-field="padding"></label><label>셀 간격<input type="number" min="0" max="20" data-table-field="spacing"></label><label>글자 크기<input type="number" min="9" max="36" data-table-field="fontSize"></label><label>기본 정렬<select data-table-field="textAlign"><option value="left">왼쪽</option><option value="center">가운데</option><option value="right">오른쪽</option></select></label><label>표 배경색<input type="color" data-table-field="background"></label><label>머리글 배경색<input type="color" data-table-field="headerBackground"></label><label>한 줄씩 색<input type="color" data-table-field="stripeBackground"></label><label>글자색<input type="color" data-table-field="textColor"></label><label>머리글 글자색<input type="color" data-table-field="headerTextColor"></label><label>테두리색<input type="color" data-table-field="borderColor"></label><label>테두리 굵기<input type="number" min="0" max="6" data-table-field="borderWidth"></label><label>행 수<input type="number" min="1" max="30" value="${initialRows}" data-table-rows></label><label>열 수<input type="number" min="1" max="20" value="${initialCols}" data-table-cols></label><label class="wide table-template-dimension-option"><span><input type="checkbox" data-table-include-dimensions ${existing?'':'checked disabled'}> 행·열 수도 함께 적용</span></label><fieldset class="table-template-cell-style-options"><legend>셀별 서식 저장</legend><label><input type="checkbox" data-table-cell-style="alignment" ${existing?'':'disabled'}> 정렬</label><label><input type="checkbox" data-table-cell-style="textColor" ${existing?'':'disabled'}> 글자색</label><label><input type="checkbox" data-table-cell-style="backgroundColor" ${existing?'':'disabled'}> 배경색</label></fieldset></div><div class="table-template-custom-save"><input type="text" maxlength="30" placeholder="커스텀 서식 이름" data-table-custom-name><button type="button" data-table-custom-save aria-label="서식 저장" title="서식 저장"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h12l2 2v14H5z"></path><path d="M8 4v6h8V4M8 20v-6h8v6"></path></svg></button></div></aside></div><div class="table-template-grid" data-table-template-grid></div><footer class="table-template-foot"><button type="button" data-table-template-close>취소</button><button type="button" class="primary" data-table-template-apply>${existing?'적용':'표 만들기'}</button></footer></section>`;
   if(selectOnly){wrap.querySelector('#table-template-title').textContent=options.title||'표 템플릿';wrap.querySelector('.table-template-head p').textContent='템플릿과 세부 설정을 선택해 가져옵니다.';wrap.querySelector('[data-table-template-apply]').textContent='선택'}
   if(existing)wrap.querySelector('.table-template-head p').textContent='현재 표의 서식과 셀 설정을 불러왔습니다. 필요한 항목만 선택해 적용할 수 있습니다.';
   wrap.querySelector('[data-table-cell-style="alignment"]')?.removeAttribute('disabled');
   const themeTab=document.createElement('button');themeTab.type='button';themeTab.dataset.tableCategory='theme';themeTab.textContent='테마 자동';wrap.querySelector('[data-table-category="custom"]').before(themeTab);
   const tableTabs=wrap.querySelector('.table-template-tabs'),tableRestoreButton=wrap.querySelector('[data-table-restore-defaults]');
   const tableTabsShell=installScrollStepButtons(tableTabs,'horizontal','table-template-folder-scroll');
-  const detailHead=document.createElement('div');detailHead.className='table-template-detail-head';detailHead.innerHTML='<strong data-table-detail-title>서식 상세 미리보기</strong><button type="button" class="table-template-guide-help" data-table-template-guide aria-label="표 서식 편집 안내" title="표 서식 편집 안내">?</button><button type="button" class="table-template-detail-close" data-table-detail-close aria-label="목록으로 돌아가기" title="목록으로 돌아가기">×</button>';tableTabsShell.after(detailHead);
+  const detailHead=document.createElement('div');detailHead.className='table-template-detail-head';detailHead.innerHTML='<strong data-table-detail-title></strong><small data-table-detail-note></small><span data-table-stage-size></span><button type="button" class="table-template-guide-help" data-table-template-guide aria-label="표 서식 편집 안내" title="표 서식 편집 안내">?</button>';wrap.querySelector('.table-template-stage').after(detailHead);
+  wrap.querySelector('.table-template-head > div').after(tableTabsShell);wrap.querySelector('.table-template-stage').append(wrap.querySelector('.table-template-head p'));installScrollStepButtons(wrap.querySelector('[data-table-template-grid]'),'horizontal','table-template-strip');
   const detailTitle=detailHead.querySelector('[data-table-detail-title]');
   const tableTemplateGuideButton=detailHead.querySelector('[data-table-template-guide]');
   tableTemplateGuideButton.onclick=event=>{event.preventDefault();event.stopPropagation();showFeatureGuide(tableTemplateGuideButton,'tableTemplate',{force:true,persistent:true})};
-  detailTitle.ondblclick=event=>{
-    if(!detailMode)return;const savedItem=custom.find(item=>item.id===selectedId),isDraft=selectedId==='__draft__';if(!isDraft&&!savedItem)return;
-    event.preventDefault();event.stopPropagation();if(detailHead.querySelector('[data-table-detail-name-input]'))return;
-    const draftInput=wrap.querySelector('[data-table-custom-name]'),before=isDraft?(draftInput?.value.trim()||detailTitle.textContent.trim()):savedItem.name;
-    const input=document.createElement('input');input.type='text';input.maxLength=30;input.className='table-template-detail-name-input';input.dataset.tableDetailNameInput='';input.value=before==='저장되지 않은 서식'?'':before;input.setAttribute('aria-label','서식 이름');detailTitle.hidden=true;detailTitle.after(input);input.focus();input.select();
-    let finished=false;const finish=({cancel=false}={})=>{if(finished)return;finished=true;const value=(cancel?before:input.value.trim())||'저장되지 않은 서식';if(isDraft){if(draftInput){draftInput.value=value==='저장되지 않은 서식'?'':value;draftInput.dispatchEvent(new Event('input',{bubbles:true}))}}else if(!cancel&&value!=='저장되지 않은 서식'){savedItem.name=value;saveCustomTableTemplates(custom)}detailTitle.textContent=value;detailTitle.hidden=false;input.remove();if(!cancel&&!isDraft)renderGrid()};
+  const renameTableTemplate=()=>{
+    const savedItem=custom.find(item=>item.id===selectedId),draftInput=wrap.querySelector('[data-table-custom-name]');
+    if(!savedItem){if(selectedId==='__draft__')draftInput.focus();return}
+    if(detailHead.querySelector('[data-table-detail-name-input]'))return;
+    const input=document.createElement('input');input.type='text';input.maxLength=30;input.className='table-template-detail-name-input';input.dataset.tableDetailNameInput='';input.value=savedItem.name;input.setAttribute('aria-label','서식 이름');detailTitle.hidden=true;detailTitle.after(input);input.focus();input.select();
+    let finished=false;const finish=({cancel=false}={})=>{if(finished)return;finished=true;const value=input.value.trim();if(!cancel&&value){savedItem.name=value;saveCustomTableTemplates(custom)}detailTitle.hidden=false;input.remove();renderGrid();grid.querySelector('.selected')?.focus({preventScroll:true})};
     input.onkeydown=keyEvent=>{keyEvent.stopPropagation();if(keyEvent.key==='Enter'){keyEvent.preventDefault();finish()}else if(keyEvent.key==='Escape'){keyEvent.preventDefault();finish({cancel:true})}};input.onblur=()=>finish();
   };
+  detailTitle.ondblclick=event=>{event.preventDefault();event.stopPropagation();renameTableTemplate()};
   wrap.querySelector('.table-template-head > [data-table-template-close]').before(tableRestoreButton);
   const tableFolderAdd=document.createElement('button');tableFolderAdd.type='button';tableFolderAdd.className='template-folder-add';tableFolderAdd.setAttribute('aria-label','폴더 추가');tableFolderAdd.title='폴더 추가';tableFolderAdd.textContent='＋';tableTabs.appendChild(tableFolderAdd);
-  const activateTableFolderButton=async button=>{if(draftVisible&&!await confirmUnsaved('switch'))return;draftVisible=false;detailMode=false;category=button.dataset.tableCategory;wrap.dataset.tableCategory=category;wrap.querySelectorAll('[data-table-category]').forEach(item=>item.classList.toggle('active',item===button));renderGrid()};
+  const activateTableFolderButton=async button=>{if(draftVisible&&!await confirmUnsaved('switch'))return;draftVisible=false;category=button.dataset.tableCategory;wrap.dataset.tableCategory=category;wrap.querySelectorAll('[data-table-category]').forEach(item=>item.classList.toggle('active',item===button));renderGrid()};
   const tableFolderButton=folder=>{const button=document.createElement('button');button.type='button';button.draggable=true;button.dataset.tableCategory=`folder:${folder.id}`;button.dataset.templateFolderId=folder.id;button.textContent=folder.name;button.title=folder.name;button.onclick=()=>activateTableFolderButton(button);return button};
   folders.forEach(folder=>tableTabs.insertBefore(tableFolderButton(folder),tableFolderAdd));
   syncTemplateFolderDivider(tableTabs);
@@ -6293,16 +6300,29 @@ function openTableTemplateStudio(options={}){
   const textGroup=group('글자와 정렬',['fontSize','textAlign']);
   const cellStyleOptions=wrap.querySelector('.table-template-cell-style-options'),cellStyleApplyOptions=cellStyleOptions;
   if(cellStyleOptions){cellStyleOptions.querySelector('legend').textContent='적용 항목';cellStyleOptions.querySelectorAll('input').forEach(input=>input.disabled=false);const borderLabel=document.createElement('label');borderLabel.innerHTML='<input type="checkbox" data-table-cell-style="border"> 테두리';cellStyleOptions.appendChild(borderLabel);tableFields.prepend(cellStyleOptions)}
-  const colorGroup=group('색상',['background','headerBackground','textColor','headerTextColor']);
+  const colorGroup=group('색상',['headerBackground','headerTextColor','background','stripeBackground','textColor']);
   const borderGroup=group('테두리',['borderColor','borderWidth']);
   const collapse=(title,nodes)=>{const details=document.createElement('details');details.className='table-template-collapse';details.open=true;const summary=document.createElement('summary');summary.textContent=title;const body=document.createElement('div');body.className='table-template-collapse-body table-template-fields';nodes.filter(Boolean).forEach(node=>body.appendChild(node));details.append(summary,body);tableControls.appendChild(details);return details};
   settingsDivider.remove();tableFields.remove();
-  collapse('저장과 표 크기',[customSave,compactOptions,dimensions]);
+  const lineControl=document.createElement('div');lineControl.className='table-template-lines';lineControl.setAttribute('role','radiogroup');lineControl.setAttribute('aria-label','테두리');
+  [['','모두'],['horizontal','가로선'],['none','없음']].forEach(([value,label])=>{const button=document.createElement('button');button.type='button';button.dataset.tableLines=value;button.setAttribute('role','radio');button.textContent=label;button.onclick=()=>{working=normalizedTableTemplate({...working,lines:value,borderWidth:Math.max(1,Number(working.borderWidth)||0),cellStyleOptions:{...working.cellStyleOptions,border:true}});renderFields();selectDraftPreview()};lineControl.appendChild(button)});
+  borderGroup.lastElementChild.prepend(lineControl);
+  // What a change reaches: the whole table, or only the cells picked on the table.
+  const scope=document.createElement('div');scope.className='table-template-scope';scope.innerHTML='<button type="button" data-table-scope="all">표 전체</button><button type="button" data-table-scope="cells"></button>';tableControls.append(scope);
+  collapse('표 크기',[compactOptions,dimensions]);
+  collapse('색상',[colorGroup]);
+  collapse('테두리',[borderGroup]);
   collapse('크기와 간격',[sizeGroup]);
-  collapse('서식',[cellStyleApplyOptions,textGroup,colorGroup,borderGroup]);
+  collapse('글자와 정렬',[textGroup]);
+  collapse('적용 항목',[cellStyleApplyOptions]);
+  wrap.querySelector('.table-template-foot > [data-table-template-close]').before(customSave);
   wrap.querySelectorAll('.table-template-controls input[type="number"]').forEach(input=>{
     const control=document.createElement('span');control.className='table-template-number-control';
     input.before(control);control.append(input);
+    if(['width','rowHeight','padding','spacing','fontSize','borderWidth'].includes(input.dataset.tableField)){
+      const range=document.createElement('input');range.type='range';range.min=input.min;range.max=input.max;range.tabIndex=-1;range.setAttribute('aria-hidden','true');control.before(range);
+      range.oninput=()=>{input.value=range.value;input.dispatchEvent(new Event('input',{bubbles:true}))};
+    }
     const stepper=document.createElement('span');stepper.className='size-stepper table-template-stepper';stepper.setAttribute('aria-label',`${input.closest('label')?.firstChild?.textContent?.trim()||'숫자'} 조절`);
     stepper.innerHTML='<button class="size-up" type="button" data-table-number-step="1" aria-label="값 높이기"></button><button class="size-down" type="button" data-table-number-step="-1" aria-label="값 낮추기"></button>';
     control.append(stepper);
@@ -6343,19 +6363,22 @@ function openTableTemplateStudio(options={}){
   const alignmentSelect=wrap.querySelector('[data-table-field="textAlign"]'),alignmentControl=document.createElement('div');
   alignmentSelect.classList.add('table-template-alignment-select');alignmentControl.className='table-template-alignment';
   const alignmentIcons={left:'<path d="M5 7h10M5 11h14M5 15h9M5 19h12"></path>',center:'<path d="M7 7h10M5 11h14M8 15h8M6 19h12"></path>',right:'<path d="M9 7h10M5 11h14M10 15h9M7 19h12"></path>',mixed:'<path d="M4.5 4.5h15v15h-15zM12 4.5v15M4.5 12h15M6 8h4M14 8h4M7 16h3M14 16h3"></path>'};
+  const stage=wrap.querySelector('[data-table-stage]'),grid=wrap.querySelector('[data-table-template-grid]');
+  // Words typed on the new table, or those of the table being changed.
+  const stageTexts=existing?[...existing.rows].slice(0,30).map(row=>[...row.cells].slice(0,20).map(cell=>cell.textContent.trim())):[];
   const draftCellSelection=new Set();let draftCellAnchor=null,draftCellDragging=false,draftCellAdditive=false,draftCellVertical=false;
   const draftCellKey=(row,col)=>`${row}:${col}`;
   const selectedDraftCells=()=>[...draftCellSelection].map(key=>key.split(':').map(Number));
-  const draftCellLimits=()=>{const table=grid?.querySelector('.table-template-draft .table-template-sample'),rows=table?.rows.length||Math.max(1,working.rows),cols=Math.max(1,...[...(table?.rows||[])].map(row=>row.cells.length),working.cols);return{rows,cols}};
+  const draftCellLimits=()=>{const table=stage.querySelector('.table-template-sample'),rows=table?.rows.length||Math.max(1,working.rows),cols=Math.max(1,...[...(table?.rows||[])].map(row=>row.cells.length),working.cols);return{rows,cols}};
   const writeSelectedCellStyles=patch=>{
-    if(!detailMode||!draftCellSelection.size)return false;
+    if(!draftCellSelection.size)return false;
     const {rows,cols}=draftCellLimits(),cellStyles=Array.from({length:rows},(_,row)=>Array.from({length:cols},(_,col)=>working.cellStyles?.[row]?.[col]?{...working.cellStyles[row][col]}:null));
     selectedDraftCells().forEach(([row,col])=>{if(row<rows&&col<cols)cellStyles[row][col]={...(cellStyles[row][col]||{}),...patch}});
     working=normalizedTableTemplate({...working,cellStyles});return true;
   };
-  const syncAlignmentButtons=()=>alignmentControl.querySelectorAll('button').forEach(button=>button.classList.toggle('active',button.dataset.tableAlign===(working.alignmentMode==='mixed'?'mixed':alignmentSelect.value)));
+  const syncAlignmentButtons=()=>alignmentControl.querySelectorAll('button').forEach(button=>{const point=selectedDraftCells()[0],own=point&&(working.cellStyles?.[point[0]]?.[point[1]]?.textAlign||(working.alignmentMode==='mixed'?'':working.textAlign));button.classList.toggle('active',button.dataset.tableAlign===(own||(working.alignmentMode==='mixed'?'mixed':alignmentSelect.value)))});
   const applyDraftAlignment=value=>{
-    if(working.alignmentMode==='mixed'&&draftCellSelection.size){
+    if(draftCellSelection.size){
       const {rows,cols}=draftCellLimits(),cellStyles=Array.from({length:rows},(_,row)=>Array.from({length:cols},(_,col)=>working.cellStyles?.[row]?.[col]?{...working.cellStyles[row][col]}:null));
       selectedDraftCells().forEach(([row,col])=>{cellStyles[row][col]={...(cellStyles[row][col]||{}),textAlign:value}});
       working=normalizedTableTemplate({...working,alignmentMode:'mixed',cellStyleOptions:{...working.cellStyleOptions,alignment:true},cellStyles});
@@ -6368,24 +6391,70 @@ function openTableTemplateStudio(options={}){
   alignmentSelect.after(alignmentControl);
   const clearSelectedCellStyle=document.createElement('button');clearSelectedCellStyle.type='button';clearSelectedCellStyle.className='table-template-clear-cell-style';clearSelectedCellStyle.textContent='선택 셀 서식 지우기';clearSelectedCellStyle.disabled=true;alignmentControl.after(clearSelectedCellStyle);
   const clearSelectedCellStyleRow=document.createElement('div');clearSelectedCellStyleRow.className='table-template-clear-cell-style-row';clearSelectedCellStyleRow.appendChild(clearSelectedCellStyle);tableControls.appendChild(clearSelectedCellStyleRow);
-  const grid=wrap.querySelector('[data-table-template-grid]');
   const dimensionToggle=wrap.querySelector('[data-table-include-dimensions]'),rowInput=wrap.querySelector('[data-table-rows]'),colInput=wrap.querySelector('[data-table-cols]');
   const syncDimensionControls=()=>{const enabled=!existing||!!dimensionToggle?.checked;[rowInput,colInput].forEach(input=>{if(input)input.disabled=!enabled})};
   dimensionToggle?.addEventListener('change',syncDimensionControls);
-  const syncCellStyleControls=()=>{const map={alignment:['textAlign'],textColor:['textColor','headerTextColor'],backgroundColor:['background','headerBackground'],border:['borderColor','borderWidth']},editingCells=detailMode&&draftCellSelection.size>0;Object.entries(map).forEach(([option,fields])=>{const enabled=!!working.cellStyleOptions?.[option]||editingCells;fields.forEach(name=>{const field=wrap.querySelector(`[data-table-field="${name}"]`),label=field?.closest('label');if(!field||!label)return;field.disabled=!enabled;label.classList.toggle('is-disabled',!enabled);label.querySelectorAll('button').forEach(button=>button.disabled=!enabled)})})};
-  const renderFields=()=>{wrap.querySelectorAll('[data-table-field]').forEach(field=>{const value=working[field.dataset.tableField];field.value=value==='transparent'?'#ffffff':value;if(field.classList.contains('table-template-native-color')){const button=field.nextElementSibling;if(button?.matches('.table-template-color-button')){button.querySelector('span').style.background=field.value;button.querySelector('code').textContent=field.value}}});wrap.querySelectorAll('[data-table-cell-style]').forEach(input=>{input.checked=!!working.cellStyleOptions?.[input.dataset.tableCellStyle]});if(dimensionToggle&&!dimensionToggle.disabled)dimensionToggle.checked=!!working.includeDimensions;if(working.includeDimensions){rowInput.value=working.rows;colInput.value=working.cols}syncDimensionControls();syncCellStyleControls();syncAlignmentButtons()};
+  const syncCellStyleControls=()=>{const map={alignment:['textAlign'],textColor:['textColor','headerTextColor'],backgroundColor:['background','headerBackground','stripeBackground'],border:['borderColor','borderWidth']},editingCells=draftCellSelection.size>0;Object.entries(map).forEach(([option,fields])=>{const enabled=!!working.cellStyleOptions?.[option]||editingCells;fields.forEach(name=>{const field=wrap.querySelector(`[data-table-field="${name}"]`),label=field?.closest('label');if(!field||!label)return;field.disabled=!enabled;label.classList.toggle('is-disabled',!enabled);label.querySelectorAll('button').forEach(button=>button.disabled=!enabled)})})};
+  const renderFields=()=>{wrap.querySelectorAll('[data-table-field]').forEach(field=>{const value=field.dataset.tableField==='borderWidth'&&working.lines==='none'?0:working[field.dataset.tableField];field.value=value==='transparent'?'#ffffff':value;const range=field.closest('label')?.querySelector('input[type="range"]');if(range)range.value=field.value;if(field.classList.contains('table-template-native-color')){const button=field.nextElementSibling;if(button?.matches('.table-template-color-button')){button.querySelector('span').style.background=field.value;button.querySelector('code').textContent=field.value}}});wrap.querySelectorAll('[data-table-cell-style]').forEach(input=>{input.checked=!!working.cellStyleOptions?.[input.dataset.tableCellStyle]});if(dimensionToggle&&!dimensionToggle.disabled)dimensionToggle.checked=!!working.includeDimensions;if(working.includeDimensions){rowInput.value=working.rows;colInput.value=working.cols}lineControl.querySelectorAll('button').forEach(button=>{const on=button.dataset.tableLines===(working.lines||'');button.classList.toggle('active',on);button.setAttribute('aria-checked',String(on))});syncDimensionControls();syncCellStyleControls();syncAlignmentButtons()};
   const availableItems=()=>{
     const source=category==='custom'?custom:category.startsWith('folder:')?custom.filter(item=>(item.folderId||'')===category.slice(7)):category==='theme'?TABLE_TEMPLATES.filter(item=>item.themeAware):[...TABLE_TEMPLATES,...custom];
     return source.filter(item=>!hiddenIds.has(item.id)).sort((a,b)=>{const ai=pinnedIds.indexOf(a.id),bi=pinnedIds.indexOf(b.id);return ai<0&&bi<0?0:ai<0?1:bi<0?-1:ai-bi});
   };
   const draftCellPoint=cell=>{const row=cell?.parentElement,table=row?.closest('table');return table?{row:[...table.rows].indexOf(row),col:[...row.cells].indexOf(cell)}:null};
   const paintDraftCellSelection=()=>{
-    grid.querySelectorAll('.table-template-draft-cell-selected').forEach(cell=>cell.classList.remove('table-template-draft-cell-selected'));
-    const table=grid.querySelector('.table-template-draft .table-template-sample');if(!table)return;
+    stage.querySelectorAll('.table-template-draft-cell-selected').forEach(cell=>cell.classList.remove('table-template-draft-cell-selected'));
+    const table=stage.querySelector('.table-template-sample');if(!table)return;
     selectedDraftCells().forEach(([row,col])=>table.rows[row]?.cells[col]?.classList.add('table-template-draft-cell-selected'));
-    clearSelectedCellStyle.disabled=!detailMode||!draftCellSelection.size;
-    syncCellStyleControls();
+    clearSelectedCellStyle.disabled=!draftCellSelection.size;
+    const [all,cells]=scope.children,count=draftCellSelection.size;cells.textContent=count?`${previewUiText('고른 칸')} [${count}]`:previewUiText('고른 칸');cells.disabled=!count;all.classList.toggle('active',!count);cells.classList.toggle('active',!!count);
+    syncCellStyleControls();syncAlignmentButtons();
   };
+  scope.firstElementChild.onclick=()=>{draftCellSelection.clear();paintDraftCellSelection()};
+  // The table as it will stand in the document, on the document's own surface.
+  const changesSize=()=>!existing||!!dimensionToggle?.checked;
+  const renderStage=()=>{
+    const rows=changesSize()?Number(rowInput.value)||working.rows:Math.min(30,initialRows),cols=changesSize()?Number(colInput.value)||working.cols:Math.min(20,initialCols);
+    const table=fillTemplateTable(createTemplateTable(Math.min(30,Math.max(1,rows)),Math.min(20,Math.max(1,cols))),stageTexts);
+    table.className='table-template-sample';styleTableFromTemplate(table,working);stage.replaceChildren(table);
+    if(changesSize()){const handle=document.createElement('i');handle.className='table-template-size-handle';handle.title=previewUiText('끌어서 크기 바꾸기');stage.append(handle);placeSizeHandle()}
+    detailHead.querySelector('[data-table-stage-size]').textContent=previewUiText(`${table.rows.length}행 × ${table.rows[0].cells.length}열`);
+    const item=[...TABLE_TEMPLATES,...custom].find(entry=>entry.id===selectedId),draftName=wrap.querySelector('[data-table-custom-name]')?.value.trim()||'저장되지 않은 서식';
+    detailTitle.textContent=selectedId==='__draft__'?draftName:previewUiText(item?.name||(existing?'현재 표 서식':'저장되지 않은 서식'));detailTitle.title=custom.includes(item)?previewUiText('더블클릭하여 이름 바꾸기'):'';
+    detailHead.querySelector('[data-table-detail-note]').textContent=item?previewUiText(item.description||'저장한 표 서식'):'';
+    paintDraftCellSelection();
+  };
+  const placeSizeHandle=()=>{const table=stage.querySelector('table'),handle=stage.querySelector('.table-template-size-handle');if(!table||!handle)return;handle.style.left=`${table.offsetLeft+table.offsetWidth}px`;handle.style.top=`${table.offsetTop+table.offsetHeight}px`};
+  stage.addEventListener('pointerdown',event=>{
+    const handle=event.target.closest('.table-template-size-handle');if(!handle)return;
+    event.preventDefault();event.stopPropagation();
+    const table=stage.querySelector('table'),rect=table.getBoundingClientRect(),startRows=table.rows.length,startCols=table.rows[0].cells.length,rowSize=rect.height/startRows,colSize=Math.min(rect.width/startCols,90);
+    const move=moveEvent=>{
+      const rows=Math.max(1,Math.min(30,startRows+Math.round((moveEvent.clientY-event.clientY)/rowSize))),cols=Math.max(1,Math.min(20,startCols+Math.round((moveEvent.clientX-event.clientX)/colSize)));
+      if(rows===Number(rowInput.value)&&cols===Number(colInput.value))return;
+      rowInput.value=String(rows);colInput.value=String(cols);rowInput.dispatchEvent(new Event('input',{bubbles:true}));
+    };
+    const up=()=>{removeEventListener('pointermove',move);removeEventListener('pointerup',up);removeEventListener('pointercancel',up)};
+    addEventListener('pointermove',move);addEventListener('pointerup',up);addEventListener('pointercancel',up);
+  });
+  const editStageCell=(cell,replacement=null)=>{
+    if(existing||selectOnly||!cell||cell.isContentEditable)return;
+    const point=draftCellPoint(cell),before=stageTexts[point.row]?.[point.col];
+    if(replacement!==null)cell.textContent=replacement;
+    cell.contentEditable='true';cell.spellcheck=false;cell.focus({preventScroll:true});
+    const range=document.createRange();range.selectNodeContents(cell);if(replacement!==null)range.collapse(false);getSelection().removeAllRanges();getSelection().addRange(range);
+    let finished=false;
+    const finish=({cancel=false,next=null}={})=>{
+      if(finished)return;finished=true;
+      if(!cancel)(stageTexts[point.row]||=[])[point.col]=cell.textContent.trim();else if(before===undefined&&stageTexts[point.row])delete stageTexts[point.row][point.col];
+      renderStage();stage.focus({preventScroll:true});
+      const target=next&&stage.querySelector('table').rows[point.row+next[0]]?.cells[point.col+next[1]];
+      if(target){setDraftCellRectangle(draftCellPoint(target),draftCellPoint(target));editStageCell(target)}
+    };
+    cell.onblur=()=>finish();
+    cell.onpaste=pasteEvent=>{pasteEvent.preventDefault();document.execCommand('insertText',false,pasteEvent.clipboardData.getData('text/plain').replace(/\s+/g,' '))};
+    cell.onkeydown=keyEvent=>{keyEvent.stopPropagation();if(keyEvent.isComposing)return;if(keyEvent.key==='Enter'){keyEvent.preventDefault();finish({next:[1,0]})}else if(keyEvent.key==='Tab'){keyEvent.preventDefault();const cols=cell.parentElement.cells.length,back=keyEvent.shiftKey;finish({next:back?(point.col?[0,-1]:[-1,cols-1]):(point.col<cols-1?[0,1]:[1,1-cols])})}else if(keyEvent.key==='Escape'){keyEvent.preventDefault();finish({cancel:true})}};
+  };
+  stage.ondblclick=event=>editStageCell(event.target.closest('td,th'));
   const setDraftCellRectangle=(start,end,{add=false,vertical=false}={})=>{
     if(!start||!end)return;if(!add)draftCellSelection.clear();
     const limits=draftCellLimits(),row0=vertical?0:Math.min(start.row,end.row),row1=vertical?limits.rows-1:Math.max(start.row,end.row),col0=Math.min(start.col,end.col),col1=Math.max(start.col,end.col);
@@ -6395,22 +6464,19 @@ function openTableTemplateStudio(options={}){
   const renderGrid=()=>{
     const items=availableItems();
     if(items.length&&!['__current__','__draft__'].includes(selectedId)&&!items.some(item=>item.id===selectedId)){selectedId=items[0].id;working=normalizedTableTemplate(items[0]);renderFields()}
-    const draftName=wrap.querySelector('[data-table-custom-name]')?.value.trim()||'저장되지 않은 서식',draftSelected=selectedId==='__draft__';
-    const draft=`<div class="table-template-option table-template-draft${draftSelected?' selected':''}" data-table-template-id="__draft__" role="button" tabindex="0" aria-pressed="${draftSelected}">${tableTemplateSample(working,{detail:detailMode})}<b data-table-draft-name title="${detailMode?'더블클릭하여 이름 바꾸기':''}">${htmlEsc(draftName)}</b><small>현재 설정 미리보기</small></div>`;
-    const visibleItems=detailMode?items.filter(item=>item.id===selectedId):items;
-    const cards=visibleItems.map(item=>`<button type="button" class="table-template-option${selectedTemplateIds.has(item.id)?' selected':''}" data-table-template-id="${htmlEsc(item.id)}" aria-pressed="${selectedTemplateIds.has(item.id)}" draggable="${!detailMode&&custom.some(entry=>entry.id===item.id)}">${tableTemplateSample(item,{detail:detailMode})}<b>${htmlEsc(item.name)}</b><small>${htmlEsc(item.description||'저장한 표 서식')}</small></button>`).join('');
-    const showDraft=draftVisible&&(!detailMode||selectedId==='__draft__');grid.innerHTML=(showDraft?draft:'')+(cards||(!showDraft?'<p class="empty">저장한 커스텀 표 서식이 없습니다.</p>':''));
-    wrap.classList.toggle('table-template-detail-mode',detailMode);detailHead.querySelector('[data-table-detail-title]').textContent=draftSelected?draftName:(items.find(item=>item.id===selectedId)?.name||'서식 상세 미리보기');
-    paintDraftCellSelection();
+    const scroll=grid.scrollLeft;
+    grid.innerHTML=items.map(item=>`<button type="button" class="table-template-option${selectedTemplateIds.has(item.id)?' selected':''}" data-table-template-id="${htmlEsc(item.id)}" aria-pressed="${selectedTemplateIds.has(item.id)}" title="${htmlEsc(item.description||'저장한 표 서식')}" draggable="${custom.some(entry=>entry.id===item.id)}"><span class="table-template-thumb" inert>${tableTemplateSample(item)}</span><b>${htmlEsc(item.name)}</b></button>`).join('')||'<p class="empty">저장한 커스텀 표 서식이 없습니다.</p>';
+    grid.scrollLeft=scroll;
+    renderStage();
     const restoreButton=wrap.querySelector('[data-table-restore-defaults]');
-    if(restoreButton)restoreButton.disabled=!TABLE_TEMPLATES.some(item=>hiddenIds.has(item.id));
+    if(restoreButton)restoreButton.hidden=!TABLE_TEMPLATES.some(item=>hiddenIds.has(item.id));
   };
   wrap.querySelector('[data-table-restore-defaults]').onclick=()=>{
     TABLE_TEMPLATES.forEach(item=>hiddenIds.delete(item.id));
     localStorage.setItem(TABLE_TEMPLATE_HIDDEN_KEY,JSON.stringify([...hiddenIds]));
     renderGrid();setStatus('기본 표 서식을 복구했습니다.');
   };
-  wrap.querySelectorAll('[data-table-category]').forEach(button=>button.onclick=async()=>{if(draftVisible&&!await confirmUnsaved('switch'))return;category=button.dataset.tableCategory;wrap.dataset.tableCategory=category;detailMode=false;wrap.querySelectorAll('[data-table-category]').forEach(item=>item.classList.toggle('active',item===button));const items=availableItems();draftVisible=false;selectedTemplateIds.clear();if(items.length){selectedId=items[0].id;selectionAnchorId=selectedId;selectedTemplateIds.add(selectedId);working=normalizedTableTemplate(items[0]);renderFields()}renderGrid()});
+  wrap.querySelectorAll('[data-table-category]').forEach(button=>button.onclick=async()=>{if(draftVisible&&!await confirmUnsaved('switch'))return;category=button.dataset.tableCategory;wrap.dataset.tableCategory=category;wrap.querySelectorAll('[data-table-category]').forEach(item=>item.classList.toggle('active',item===button));const items=availableItems();draftVisible=false;selectedTemplateIds.clear();if(items.length){selectedId=items[0].id;selectionAnchorId=selectedId;selectedTemplateIds.add(selectedId);working=normalizedTableTemplate(items[0]);renderFields()}renderGrid()});
   const renameTableFolder=async folder=>{const name=await askSidebarFolderName('표 서식 폴더 이름 바꾸기',folder.name);if(!name||name===folder.name)return;if(folderNameExists(folders,name,{excludeId:folder.id,reserved:['전체','테마 자동','커스텀']})){showDuplicateFolderNotice();return}folder.name=name;saveTemplateFolders(TABLE_TEMPLATE_FOLDERS_KEY,folders);const button=tableTabs.querySelector(`[data-template-folder-id="${CSS.escape(folder.id)}"]`);if(button){button.textContent=name;button.title=name}};
   const deleteTableFolder=async folder=>{if(!folder||!await showInsertDialog('표 서식 폴더 삭제',`<p><strong>${htmlEsc(folder.name)}</strong> 폴더를 삭제할까요? 폴더 안의 서식은 커스텀으로 이동합니다.</p>`,'삭제'))return;custom.forEach(item=>{if(item.folderId===folder.id)item.folderId=''});saveCustomTableTemplates(custom);folders=folders.filter(item=>item.id!==folder.id);saveTemplateFolders(TABLE_TEMPLATE_FOLDERS_KEY,folders);tableTabs.querySelector(`[data-template-folder-id="${CSS.escape(folder.id)}"]`)?.remove();syncTemplateFolderDivider(tableTabs);if(category===`folder:${folder.id}`){category='custom';wrap.dataset.tableCategory=category;const button=wrap.querySelector('[data-table-category="custom"]');wrap.querySelectorAll('[data-table-category]').forEach(item=>item.classList.toggle('active',item===button));renderGrid()}};
   const showTableFolderMenu=(event,folder)=>{event.preventDefault();event.stopPropagation();closeTemplateMenu();templateMenu=document.createElement('div');templateMenu.className='file-context-menu new-document-template-menu';templateMenu.hidden=false;const add=(label,action,danger=false)=>{const button=document.createElement('button');button.type='button';button.textContent=label;if(danger)button.className='danger';button.onclick=()=>{closeTemplateMenu();action()};templateMenu.appendChild(button)};add('이름 바꾸기',()=>renameTableFolder(folder));add('삭제',()=>deleteTableFolder(folder),true);document.body.appendChild(templateMenu);translateUi(templateMenu);positionContextMenu(templateMenu,event.clientX,event.clientY);setTimeout(()=>document.addEventListener('pointerdown',pointerEvent=>{if(!templateMenu?.contains(pointerEvent.target))closeTemplateMenu()},{once:true}),0)};
@@ -6422,18 +6488,8 @@ function openTableTemplateStudio(options={}){
   tableTabs.addEventListener('dragover',event=>{const folderDrag=event.dataTransfer.types.includes('text/x-zz-table-folder'),button=event.target.closest(folderDrag?'[data-template-folder-id],.template-folder-add':'[data-table-category="custom"],[data-table-category^="folder:"]');if(!button)return;event.preventDefault();if(folderDrag){tableTabs.querySelectorAll('.folder-reorder-target').forEach(item=>item.classList.remove('folder-reorder-target'));button.classList.add('folder-reorder-target')}else button.classList.add('drop-target')});
   tableTabs.addEventListener('dragleave',event=>{event.target.closest('[data-table-category="custom"],[data-table-category^="folder:"]')?.classList.remove('drop-target');if(!tableTabs.contains(event.relatedTarget))tableTabs.querySelectorAll('.folder-reorder-target').forEach(item=>item.classList.remove('folder-reorder-target'))});
   tableTabs.addEventListener('drop',event=>{const draggedFolderId=event.dataTransfer.getData('text/x-zz-table-folder');if(draggedFolderId){const target=event.target.closest('[data-template-folder-id],.template-folder-add');if(!target)return;event.preventDefault();tableTabs.querySelectorAll('.folder-reorder-target').forEach(item=>item.classList.remove('folder-reorder-target'));const targetId=target.dataset.templateFolderId;if(targetId===draggedFolderId)return;const from=folders.findIndex(item=>item.id===draggedFolderId);if(from<0)return;const [folder]=folders.splice(from,1);const index=targetId?folders.findIndex(item=>item.id===targetId):folders.length;folders.splice(index<0?folders.length:index,0,folder);saveTemplateFolders(TABLE_TEMPLATE_FOLDERS_KEY,folders);tableTabs.insertBefore(tableTabs.querySelector(`[data-template-folder-id="${CSS.escape(folder.id)}"]`),targetId?tableTabs.querySelector(`[data-template-folder-id="${CSS.escape(targetId)}"]`):tableFolderAdd);return}const button=event.target.closest('[data-table-category="custom"],[data-table-category^="folder:"]');if(!button)return;event.preventDefault();button.classList.remove('drop-target');const id=event.dataTransfer.getData('text/x-zz-table-template'),item=custom.find(entry=>entry.id===id);if(!item)return;item.folderId=button.dataset.tableCategory==='custom'?'':button.dataset.tableCategory.slice(7);saveCustomTableTemplates(custom);renderGrid()});
-  const openTableTemplateDetail=card=>{
-    if(!card)return;const id=card.dataset.tableTemplateId;
-    if(id!=='__draft__'&&id!==selectedId){const item=[...TABLE_TEMPLATES,...custom].find(entry=>entry.id===id);if(!item)return;selectedId=id;selectedTemplateIds.clear();selectedTemplateIds.add(id);selectionAnchorId=id;working=normalizedTableTemplate(item);draftVisible=false;renderFields()}
-    else if(id==='__draft__'){selectedId='__draft__';selectedTemplateIds.clear();draftVisible=true}
-    detailMode=true;renderGrid();grid.querySelector('[data-table-template-id]')?.focus({preventScroll:true});
-  };
   grid.onclick=async event=>{
-    if(event.target.closest('[data-table-draft-name]'))return;
-    if(event.detail>=2){const card=event.target.closest('[data-table-template-id]');if(card){event.preventDefault();event.stopPropagation();openTableTemplateDetail(card)}return}
-    if(event.target.closest('.table-template-draft td,.table-template-draft th'))return;
     const button=event.target.closest('[data-table-template-id]');if(!button)return;
-    if(button.dataset.tableTemplateId==='__draft__'){selectedTemplateIds.clear();selectedId='__draft__';renderGrid();grid.querySelector('[data-table-template-id="__draft__"]')?.focus({preventScroll:true});return}
     const items=availableItems(),item=[...TABLE_TEMPLATES,...custom].find(entry=>entry.id===button.dataset.tableTemplateId);if(!item)return;
     if(draftVisible&&!await confirmUnsaved('switch'))return;
     if(event.shiftKey&&selectionAnchorId){
@@ -6446,42 +6502,21 @@ function openTableTemplateStudio(options={}){
     }
     draftVisible=false;selectedId=item.id;working=normalizedTableTemplate(item);renderFields();renderGrid();grid.querySelector(`[data-table-template-id="${CSS.escape(item.id)}"]`)?.focus({preventScroll:true});
   };
-  const beginDraftNameEdit=label=>{
-    if(!label||label.dataset.editing==='true')return;
-    const input=wrap.querySelector('[data-table-custom-name]'),before=input?.value.trim()||'';
-    label.dataset.editing='true';label.contentEditable='true';label.setAttribute('role','textbox');label.setAttribute('aria-label','서식 이름');label.focus({preventScroll:true});
-    const range=document.createRange();range.selectNodeContents(label);const selection=getSelection();selection?.removeAllRanges();selection?.addRange(range);
-    const sync=()=>{if(!input)return;const value=label.textContent.replace(/\s+/g,' ').trim().slice(0,30);input.value=value;input.setCustomValidity('');detailHead.querySelector('[data-table-detail-title]').textContent=value||'저장되지 않은 서식'};
-    const finish=({cancel=false}={})=>{if(label.dataset.editing!=='true')return;if(cancel&&input)input.value=before;label.dataset.editing='false';label.contentEditable='false';label.removeAttribute('role');label.removeAttribute('aria-label');const value=input?.value.trim()||'';label.textContent=value||'저장되지 않은 서식';detailHead.querySelector('[data-table-detail-title]').textContent=value||'저장되지 않은 서식'};
-    label.oninput=sync;label.onblur=()=>finish();label.onkeydown=event=>{event.stopPropagation();if(event.key==='Enter'){event.preventDefault();sync();label.blur()}else if(event.key==='Escape'){event.preventDefault();finish({cancel:true});label.blur()}};
-  };
-  grid.ondblclick=event=>{
-    const draftName=event.target.closest('[data-table-draft-name]');
-    if(draftName){event.preventDefault();event.stopPropagation();if(detailMode)beginDraftNameEdit(draftName);else openTableTemplateDetail(draftName.closest('[data-table-template-id]'));return}
-    const card=event.target.closest('[data-table-template-id]');if(!card)return;
-    event.preventDefault();event.stopPropagation();openTableTemplateDetail(card);
-  };
-  detailHead.querySelector('[data-table-detail-close]').onclick=()=>{if(featureGuidePopover?.dataset.guideKey==='tableTemplate')hideFeatureGuide(true);detailMode=false;renderGrid();grid.querySelector(`[data-table-template-id="${CSS.escape(selectedId)}"]`)?.focus({preventScroll:true})};
-  grid.addEventListener('mousedown',event=>{
-    let cell=event.target.closest('.table-template-option td,.table-template-option th');if(!cell||event.button!==0||!detailMode)return;
-    let point=draftCellPoint(cell);if(!point)return;
-    if(!cell.closest('.table-template-draft')){draftVisible=true;selectedTemplateIds.clear();selectedId='__draft__';renderGrid();cell=grid.querySelector('.table-template-draft .table-template-sample')?.rows[point.row]?.cells[point.col];if(!cell)return}
-    if(working.alignmentMode!=='mixed'){
-      working=normalizedTableTemplate({...working,alignmentMode:'mixed',cellStyleOptions:{...working.cellStyleOptions,alignment:true}});
-      const alignmentOption=wrap.querySelector('[data-table-cell-style="alignment"]');if(alignmentOption)alignmentOption.checked=true;
-      syncCellStyleControls();syncAlignmentButtons();
-    }
-    point=draftCellPoint(cell);if(!point)return;
-    event.preventDefault();event.stopPropagation();cell.closest('.table-template-draft')?.focus({preventScroll:true});draftCellAnchor=point;draftCellDragging=true;draftCellAdditive=event.ctrlKey||event.metaKey;draftCellVertical=event.altKey;
+  stage.addEventListener('mousedown',event=>{
+    const cell=event.target.closest('td,th');if(!cell||event.button!==0||cell.isContentEditable)return;
+    const point=draftCellPoint(cell);if(!point)return;
+    if(document.activeElement?.isContentEditable&&stage.contains(document.activeElement))document.activeElement.blur();
+    event.preventDefault();event.stopPropagation();stage.focus({preventScroll:true});draftCellAnchor=point;draftCellDragging=true;draftCellAdditive=event.ctrlKey||event.metaKey;draftCellVertical=event.altKey;
     if(draftCellAdditive&&!draftCellVertical&&draftCellSelection.has(draftCellKey(point.row,point.col))){draftCellSelection.delete(draftCellKey(point.row,point.col));paintDraftCellSelection()}else setDraftCellRectangle(point,point,{add:draftCellAdditive,vertical:draftCellVertical});
   });
-  grid.addEventListener('mouseover',event=>{
-    if(!draftCellDragging||!(event.buttons&1))return;const cell=event.target.closest('.table-template-draft td,.table-template-draft th'),point=draftCellPoint(cell);if(!point)return;
+  stage.addEventListener('mouseover',event=>{
+    if(!draftCellDragging||!(event.buttons&1))return;const cell=event.target.closest('td,th'),point=draftCellPoint(cell);if(!point)return;
     setDraftCellRectangle(draftCellAnchor,point,{add:draftCellAdditive,vertical:draftCellVertical});
   });
   document.addEventListener('mouseup',()=>{draftCellDragging=false});
-  grid.addEventListener('keydown',event=>{
-    if(!(event.ctrlKey||event.metaKey)||!event.altKey||!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(event.key)||working.alignmentMode!=='mixed'||!draftCellSelection.size)return;
+  stage.addEventListener('keydown',event=>{
+    if(event.key.length===1&&!event.ctrlKey&&!event.metaKey&&!event.altKey&&draftCellSelection.size===1){const [row,col]=selectedDraftCells()[0];event.preventDefault();event.stopPropagation();editStageCell(stage.querySelector('table').rows[row]?.cells[col],/^[\x20-\x7e]$/.test(event.key)?event.key:'');return}
+    if(!(event.ctrlKey||event.metaKey)||!event.altKey||!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(event.key)||!draftCellSelection.size)return;
     event.preventDefault();event.stopPropagation();const points=selectedDraftCells(),rows=points.map(point=>point[0]),cols=points.map(point=>point[1]);
     const bounds={r0:Math.min(...rows),r1:Math.max(...rows),c0:Math.min(...cols),c1:Math.max(...cols)};
     const limits=draftCellLimits();if(event.key==='ArrowLeft')bounds.c0=0;if(event.key==='ArrowRight')bounds.c1=limits.cols-1;if(event.key==='ArrowUp')bounds.r0=0;if(event.key==='ArrowDown')bounds.r1=limits.rows-1;
@@ -6523,21 +6558,20 @@ function openTableTemplateStudio(options={}){
     const pinned=pinnedIds.includes(item.id);
     add(pinned?'고정 해제':'상단에 고정',()=>{pinnedIds=pinned?pinnedIds.filter(id=>id!==item.id):[item.id,...pinnedIds.filter(id=>id!==item.id)];localStorage.setItem(TABLE_TEMPLATE_PINNED_KEY,JSON.stringify(pinnedIds));renderGrid()});
     if(custom.some(entry=>entry.id===item.id)){
+      add('이름 바꾸기',async()=>{if(draftVisible&&!await confirmUnsaved('switch'))return;draftVisible=false;selectedId=item.id;selectedTemplateIds.clear();selectedTemplateIds.add(item.id);working=normalizedTableTemplate(item);renderFields();renderGrid();renameTableTemplate()});
       add('이동',async()=>{const target=await showTemplateMoveDialog('표 서식 이동',folders,item.folderId||'');if(target===null)return;item.folderId=target;saveCustomTableTemplates(custom);renderGrid()});
     }
     add('목록에서 닫기',()=>{hiddenIds.add(item.id);localStorage.setItem(TABLE_TEMPLATE_HIDDEN_KEY,JSON.stringify([...hiddenIds]));pinnedIds=pinnedIds.filter(id=>id!==item.id);localStorage.setItem(TABLE_TEMPLATE_PINNED_KEY,JSON.stringify(pinnedIds));renderGrid()},true);
     document.body.appendChild(templateMenu);translateUi(templateMenu);positionContextMenu(templateMenu,event.clientX,event.clientY);
     setTimeout(()=>document.addEventListener('pointerdown',pointerEvent=>{if(!templateMenu?.contains(pointerEvent.target))closeTemplateMenu()},{once:true}),0);
   };
-  const selectDraftPreview=()=>{draftVisible=true;selectedTemplateIds.clear();selectedId='__draft__';renderGrid()};
+  const selectDraftPreview=()=>{draftVisible=true;selectedTemplateIds.clear();selectedId='__draft__';grid.querySelectorAll('.selected').forEach(card=>{card.classList.remove('selected');card.setAttribute('aria-pressed','false')});renderStage()};
   wrap.querySelectorAll('[data-table-field]').forEach(field=>field.oninput=()=>{
     const name=field.dataset.tableField,next={...working,[name]:field.value};
-    const perCellPatch=name==='textColor'||name==='headerTextColor'?{color:field.value}:name==='background'||name==='headerBackground'?{backgroundColor:field.value}:name==='borderColor'?{borderColor:field.value}:name==='borderWidth'?{borderWidth:Number(field.value)||0}:null;
+    const perCellPatch=name==='textColor'||name==='headerTextColor'?{color:field.value}:name==='background'||name==='headerBackground'||name==='stripeBackground'?{backgroundColor:field.value}:name==='borderColor'?{borderColor:field.value}:name==='borderWidth'?{borderWidth:Number(field.value)||0}:null;
     if(perCellPatch&&writeSelectedCellStyles(perCellPatch)){const option=name.includes('text')||name.includes('Text')?'textColor':name.includes('background')||name.includes('Background')?'backgroundColor':'border';working=normalizedTableTemplate({...working,cellStyleOptions:{...working.cellStyleOptions,[option]:true}});selectDraftPreview();return}
-    if(name==='borderWidth'&&Number(field.value)<=0){
-      next.borderWidth=0;next.cellStyleOptions={...working.cellStyleOptions,border:false};
-      const borderOption=wrap.querySelector('[data-table-cell-style="border"]');if(borderOption)borderOption.checked=false;
-    }
+    const range=field.closest('label')?.querySelector('input[type="range"]');if(range)range.value=field.value;
+    if(name==='borderWidth'){const none=Number(field.value)<=0;next.lines=none?'none':working.lines==='none'?'':working.lines;if(none)next.borderWidth=Math.max(1,Number(working.borderWidth)||0);lineControl.querySelectorAll('button').forEach(button=>button.classList.toggle('active',button.dataset.tableLines===(next.lines||'')))}
     working=normalizedTableTemplate(next);syncCellStyleControls();selectDraftPreview();
   });
   wrap.querySelectorAll('[data-table-cell-style]').forEach(input=>input.onchange=()=>{
@@ -6545,7 +6579,7 @@ function openTableTemplateStudio(options={}){
     if(option==='border'&&input.checked&&Number(working.borderWidth)<=0){next.borderWidth=1;const width=wrap.querySelector('[data-table-field="borderWidth"]');if(width)width.value='1'}
     working=normalizedTableTemplate(next);input.checked=!!working.cellStyleOptions?.[option];syncCellStyleControls();selectDraftPreview();
   });
-  wrap.querySelector('[data-table-custom-name]').addEventListener('input',event=>{const title=grid.querySelector('[data-table-template-id="__draft__"] > b');if(title)title.textContent=event.currentTarget.value.trim()||'저장되지 않은 서식';else{draftVisible=true;selectedTemplateIds.clear();selectedId='__draft__';renderGrid()}});
+  wrap.querySelector('[data-table-custom-name]').addEventListener('input',event=>{if(draftVisible)detailTitle.textContent=event.currentTarget.value.trim()||previewUiText('저장되지 않은 서식');else selectDraftPreview()});
   [rowInput,colInput].forEach(input=>input?.addEventListener('input',()=>{
     working=normalizedTableTemplate({...working,rows:Number(rowInput?.value)||working.rows,cols:Number(colInput?.value)||working.cols,includeDimensions:!existing||!!dimensionToggle?.checked});selectDraftPreview();
   }));
@@ -6555,12 +6589,12 @@ function openTableTemplateStudio(options={}){
     if(!name){input.focus();input.setCustomValidity(previewUiText('서식 이름을 입력해 주세요.','Enter a style name.'));input.reportValidity();return}
     input.setCustomValidity('');
     const includeDimensions=!existing||!!dimensionToggle?.checked;
-    const item={...working,includeDimensions,rows:Number(rowInput?.value)||4,cols:Number(colInput?.value)||4,folderId:'',themeAware:false,id:`custom-${Date.now()}`,name,description:'사용자가 저장한 표 서식'},next=[item,...custom];
+    const item={...working,includeDimensions,rows:Number(rowInput?.value)||4,cols:Number(colInput?.value)||4,folderId:category.startsWith('folder:')?category.slice(7):'',themeAware:false,id:`custom-${Date.now()}`,name,description:'사용자가 저장한 표 서식'},next=[item,...custom];
     if(!saveCustomTableTemplates(next)){
       input.setCustomValidity(previewUiText('표 서식을 저장하지 못했습니다. 브라우저 저장 공간을 확인해 주세요.','Could not save the table style. Check the browser storage space.'));input.reportValidity();input.focus();return;
     }
-    custom.splice(0,custom.length,...next);category='custom';wrap.dataset.tableCategory=category;selectedId=item.id;selectedTemplateIds.clear();selectedTemplateIds.add(item.id);selectionAnchorId=item.id;
-    wrap.querySelectorAll('[data-table-category]').forEach(button=>button.classList.toggle('active',button.dataset.tableCategory==='custom'));
+    custom.splice(0,custom.length,...next);category=item.folderId?`folder:${item.folderId}`:'custom';wrap.dataset.tableCategory=category;selectedId=item.id;selectedTemplateIds.clear();selectedTemplateIds.add(item.id);selectionAnchorId=item.id;
+    wrap.querySelectorAll('[data-table-category]').forEach(button=>button.classList.toggle('active',button.dataset.tableCategory===category));
     input.value='';draftVisible=false;renderGrid();setStatus(`표 서식 저장됨: ${name}`);
   };
   const confirmUnsaved=async action=>{
@@ -6569,11 +6603,12 @@ function openTableTemplateStudio(options={}){
     const message=applying?(existing?'변경한 표 서식을 저장하지 않고 현재 표에 적용할까요?':'변경한 표 서식을 저장하지 않고 표를 만들까요?'):switching?'변경한 표 서식을 저장하지 않고 다른 템플릿으로 이동할까요?':'변경한 표 서식이 저장되지 않았습니다. 저장하지 않고 닫을까요?';
     return!!await showInsertDialog(title,`<p>${message}</p>`,applying?(existing?'적용':'표 만들기'):switching?'이동':'닫기');
   };
-  const close=async(force=false)=>{if(!force&&!await confirmUnsaved('close'))return;document.removeEventListener('keydown',onKey);if(featureGuidePopover?.dataset.guideKey==='tableTemplate')hideFeatureGuide(true);closeTemplateMenu();document.querySelectorAll('.table-template-help-popover').forEach(node=>node.remove());if(tableTemplateColorTarget?.button&&wrap.contains(tableTemplateColorTarget.button))tableTemplateColorTarget=null;closeAllPanels();wrap.remove()};
+  const close=async(force=false)=>{if(!force&&!await confirmUnsaved('close'))return;document.removeEventListener('keydown',onKey);stageResize.disconnect();if(featureGuidePopover?.dataset.guideKey==='tableTemplate')hideFeatureGuide(true);closeTemplateMenu();document.querySelectorAll('.table-template-help-popover').forEach(node=>node.remove());if(tableTemplateColorTarget?.button&&wrap.contains(tableTemplateColorTarget.button))tableTemplateColorTarget=null;closeAllPanels();wrap.remove()};
   const onKey=event=>{if(event.key!=='Escape'||event.__zzFeatureGuideClosed)return;const topModal=[...document.querySelectorAll('.modal-backdrop:not([hidden])')].at(-1);if(topModal!==wrap)return;event.preventDefault();close()};
   wrap.querySelectorAll('[data-table-template-close]').forEach(button=>button.onclick=()=>close());wrap.onclick=event=>{if(event.target===wrap)close()};
-  wrap.querySelector('[data-table-template-apply]').onclick=async()=>{if(!await confirmUnsaved('apply'))return;if(selectOnly){onSelect?.(normalizedTableTemplate(working));close(true);return}applyOrCreateTableTemplate(working,{rows:Number(rowInput?.value)||4,cols:Number(colInput?.value)||4,applyDimensions:!existing||!!dimensionToggle?.checked,target:existing});close(true)};
+  wrap.querySelector('[data-table-template-apply]').onclick=async()=>{if(!await confirmUnsaved('apply'))return;if(selectOnly){onSelect?.(normalizedTableTemplate(working));close(true);return}applyOrCreateTableTemplate(working,{rows:Number(rowInput?.value)||4,cols:Number(colInput?.value)||4,applyDimensions:!existing||!!dimensionToggle?.checked,target:existing,texts:existing?null:stageTexts});close(true)};
   document.addEventListener('keydown',onKey);document.body.appendChild(wrap);renderFields();renderGrid();
+  const stageResize=new ResizeObserver(placeSizeHandle);stageResize.observe(stage);
   if(featureGuideEnabled&&localStorage.getItem(TABLE_TEMPLATE_GUIDE_WELCOME_KEY)!=='1')requestAnimationFrame(()=>showFeatureGuide(wrap.querySelector('.table-template-gallery'),'tableTemplate',{persistent:true}));
 }
 $('table-template-toggle').addEventListener('mousedown',event=>{event.preventDefault();rememberPreviewRange()});
@@ -20800,21 +20835,20 @@ tableSizePanel.id='table-size-panel';
 tableSizePanel.className='table-size-panel hidden';
 tableSizePanel.setAttribute('contenteditable','false');
 tableSizePanel.innerHTML=`
-  <div class="table-mode-tabs" role="tablist" aria-label="표 만들기 방식">
-    <button class="table-mode-tab active" id="table-mode-create" type="button" role="tab" aria-selected="true" data-table-mode="create">빈 표 생성</button>
-    <button class="table-mode-tab" id="table-mode-delimited" type="button" role="tab" aria-selected="false" data-table-mode="delimited">데이터로 표 만들기</button>
-  </div>
   <section class="table-mode-section" id="table-create-section">
-    <div class="table-size-label" id="table-size-label">2행 × 3열</div>
+    <div class="table-size-head"><strong id="table-size-label">2 × 3</strong><span>행 × 열</span></div>
     <div class="table-size-grid" id="table-size-grid"></div>
-    <button class="table-custom-toggle" id="table-custom-toggle" type="button">행·열 직접 입력…</button>
+    <div class="table-size-looks" id="table-size-looks" role="radiogroup" aria-label="표 서식"></div>
+    <button class="table-panel-link" id="table-custom-toggle" type="button" aria-expanded="false"><span>숫자로 직접 입력</span><i aria-hidden="true"></i></button>
     <form class="table-custom-form hidden" id="table-custom-form">
       <label>행<input id="table-custom-rows" type="number" min="1" max="100" value="2" required></label>
       <label>열<input id="table-custom-cols" type="number" min="1" max="100" value="3" required></label>
       <button class="table-custom-submit" type="submit">빈 표 만들기</button>
     </form>
+    <button class="table-panel-link" type="button" data-table-mode="delimited"><span>붙여넣은 데이터로 표 만들기</span><i aria-hidden="true"></i></button>
   </section>
   <section class="table-mode-section table-delimited" id="table-delimited-section" hidden>
+    <button class="table-panel-back" type="button" data-table-mode="create"><i aria-hidden="true"></i><span>데이터로 표 만들기</span></button>
     <label class="table-delimiter-title">구분할 텍스트<textarea id="table-delimited-text" placeholder="이름, 점수&#10;민지, 95&#10;서준, 88"></textarea></label>
     <div class="table-delimiter-options">
       <label class="table-delimiter-option"><input type="checkbox" value="auto" checked><span>자동 감지</span><span class="table-delimiter-info" tabindex="0" aria-label="자동 감지 설명">?<span role="tooltip">각 줄을 같은 칸 수로 가장 잘 나누는 구분자를 자동으로 찾습니다.</span></span></label>
@@ -20850,7 +20884,7 @@ function previewTableSize(rows=2,cols=3){
   tableSizePreviewFrame=requestAnimationFrame(()=>{
     tableSizePreviewFrame=0;
     const next=tableSizePreviewPending,previous=tableSizePreviewCurrent;
-    $('table-size-label').textContent=`${next.rows}행 × ${next.cols}열`;
+    $('table-size-label').textContent=`${next.rows} × ${next.cols}`;
     tableSizeCells.forEach(cell=>{
       const row=Number(cell.dataset.row),col=Number(cell.dataset.col);
       const was=row<=previous.rows&&col<=previous.cols;
@@ -20860,6 +20894,40 @@ function previewTableSize(rows=2,cols=3){
     tableSizePreviewCurrent=next;
   });
 }
+// Looks offered beside the size. The first leaves the table as the document draws it.
+const TABLE_SIZE_LOOKS=['','stripe','horizontal','header'];
+let tableSizeLook='';
+function sizedTable(rows,cols){
+  const template=TABLE_TEMPLATES.find(item=>item.id===tableSizeLook);
+  if(!template){const holder=document.createElement('div');holder.innerHTML=tableInsertHtml(rows,cols);return holder.querySelector('table')}
+  const table=createTemplateTable(rows,cols);styleTableFromTemplate(table,template);
+  // Words on the page itself, not on a cell colour, keep the page's text colour in every theme.
+  if(template.background==='transparent')[table,...table.querySelectorAll('td,th')].forEach(item=>{if(['','transparent'].includes(item.style.backgroundColor))item.style.color=''});
+  return table;
+}
+function renderTableSizeLooks(){
+  const box=$('table-size-looks'),current=tableSizeLook;
+  box.replaceChildren(...TABLE_SIZE_LOOKS.map(id=>{
+    const button=document.createElement('button');button.type='button';button.dataset.tableLook=id;button.setAttribute('role','radio');button.setAttribute('aria-checked',String(id===current));button.classList.toggle('active',id===current);
+    button.title=previewUiText(TABLE_TEMPLATES.find(item=>item.id===(id||'basic')).name);button.setAttribute('aria-label',button.title);
+    tableSizeLook=id;const table=sizedTable(3,3);table.inert=true;table.querySelectorAll('td,th').forEach(cell=>cell.textContent='');button.append(table);return button;
+  }));
+  tableSizeLook=current;
+}
+// Stands where the table will go, so its size is judged in the document itself.
+function hideTableSizeGhost(){$('table-size-ghost')?.remove()}
+function showTableSizeGhost(rows,cols){
+  hideTableSizeGhost();
+  const range=tableInsertionContext?.kind==='preview'&&tableInsertionContext.range,node=range?.startContainer,element=node?.nodeType===1?node:node?.parentElement;
+  let block=element;while(block&&block.parentElement!==els.preview)block=block.parentElement;
+  if(!block?.isConnected)return;
+  const page=els.preview.getBoundingClientRect(),view=(els.preview.closest('.panel')||els.preview).getBoundingClientRect(),at=block.getBoundingClientRect(),style=getComputedStyle(els.preview);
+  const left=Math.max(page.left+parseFloat(style.paddingLeft),view.left),right=Math.min(page.right-parseFloat(style.paddingRight),view.right),top=Math.max(at.bottom+8,view.top),bottom=Math.min(view.bottom,page.bottom,innerHeight);
+  if(right-left<80||bottom-top<30)return;
+  const ghost=document.createElement('div');ghost.id='table-size-ghost';ghost.className='table-size-ghost preview';ghost.inert=true;ghost.setAttribute('aria-hidden','true');
+  Object.assign(ghost.style,{left:`${left}px`,top:`${top}px`,width:`${right-left}px`,maxHeight:`${bottom-top}px`});
+  ghost.append(sizedTable(rows,cols));document.body.append(ghost);
+}
 function insertRequestedTable(rows,cols){
   const safeRows=Math.max(1,Math.min(100,Number(rows)||2));
   const safeCols=Math.max(1,Math.min(100,Number(cols)||3));
@@ -20867,9 +20935,12 @@ function insertRequestedTable(rows,cols){
   const scrollSnapshot=tableScrollSnapshot||captureTableInsertScroll();
   closeAllPanels();
   restoreInsertionContext(context);
-  if(insertPreviewHtml(tableInsertHtml(safeRows,safeCols))){
+  const styled=tableSizeLook?sizedTable(safeRows,safeCols).outerHTML:'';
+  // Pasted as HTML, cells lose colours the browser finds redundant; a styled table goes in as built.
+  if(styled?context?.kind==='preview'&&insertPreviewBlockBelow(styled):insertPreviewHtml(tableInsertHtml(safeRows,safeCols))){
     restoreTableInsertScroll(scrollSnapshot);tableInsertionContext=null;tableScrollSnapshot=null;return;
   }
+  if(styled){insertBlock(styled);restoreTableInsertScroll(scrollSnapshot);tableInsertionContext=null;tableScrollSnapshot=null;return}
   const isEnglish=uiLanguage!=='ko';
   const header=`| ${Array.from({length:safeCols},(_,i)=>`${isEnglish?localized('Heading'):'제목'} ${i+1}`).join(' | ')} |`;
   const divider=`| ${Array(safeCols).fill('---').join(' | ')} |`;
@@ -21068,6 +21139,7 @@ function setQuoteColorKind(kind){
   if(slider){slider.value=String(percent);const number=panel.querySelector('[data-quote-opacity-number]');if(number)number.value=String(percent);const output=panel.querySelector('.quote-color-opacity output');if(output)output.textContent=`${percent}%`}
 }
 function closeAllPanels(){
+  hideTableSizeGhost();
   if(quoteColorInteraction)commitQuoteColorInteraction(getHexInputValue($('fmt-color')),Number($('text-color-panel')?.querySelector('[data-quote-opacity]')?.value??100));
   PANELS.forEach(id=>{const el=$(id);if(el)el.classList.add('hidden')});
   document.querySelectorAll('.cp-panel').forEach(panel=>panel.classList.add('hidden'));
@@ -21194,22 +21266,29 @@ $('fmt-table-toggle').onclick=e=>{
     return;
   }
   previewTableSize();
-  $('table-custom-form').classList.add('hidden');
+  $('table-custom-form').classList.add('hidden');$('table-custom-toggle').setAttribute('aria-expanded','false');
+  tableSizeLook='';renderTableSizeLooks();
   setTablePanelMode('create');
   openPanel('table-size-panel','fmt-table-toggle');
 };
 function setTablePanelMode(mode){
   const delimited=mode==='delimited';
   $('table-create-section').hidden=delimited;$('table-delimited-section').hidden=!delimited;
-  tableSizePanel.querySelectorAll('[data-table-mode]').forEach(button=>{const active=button.dataset.tableMode===mode;button.classList.toggle('active',active);button.setAttribute('aria-selected',String(active))});
+  hideTableSizeGhost();
   if(delimited){updateDelimiterControls();$('table-delimited-text').focus()}
 }
-tableSizePanel.querySelector('.table-mode-tabs').addEventListener('click',event=>{const button=event.target.closest('[data-table-mode]');if(button){event.stopPropagation();setTablePanelMode(button.dataset.tableMode)}});
-tableSizeGrid.addEventListener('pointerover',e=>{
-  const cell=e.target.closest('.table-size-cell');
-  if(cell)previewTableSize(Number(cell.dataset.row),Number(cell.dataset.col));
+$('table-size-looks').addEventListener('click',event=>{
+  const button=event.target.closest('[data-table-look]');if(!button)return;
+  event.stopPropagation();tableSizeLook=button.dataset.tableLook;
+  $('table-size-looks').querySelectorAll('button').forEach(item=>{const on=item===button;item.classList.toggle('active',on);item.setAttribute('aria-checked',String(on))});
 });
-tableSizeGrid.addEventListener('pointerleave',()=>previewTableSize());
+tableSizePanel.addEventListener('click',event=>{const button=event.target.closest('[data-table-mode]');if(button){event.stopPropagation();setTablePanelMode(button.dataset.tableMode)}});
+for(const type of ['pointerover','focusin'])tableSizeGrid.addEventListener(type,e=>{
+  const cell=e.target.closest('.table-size-cell');if(!cell)return;
+  previewTableSize(Number(cell.dataset.row),Number(cell.dataset.col));
+  if(e.pointerType!=='touch')showTableSizeGhost(Number(cell.dataset.row),Number(cell.dataset.col));
+});
+tableSizeGrid.addEventListener('pointerleave',()=>{previewTableSize();hideTableSizeGhost()});
 tableSizeGrid.addEventListener('click',e=>{
   const cell=e.target.closest('.table-size-cell');
   if(!cell)return;
@@ -21221,7 +21300,7 @@ tableSizeGrid.addEventListener('click',e=>{
 $('table-custom-toggle').onclick=e=>{
   e.stopPropagation();
   const form=$('table-custom-form');
-  form.classList.toggle('hidden');
+  form.classList.toggle('hidden');$('table-custom-toggle').setAttribute('aria-expanded',String(!form.classList.contains('hidden')));
   if(!form.classList.contains('hidden'))$('table-custom-rows').focus();
 };
 $('table-custom-form').onsubmit=e=>{
@@ -22193,9 +22272,9 @@ const FEATURE_GUIDES={
   },
   tableTemplate:{
     title:'표 서식 편집',
-    description:'상세 미리보기에서 셀별 서식과 표 전체 설정을 함께 조정할 수 있습니다.',
+    description:'큰 표를 직접 보며 표 전체와 고른 칸의 모양을 바꿉니다.',
     render:()=>`<div class="feature-guide-example feature-guide-table-template-steps">
-      <section><b>1. 상세 미리보기 열기</b><p>템플릿 미리보기를 더블클릭하면 크게 열립니다.</p><div class="feature-guide-table-open"><div class="feature-guide-table-open-stage"><span class="feature-guide-table-open-card"><i></i><i></i><i></i><i></i><i></i><i></i></span><span class="feature-guide-table-open-pointer" aria-hidden="true">↖</span><em aria-hidden="true">×2</em></div><strong>미리보기를 더블클릭</strong></div></section>
+      <section><b>1. 모양 고르기</b><p>아래에 놓인 모양을 누르면 위의 큰 표에 바로 입혀집니다.</p><div class="feature-guide-table-open"><div class="feature-guide-table-open-stage"><span class="feature-guide-table-open-card"><i></i><i></i><i></i><i></i><i></i><i></i></span><span class="feature-guide-table-open-pointer" aria-hidden="true">↖</span></div></div></section>
       <section><b>2. 셀 선택</b><p>드래그로 범위를 선택합니다. <kbd>Ctrl</kbd>로 여러 셀을 따로 선택하거나, <kbd>Alt</kbd>로 열 단위로 선택할 수 있습니다.</p><div class="feature-guide-table-scene feature-guide-table-select-scene"><span class="feature-guide-table-demo-grid"><i>제목 1</i><i>제목 2</i><i>제목 3</i><i>내용</i><i>내용</i><i>내용</i></span><span class="feature-guide-table-demo-pointer" aria-hidden="true">↖</span><em>드래그하여 셀 선택</em></div></section>
       <section><b>3. 선택한 셀 편집</b><p>정렬·글자색·배경색·테두리를 바꾸면 선택한 셀에만 적용됩니다.</p><div class="feature-guide-table-scene feature-guide-table-edit-scene"><span class="feature-guide-table-edit-grid"><i>제목 1</i><i>제목 2</i><i>내용</i><i>내용</i></span><span class="feature-guide-table-edit-tools"><b>가운데 정렬</b><b class="feature-guide-table-color-tool">배경색<i></i></b></span><span class="feature-guide-table-demo-pointer" aria-hidden="true">↖</span><em>선택한 셀에만 적용</em></div></section>
       <section><b>4. 저장 및 적용</b><p>이름을 지정해 저장합니다. 행·열 수까지 맞추기를 켜면 표 구조도 함께 적용됩니다.</p></section>
@@ -22318,6 +22397,11 @@ const EN_TEXT={
   '글 사이에 작게 끼워 넣습니다. ($…$)':'Placed small within your text. ($…$)',
   '위아래를 비우고 가운데에 크게 놓습니다. ($$…$$)':'Placed large in the centre with space above and below. ($$…$$)',
   '고른 글자':'Selected text','모양':'Appearance',
+  '칸을 눌러 고르고 두 번 눌러 글을 적습니다. 모서리를 끌면 크기가 바뀝니다.':'Click a cell to pick it, double-click to type. Drag the corner to resize.',
+  '한 줄씩 색':'Alternate rows','모두':'All','표 전체':'Whole table','고른 칸':'Picked cells','끌어서 크기 바꾸기':'Drag to resize','현재 표 서식':'Current table style',
+  '큰 표를 직접 보며 표 전체와 고른 칸의 모양을 바꿉니다.':'Style the whole table or picked cells while looking at the full-size table.',
+  '1. 모양 고르기':'1. Pick a style','아래에 놓인 모양을 누르면 위의 큰 표에 바로 입혀집니다.':'Click a style at the bottom to put it on the large table right away.',
+  '행 × 열':'Rows × columns','표 크기':'Table size','숫자로 직접 입력':'Enter numbers','붙여넣은 데이터로 표 만들기':'Create from pasted data',
   '옵션 분류':'Option categories','글쓰기':'Writing','화면':'Display','도구':'Tools','Markdown 창':'Markdown pane','누른 자리에서 바로 다음 줄로 넘어갑니다.':'Moves to the next line right where you press it.','미리보기에서 Markdown 쓰기':'Write Markdown in the preview','문법을 입력하면 바로 서식이 됩니다.':'What you type turns into formatting right away.','주소를 링크로 바꾸기':'Turn addresses into links','붙여넣은 주소를 누를 수 있게 만듭니다.':'Makes a pasted address clickable.','기호 안 공백 정리':'Tidy spaces inside symbols','잘못 들어간 공백 때문에 서식이 깨지지 않습니다.':'Stray spaces no longer break your formatting.','목록으로 바꿀 때 서식 확인':'Check formatting before making a list','색상이나 강조가 있으면 먼저 물어봅니다.':'Asks first when there is color or emphasis.','제목 1과 제목 2 아래에 선을 긋습니다.':'Draws a line below headings 1 and 2.','제목별 접기':'Fold by headings','다음 같은 단계 제목까지 접습니다.':'Folds up to the next heading of the same level.','구분선별 접기':'Fold by dividers','다음 구분선까지 접습니다.':'Folds up to the next divider.','글자색 보정':'Adjust text colors','배경에 묻히는 글자색을 읽기 쉽게 바꿉니다.':'Makes text that blends into the background readable.','행 번호':'Line numbers','줄 왼쪽에 번호를 붙입니다.':'Numbers each line on the left.','긴 줄 줄바꿈':'Wrap long lines','가로로 밀지 않아도 한눈에 보입니다.':'See it all without scrolling sideways.','미리보기 자리':'Preview position','Markdown 창의 어느 쪽에 둘까요?':'Which side of the Markdown pane?','함께 스크롤':'Scroll together','한쪽을 내리면 같은 내용을 따라갑니다.':'The other side follows to the same content.','선택한 곳 표시':'Show what you select','고른 글을 반대쪽에서도 찾아 줍니다.':'Finds the selected text on the other side too.','다른 문서를 옆에 두고 함께 편집합니다.':'Edit another document side by side.','한쪽을 내린 만큼 다른 쪽도 움직입니다.':'The other document moves by the same distance.','각 문서 안에서 어디에 둘까요?':'Where inside each document?','위':'Top','아래':'Bottom','문장에 마우스를 올려 원문을 고칩니다.':'Rest the pointer on a sentence to edit its source.','표 머리글에서 행을 거르거나 정렬합니다.':'Filter or sort rows from the table header.','문서의 #태그를 모아 바로 이동합니다.':'Gathers the #tags in a document and jumps to them.',
   '달력 설정':'Calendar','장 단위로 나누기':'Split into pages','넘치는 내용을 다음 장으로 옮깁니다. PDF도 같게 나뉩니다. 1단에서 사용할 수 있습니다.':'Moves overflowing content to the next page. The PDF breaks at the same places. Works with one column.','한 장에 다 들어가지 않는 문단, 이미지, 표의 행을 다음 장으로 옮깁니다.':'Moves paragraphs, images and table rows that do not fit to the next page.','장 나누기 버튼 표시':'Show page break button','장 나누기 모드 사용 중':'Page break mode is on','종료':'Turn off','나눌 문단 사이에 마우스를 올리세요.':'Point between the paragraphs to split.','나눌 문단 사이를 누르세요.':'Tap between the paragraphs to split.','보기나 분할 화면에서 나눌 수 있습니다.':'Pages can be split in Preview or Split view.','문단 사이에 마우스를 올리면 버튼이 나타납니다.':'Shows a button when you point between paragraphs.','문단 사이를 누르면 버튼이 나타납니다.':'Shows a button when you tap between paragraphs.','버튼을 누르면 그 아래 내용이 새 장에서 시작합니다. 나눈 자리에 다시 마우스를 올리면 해제할 수 있습니다.':'Click the button to start a new page there. Point at the break again to remove it.','나누기 해제':'Remove break','페이지 보기 전환':'Toggle page view','종이 모양 페이지 보기를 켜거나 끄기':'Turn paper page view on or off','용지 방향 전환':'Toggle orientation','선택한 문서의 세로·가로 방향 바꾸기':'Switch the selected document between portrait and landscape','장 나누기':'Page break','편집 화면에서 현재 위치 아래에 장 나누기 삽입':'Insert a page break below the current line','페이지':'Page','페이지 보기와 장 나누기':'Page view and page breaks','구분선':'Dividers','한 문서':'Single document','두 문서':'Two documents',
   '데이터 앞의 빈 행·열까지 A1부터 보여줍니다. 삽입할 범위는 바뀌지 않습니다.':'Show empty rows and columns before the data, starting at A1. The inserted range does not change.','끔':'Off','켬':'On',
