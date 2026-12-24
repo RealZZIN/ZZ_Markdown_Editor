@@ -5598,7 +5598,8 @@ body:not(.dark):not(.custom-theme) .ac-search input::placeholder { color:#8b8b86
   line-height:1.3;
   opacity:0;transform:translateY(-2px);transition:max-height .16s ease,margin .16s ease,opacity .16s ease,transform .16s ease;
 }
-.ac-panel label:hover .ac-desc,.ac-panel label:focus-within .ac-desc { max-height:38px;margin-top:0;opacity:1;transform:none; }
+/* A click leaves the focus on the checkbox, which must not keep this open. */
+.ac-panel label:hover .ac-desc,.ac-panel label:has(:focus-visible) .ac-desc { max-height:38px;margin-top:0;opacity:1;transform:none; }
 .ac-action { width:100%;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:7px 0;color:var(--t1);text-align:left; }
 .ac-action:hover span > b { color:var(--accent); }
 .ac-action span { min-width:0; }

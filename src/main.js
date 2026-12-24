@@ -6930,7 +6930,7 @@ function releasePreviewInteractionReferences(){
   // force an expensive selection/layout reconciliation. The preview is about
   // to be replaced, so clearing the document selection is both safe and cheap.
   if(hadPreviewSelection)window.getSelection()?.removeAllRanges();
-  scrollAnchorCache=null;
+  scrollAnchorCache=new WeakMap();
 }
 // Source text of each top-level block as it was last rendered. Typing in the
 // Markdown pane replaces only the blocks whose rendering changed; any edit made
@@ -9279,7 +9279,7 @@ function restoreCachedDocumentPreview(file){
   documentPreviewCache.delete(file);
   cancelPostRenderEnhancements();
   els.preview.replaceChildren(cached.fragment);
-  scrollAnchorCache=null;
+  scrollAnchorCache=new WeakMap();
   lastRenderedMarkdownText=file.text;
   selectedPreviewImage=null;
   if(cached.enhancementsPending)schedulePostRenderEnhancements(file.text);
@@ -14602,99 +14602,82 @@ document.getElementById('format-tools').addEventListener('mousedown',e=>{
 
 let syncScrollEnabled=savedOption('md-option-sync-scroll',false);
 let syncScrollLock=false;
-let scrollAnchorCache=null;
-function splitScrollAnchors(){
-  const source=els.editor.value,children=[...els.preview.children].filter(node=>!node.matches('.line-gutter,.preview-arrival-marker'));
-  const layoutKey=`${children.length}:${els.preview.scrollHeight}:${els.preview.clientWidth}`;
-  if(scrollAnchorCache?.source===source&&scrollAnchorCache.layoutKey===layoutKey)return scrollAnchorCache.anchors;
-  const newlineOffsets=[];
-  for(let index=source.indexOf('\n');index>=0;index=source.indexOf('\n',index+1))newlineOffsets.push(index);
-  const lineAtOffset=offset=>{
-    let low=0,high=newlineOffsets.length;
-    while(low<high){const middle=(low+high)>>1;if(newlineOffsets[middle]<offset)low=middle+1;else high=middle}
-    return low;
-  };
-  const rootRect=els.preview.getBoundingClientRect(),scrollTop=els.preview.scrollTop;
-  let sourceCursor=0;
-  const anchors=children.map(child=>{
-    const rect=child.getBoundingClientRect(),walker=document.createTreeWalker(child,NodeFilter.SHOW_TEXT);
-    let node,first=-1,last=-1,lastLength=0,failed=0,examined=0;
-    while((node=walker.nextNode())&&examined<24){
-      if(node.parentElement?.closest('.block-move-handle,.unique-block-move-handle,.tbl-resize-handle,.tbl-row-resize-handle,.tbl-table-resize-handle,.img-resize-handle,.katex-html,[aria-hidden="true"]'))continue;
-      const candidate=node.nodeValue.replace(/\u200b/g,'').replace(/\s+/g,' ').trim();
-      if(candidate.replace(/\s/g,'').length<2)continue;
-      examined++;
-      const found=source.indexOf(candidate,last>=0?last+lastLength:sourceCursor);
-      if(found<0){if(++failed>=6&&first<0)break;continue}
-      if(first<0)first=found;
-      last=found;lastLength=candidate.length;failed=0;
-    }
-    let start=null,end=null;
-    if(first>=0){
-      start=lineAtOffset(first);end=Math.max(start+1,lineAtOffset(last+lastLength)+1);
-      sourceCursor=Math.max(sourceCursor,last+lastLength);
-    }
-    return{start,end,top:scrollTop+rect.top-rootRect.top,height:Math.max(1,rect.height)};
+let scrollAnchorCache=new WeakMap();
+const SCROLL_ANCHOR_BLOCKS='h1,h2,h3,h4,h5,h6,p,li,td,th,pre,summary,dt,dd,figcaption';
+const scrollAnchorKey=text=>text.replace(/[^\p{L}\p{N}]+/gu,'').slice(0,16);
+// What a line of source starts with once it is displayed.
+const sourceLineAnchorKey=line=>scrollAnchorKey(line.slice(0,2000)
+  .replace(/^(?:\s*(?:[-*+>]|#{1,6}|\d+[.)])(?=\s))+(?:\s+\[[ xX]\])?/,'')
+  .replace(/<\/?[a-z!][^>]*>/gi,'').replace(/&#?\w+;/g,'').replace(/\$\$?[^$]*\$\$?/g,'').replace(/!\[[^\]]*\]\([^)]*\)/g,'').replace(/\]\([^)]*\)/g,''));
+// Pairs equal keys of two lists without crossing. Keys that occur once in both
+// are certain; the parts between them are then compared in the same way.
+function pairScrollAnchors(a,b,pairs,a0=0,a1=a.length,b0=0,b1=b.length){
+  while(a0<a1&&b0<b1&&a[a0].key===b[b0].key)pairs.push([a[a0++],b[b0++]]);
+  if(a0>=a1||b0>=b1)return;
+  const seen=new Map();
+  for(let i=a0;i<a1;i++){const entry=seen.get(a[i].key);if(entry)entry.a=-1;else seen.set(a[i].key,{a:i,b:-1,count:0})}
+  for(let i=b0;i<b1;i++){const entry=seen.get(b[i].key);if(entry){entry.b=i;entry.count++}}
+  // The longest run that keeps its order in both.
+  const unique=[...seen.values()].filter(entry=>entry.a>=0&&entry.count===1),tails=[];
+  unique.forEach(entry=>{
+    let low=0,high=tails.length;
+    while(low<high){const middle=(low+high)>>1;if(tails[middle].b<entry.b)low=middle+1;else high=middle}
+    entry.previous=tails[low-1]||null;tails[low]=entry;
   });
-  // Text-free blocks (images, equations, empty paragraphs) cannot be located
-  // by content. Place them between their nearest matched neighbours instead
-  // of shifting every later block by a guessed parser-token index.
-  const totalLines=Math.max(1,newlineOffsets.length+1);
-  for(let index=0;index<anchors.length;){
-    if(anchors[index].start!==null){index++;continue}
-    const runStart=index;
-    while(index<anchors.length&&anchors[index].start===null)index++;
-    const runEnd=index,previous=runStart?((anchors[runStart-1].start+anchors[runStart-1].end)/2):0;
-    const next=runEnd<anchors.length?((anchors[runEnd].start+anchors[runEnd].end)/2):totalLines;
-    for(let cursor=runStart;cursor<runEnd;cursor++){
-      const fraction=(cursor-runStart+1)/(runEnd-runStart+1),line=previous+(next-previous)*fraction;
-      anchors[cursor].start=Math.max(0,line-.5);anchors[cursor].end=Math.min(totalLines,line+.5);
-    }
-  }
-  scrollAnchorCache={source,layoutKey,anchors};
-  return anchors;
+  const run=[];
+  for(let entry=tails.at(-1);entry;entry=entry.previous)run.unshift(entry);
+  if(!run.length)return;
+  run.forEach((entry,index)=>{
+    if(!index)pairScrollAnchors(a,b,pairs,a0,entry.a,b0,entry.b);
+    const next=run[index+1];
+    pairs.push([a[entry.a],b[entry.b]]);
+    pairScrollAnchors(a,b,pairs,entry.a+1,next?next.a:a1,entry.b+1,next?next.b:b1);
+  });
 }
-function splitScrollPoints(){
-  const anchors=splitScrollAnchors();if(anchors.length<2)return[];
-  const lineHeight=parseFloat(getComputedStyle(els.editor).lineHeight)||24;
-  const editorStart=(els.editor.clientHeight/2-glassUnder)/lineHeight,editorEnd=Math.max(editorStart,(els.editor.scrollHeight-els.editor.clientHeight/2-glassUnder)/lineHeight);
-  const previewStart=els.preview.clientHeight/2,previewEnd=Math.max(previewStart,els.preview.scrollHeight-els.preview.clientHeight/2);
-  const rows=editorLineRows(els.editor),points=[{line:editorStart,top:previewStart}];
-  for(const anchor of anchors){
-    const point={line:(editorRowOfLine(rows,anchor.start)+editorRowOfLine(rows,anchor.end))/2,top:anchor.top+anchor.height/2};
-    const previous=points[points.length-1];
-    if(point.line>previous.line+.01&&point.top>previous.top+.5&&point.line<editorEnd&&point.top<previewEnd)points.push(point);
+// Heights in the Markdown pane and in the preview that show the same text.
+function splitScrollPoints(editor,preview){
+  const source=editor.value,layout=[editor.clientWidth,editor.scrollHeight,preview.clientWidth,preview.scrollHeight,markdownWrapEnabled].join();
+  const cached=scrollAnchorCache.get(preview);
+  if(cached?.source===source&&cached.layout===layout)return cached.points;
+  const points=[{editor:0,preview:0}],end={editor:editor.scrollHeight,preview:preview.scrollHeight};
+  // Side by side columns have no single height for a place in the text.
+  if(!hasPageColumns(preview)){
+    const lines=[],blocks=new Map(),walker=document.createTreeWalker(preview,NodeFilter.SHOW_TEXT);
+    source.split('\n').forEach((line,index)=>{const key=sourceLineAnchorKey(line);if(key.length>1)lines.push({key,index})});
+    for(let node;(node=walker.nextNode());){
+      if(!node.nodeValue.trim())continue;
+      const block=node.parentElement.closest(SCROLL_ANCHOR_BLOCKS);
+      if(!block||!preview.contains(block)||(blocks.get(block)?.length??0)>200)continue;
+      if(node.parentElement.closest('.katex,.line-gutter,.preview-arrival-marker,.block-move-handle,.unique-block-move-handle,.tbl-resize-handle,.tbl-row-resize-handle,.tbl-table-resize-handle,.img-resize-handle,[aria-hidden="true"]'))continue;
+      blocks.set(block,(blocks.get(block)||'')+node.nodeValue);
+    }
+    const shown=[],pairs=[];
+    blocks.forEach((text,element)=>{const key=scrollAnchorKey(text);if(key.length>1)shown.push({key,element})});
+    pairScrollAnchors(lines,shown,pairs);
+    const rows=editorLineRows(editor),style=getComputedStyle(editor),lineHeight=parseFloat(style.lineHeight)||24,padding=parseFloat(style.paddingTop)||0;
+    const offset=preview.scrollTop-preview.getBoundingClientRect().top-preview.clientTop;
+    pairs.forEach(([line,{element}])=>{
+      const rect=element.getBoundingClientRect(),point={editor:padding+editorRowOfLine(rows,line.index)*lineHeight,preview:rect.top+offset},previous=points.at(-1);
+      // Cells of one table row share a height, folded text has none.
+      if(rect.height&&point.editor>=previous.editor+lineHeight/2&&point.preview>=previous.preview+8&&point.editor<end.editor&&point.preview<end.preview)points.push(point);
+    });
   }
-  const previous=points[points.length-1];
-  if(editorEnd>previous.line+.01&&previewEnd>previous.top+.5)points.push({line:editorEnd,top:previewEnd});
+  points.push(end);
+  scrollAnchorCache.set(preview,{source,layout,points});
   return points;
 }
-function interpolateScrollPoint(points,value,inputKey,outputKey){
-  if(!points.length)return null;
-  if(value<=points[0][inputKey])return points[0][outputKey];
-  for(let index=1;index<points.length;index++){
-    const next=points[index];
-    if(value>next[inputKey])continue;
-    const previous=points[index-1],span=next[inputKey]-previous[inputKey];
-    const fraction=span>0?(value-previous[inputKey])/span:0;
-    return previous[outputKey]+fraction*(next[outputKey]-previous[outputKey]);
-  }
-  return points[points.length-1][outputKey];
-}
-function syncPreviewToEditorAnchor(){
-  const points=splitScrollPoints();if(points.length<2)return false;
-  const lineHeight=parseFloat(getComputedStyle(els.editor).lineHeight)||24;
-  const center=(els.editor.scrollTop+els.editor.clientHeight/2-glassUnder)/lineHeight;
-  const mapped=interpolateScrollPoint(points,center,'line','top');if(mapped===null)return false;
-  const top=mapped-els.preview.clientHeight/2;
-  els.preview.scrollTop=Math.max(0,top);return true;
-}
-function syncEditorToPreviewAnchor(){
-  const points=splitScrollPoints();if(points.length<2)return false;
-  const center=els.preview.scrollTop+els.preview.clientHeight/2;
-  const line=interpolateScrollPoint(points,center,'top','line');if(line===null)return false;
-  const lineHeight=parseFloat(getComputedStyle(els.editor).lineHeight)||24;
-  els.editor.scrollTop=Math.max(0,line*lineHeight+glassUnder-els.editor.clientHeight/2);return true;
+// Where the other pane has to be scrolled to. The compared height moves from the
+// top of the pane to its bottom along the document, so both panes also reach
+// their two ends together.
+function matchedSplitScroll(source,editor,preview){
+  const target=source===editor?preview:editor,from=source===editor?'editor':'preview',to=source===editor?'preview':'editor';
+  const sourceRange=source.scrollHeight-source.clientHeight,targetRange=Math.max(0,target.scrollHeight-target.clientHeight);
+  if(sourceRange<=0||!targetRange)return 0;
+  const points=splitScrollPoints(editor,preview),height=Math.max(0,Math.min(1,source.scrollTop/sourceRange))*source.scrollHeight;
+  let low=1,high=points.length-1;
+  while(low<high){const middle=(low+high)>>1;if(points[middle][from]<height)low=middle+1;else high=middle}
+  const before=points[low-1],after=points[low],matched=before[to]+(height-before[from])/Math.max(1,after[from]-before[from])*(after[to]-before[to]);
+  return Math.max(0,Math.min(targetRange,matched/target.scrollHeight*targetRange));
 }
 let expectedEditorScrollTop=null,expectedPreviewScrollTop=null;
 let innerSyncFrame=0,innerSyncSource=null,innerSyncSettleTimer=0;
@@ -14716,11 +14699,7 @@ function applyInnerScrollSync(source){
   if(!source||!syncScrollEnabled||documentFormatScrollLock||currentEditView()!=='both')return;
   const target=source===els.editor?els.preview:els.editor;
   clearDocumentScrollIntent(target);
-  const sourceRange=Math.max(0,source.scrollHeight-source.clientHeight),targetRange=Math.max(0,target.scrollHeight-target.clientHeight);
-  const next=sourceRange===targetRange
-    ?source.scrollTop
-    :(sourceRange?source.scrollTop/sourceRange*targetRange:0);
-  const clamped=Math.max(0,Math.min(targetRange,next));
+  const clamped=matchedSplitScroll(source,els.editor,els.preview);
   if(Math.abs(target.scrollTop-clamped)>.25){
     if(target===els.editor)expectedEditorScrollTop=clamped;else expectedPreviewScrollTop=clamped;
     target.scrollTop=clamped;
@@ -14784,8 +14763,7 @@ function syncSecondaryInnerScroll(source,target,sourceIsEditor){
   if(!syncScrollEnabled||secondaryInnerScrollLock||documentSplitState.secondaryView!=='both'||!documentSplitState.secondaryFile)return;
   secondaryInnerScrollLock=true;
   clearDocumentScrollIntent(target);
-  const sourceRange=Math.max(1,source.scrollHeight-source.clientHeight),targetRange=Math.max(0,target.scrollHeight-target.clientHeight);
-  target.scrollTop=Math.max(0,Math.min(targetRange,source.scrollTop/sourceRange*targetRange));
+  target.scrollTop=matchedSplitScroll(source,els.secondaryEditor,els.secondaryPreview);
   if(sourceIsEditor)secondaryExpectedPreviewScroll=target.scrollTop;else secondaryExpectedEditorScroll=target.scrollTop;
   requestAnimationFrame(()=>{secondaryInnerScrollLock=false});
 }
@@ -14950,8 +14928,8 @@ document.addEventListener('scroll',event=>{
   const route=documentScrollRoutes.get(event.target);
   if(route)syncDocumentPaneScroll(event.target,route());
 }, {capture:true,passive:true});
-els.preview.addEventListener('load',()=>{scrollAnchorCache=null;schedulePreviewLineNumbers()},true);
-if(window.ResizeObserver)new ResizeObserver(()=>{scrollAnchorCache=null;schedulePreviewLineNumbers()}).observe(els.preview);
+els.preview.addEventListener('load',()=>{scrollAnchorCache=new WeakMap();schedulePreviewLineNumbers()},true);
+if(window.ResizeObserver)new ResizeObserver(()=>{scrollAnchorCache=new WeakMap();schedulePreviewLineNumbers()}).observe(els.preview);
 // A new width wraps the source differently.
 if(window.ResizeObserver)new ResizeObserver(()=>{if(markdownWrapEnabled){renderSourceLineNumberWindow();syncMarkdownHighlightScroll()}}).observe(els.editor);
 window.addEventListener('resize',schedulePreviewLineNumbers);
@@ -21499,8 +21477,7 @@ $('enable-sync-scroll').onchange=e=>{
   if(syncScrollEnabled&&currentEditView()==='both')requestAnimationFrame(()=>{
     const source=state.lastInsertionSurface==='preview'?els.preview:els.editor;
     const target=source===els.editor?els.preview:els.editor;
-    const ratio=source.scrollTop/Math.max(1,source.scrollHeight-source.clientHeight);
-    target.scrollTop=ratio*Math.max(0,target.scrollHeight-target.clientHeight);
+    target.scrollTop=matchedSplitScroll(source,els.editor,els.preview);
   });
 };
 $('enable-split-selection-link').onchange=e=>{
