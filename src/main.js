@@ -21702,6 +21702,11 @@ function syncOptionPicks(){
       button.setAttribute('aria-checked',String(chosen));button.tabIndex=chosen?0:-1;button.disabled=input.disabled;
     });
   });
+  // The examples of where the preview goes show the current choice.
+  document.querySelectorAll('.ac-stage,.option-example-popover').forEach(example=>{
+    example.classList.toggle('shows-preview-right',$('enable-swap-panes').checked);
+    example.classList.toggle('shows-preview-below',!$('enable-split-preview-first').checked);
+  });
 }
 document.querySelectorAll('[data-pick]').forEach(group=>{
   const input=$(group.dataset.pick),buttons=[...group.querySelectorAll('button')];
@@ -21824,7 +21829,7 @@ const optionPreview=document.createElement('div');
 optionPreview.className='option-example-popover';
 optionPreview.setAttribute('role','tooltip');
 optionPreview.hidden=true;
-document.body.appendChild(optionPreview);
+document.body.appendChild(optionPreview);syncOptionPicks();
 let optionPreviewTimer=0,optionPreviewCloseTimer=0,activeOptionPreviewLabel=null;
 // The options window shows the example in itself. Where it has no room for that,
 // and beside the page settings, the example opens next to the row.

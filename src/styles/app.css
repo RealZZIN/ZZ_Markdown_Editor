@@ -341,6 +341,7 @@ body:not(.custom-theme) .brand:hover,body:not(.custom-theme) .document-settings-
 }
 .sidebar-tab:hover { color: var(--sbt); background: var(--sb2); }
 .sidebar-tab.active { color: var(--sbt); background: var(--sb3); }
+body:not(.dark):not(.custom-theme) .sidebar-tab.active { background:color-mix(in srgb,var(--accent) 15%,var(--white));color:color-mix(in srgb,var(--accent) 72%,var(--t1)); }
 .sidebar-file-search { display:flex;align-items:center;gap:7px;margin:7px 8px 0;padding:0 9px;min-height:34px;border:1px solid var(--sbb);border-radius:var(--r3);background:var(--sb2);color:var(--sbt3); }
 .sidebar-file-search:focus-within { border-color:var(--accent);box-shadow:0 0 0 2px color-mix(in srgb,var(--accent) 16%,transparent); }
 .sidebar-file-search[hidden] { display:none; }
@@ -3961,6 +3962,7 @@ body.dark .file-item.active,body.custom-theme .file-item.active { background:var
 .sidebar .folder-files > .file-item:hover { background:var(--sb2)!important; }
 .sidebar .folder-files > .file-item.active,
 .sidebar .folder-files > .file-item.secondary-active { background:var(--sb3)!important; }
+body:not(.dark):not(.custom-theme):not(.glass-effect) .sidebar .folder-files > .file-item:is(.active,.secondary-active) { background:color-mix(in srgb,var(--accent) 15%,var(--white))!important; }
 /* Glass mode. Only the layer around the document is glass: the sidebar and the
    bars are frosted over a softly lit desk, and menus and tool windows blur what
    lies under them. Documents and dialogs keep their normal solid surfaces.
@@ -5893,19 +5895,21 @@ body.dark :is(.option-example-popover,.ac-stage) { --demo-paper:var(--s1); }
 .option-swap-animation .option-swap-pane { min-width:0; }
 .option-dual-inner-layout { display:grid;grid-template-columns:1fr 1fr;gap:9px;margin-top:10px; }
 .option-dual-inner-layout > div { display:grid;grid-template-rows:auto 1fr 1fr;min-width:0;min-height:150px;border:1px solid var(--b1);border-radius:6px;overflow:hidden;background:var(--bg); }
-.option-dual-inner-layout b { padding:7px 9px;color:var(--t2);font-size:11px;border-bottom:1px solid var(--b1); }
+.option-dual-inner-layout b { position:relative;z-index:1;background:var(--bg);padding:7px 9px;color:var(--t2);font-size:11px;border-bottom:1px solid var(--b1); }
 .option-dual-inner-layout span { display:grid;place-items:center;padding:9px;color:var(--t1);font-size:12px;font-weight:700; }
-.option-dual-inner-layout span + span { border-top:4px solid var(--s2); }
-.option-swap-pane { flex:1;display:grid;align-content:start;gap:10px;padding:10px;border:1px solid var(--b1);border-radius:5px;background:var(--bg);animation-duration:4.6s;animation-timing-function:ease-in-out;animation-iteration-count:infinite; }
+.option-dual-inner-layout span { box-shadow:0 2px 0 var(--s2),0 -2px 0 var(--s2); }
+.option-swap-pane { flex:1;display:grid;align-content:start;gap:10px;padding:10px;border:1px solid var(--b1);border-radius:5px;background:var(--bg); }
+.option-swap-pane,.option-swap-animation > i,.option-dual-inner-layout span { transition:transform .38s cubic-bezier(.3,.7,.2,1); }
 .option-swap-pane b { color:var(--t3);font-size:11px; }
 .option-swap-pane span { font:11.5px/1.5 var(--mono); }
 .option-swap-pane strong { font-size:13px; }
-.option-swap-animation > i { align-self:center;height:18px;color:var(--accent);font-size:18px;line-height:18px;font-style:normal;animation:option-swap-icon 4.6s ease infinite; }
-.option-swap-preview { animation-name:option-swap-left; }
-.option-swap-md { animation-name:option-swap-right; }
-@keyframes option-swap-left { 0%,20%,80%,100%{transform:translateX(0)} 42%,62%{transform:translateX(calc(100% + 34px))} }
-@keyframes option-swap-right { 0%,20%,80%,100%{transform:translateX(0)} 42%,62%{transform:translateX(calc(-100% - 34px))} }
-@keyframes option-swap-icon { 0%,20%,80%,100%{transform:rotate(0)} 42%,62%{transform:rotate(180deg)} }
+.option-swap-animation > i { align-self:center;flex:none;width:18px;height:18px;text-align:center;color:var(--accent);font-size:18px;line-height:18px;font-style:normal; }
+.shows-preview-right .option-swap-preview { transform:translateX(calc(100% + 34px)); }
+.shows-preview-right .option-swap-md { transform:translateX(calc(-100% - 34px)); }
+.shows-preview-right .option-swap-animation > i { transform:rotate(180deg); }
+.shows-preview-below .option-dual-inner-layout span { transform:translateY(100%); }
+.shows-preview-below .option-dual-inner-layout span + span { transform:translateY(-100%); }
+@media(prefers-reduced-motion:reduce){.option-swap-pane,.option-swap-animation > i,.option-dual-inner-layout span{transition:none}}
 
 /* Mermaid diagrams */
 .mermaid { margin: 16px 0; text-align: center; }
