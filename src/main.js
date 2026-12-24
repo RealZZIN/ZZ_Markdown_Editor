@@ -21799,8 +21799,8 @@ $('document-page-margin').onchange=e=>{
 };
 document.querySelector('.page-margin-custom button').onclick=showPageMarginDialog;
 $('document-page-columns').onchange=e=>setActiveDocumentPageSetting('pageColumns',Math.max(1,Math.min(4,Number(e.target.value)||1)));
-$('enable-heading-fold').onchange=e=>{headingFoldEnabled=e.target.checked;localStorage.setItem('md-option-heading-fold',headingFoldEnabled?'1':'0');renderMarkdown(els.editor.value);if(documentSplitState.secondaryFile){els.secondaryPreview._zzRenderText=null;renderSecondaryPreview({defer:true})}};
-$('enable-divider-fold').onchange=e=>{dividerFoldEnabled=e.target.checked;localStorage.setItem('md-option-divider-fold',dividerFoldEnabled?'1':'0');renderMarkdown(els.editor.value);if(documentSplitState.secondaryFile){els.secondaryPreview._zzRenderText=null;renderSecondaryPreview({defer:true})}};
+$('enable-heading-fold').onchange=e=>{headingFoldEnabled=e.target.checked;if(!headingFoldEnabled){documentFoldState.primaryHeading.clear();documentFoldState.secondaryHeading.clear()}localStorage.setItem('md-option-heading-fold',headingFoldEnabled?'1':'0');renderMarkdown(els.editor.value);if(documentSplitState.secondaryFile){els.secondaryPreview._zzRenderText=null;renderSecondaryPreview({defer:true})}};
+$('enable-divider-fold').onchange=e=>{dividerFoldEnabled=e.target.checked;if(!dividerFoldEnabled){documentFoldState.primaryDivider.clear();documentFoldState.secondaryDivider.clear()}localStorage.setItem('md-option-divider-fold',dividerFoldEnabled?'1':'0');renderMarkdown(els.editor.value);if(documentSplitState.secondaryFile){els.secondaryPreview._zzRenderText=null;renderSecondaryPreview({defer:true})}};
 
 const insMenuHtml=`
 <div id="ins-menu" class="ins-menu hidden">
