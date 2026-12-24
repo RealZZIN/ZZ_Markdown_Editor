@@ -699,6 +699,7 @@ assert(mainSource.includes('const written=previewSource(els.preview,els.editor.v
 assert(mainSource.includes('writeContainerSources(preview,clone);')&&mainSource.includes('diagram.dataset.mermaidSource=diagram.textContent;')&&mainSource.includes("block.dataset.guessedLanguage=''"),'Text typed in callouts, diagram code and unlabelled code must survive a preview edit.');
 assert(mainSource.includes('function updateGlassUnder(')&&styleSource.includes('.main.glass-under > .workspace::before')&&(mainSource.match(/glassUnder/g)||[]).length>10,'In glass mode the document must scroll beneath the bars, with scroll sync and line numbers taking that into account.');
 assert(mainSource.includes("columns:Number(file?.pageColumns)||1}")&&!mainSource.includes('documentPageColumns'),'A document without its own page settings must start with one column, not a leftover shared choice.');
+assert(styleSource.includes(':where(body.custom-theme) :where(input,textarea)::placeholder')&&!/body\.dark \.(?:brand:hover|file-item\.active) \{ color: #fff/.test(styleSource),'A custom theme must not fall back to grey placeholders or fixed white text.');
 auditSaveMenu(mainSource,indexSource);
 auditFormattingStability(mainSource,indexSource,styleSource);
 auditDomContracts(mainSource,indexSource);
