@@ -141,7 +141,7 @@ function auditSaveMenu(mainSource,indexSource){
 
 function auditFormattingStability(mainSource,indexSource,styleSource){
   assert(styleSource.includes(':where(.app,.modal-backdrop,.file-context-menu,#tbl-ctx,.cp-panel,.saved-color-window,.saved-custom-format-window,.source-syntax-popover,.find-replace-panel) { font-family:var(--font); }'),'Dynamic application UI can fall back from Pretendard.');
-  assert(styleSource.includes("--font:     Pretendard")&&styleSource.includes('button, input, textarea, select { font: inherit;'),'Pretendard is not the global UI font or form controls do not inherit it.');
+  assert(styleSource.includes("--font:     'Pretendard Variable', Pretendard")&&styleSource.includes('button, input, textarea, select { font: inherit;'),'Pretendard is not the global UI font or form controls do not inherit it.');
   assert(indexSource.includes('id="fmt-bg-opacity"'),'Background opacity control is missing.');
   assert(indexSource.includes('class="opacity-number"')&&mainSource.includes('data-custom-color-opacity-number')&&mainSource.includes('data-quote-opacity-number'),'An opacity-capable palette is missing direct percentage entry.');
   assert(mainSource.includes('backgroundOpacity')&&mainSource.includes('quoteColorWithOpacity(preset.backgroundColor'),'Custom-format backgrounds do not preserve opacity.');

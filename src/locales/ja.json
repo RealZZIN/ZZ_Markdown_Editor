@@ -146,6 +146,7 @@
 "Auto detect":"自動検出",
 "Auto-detect help":"自動検出のヘルプ",
 "Auto-recovery · {0} document(s)":"自動復元 · 文書 {0} 件",
+"Automatic conversion":"自動変換",
 "Automatic history":"自動履歴",
 "Automatic text color adjustment":"文字色の自動補正",
 "Automatically finds the delimiter that divides each line into the most consistent number of columns.":"各行を最も安定した列数に分けられる区切り文字を自動で探します。",
@@ -633,6 +634,7 @@
 "Expand file list":"ファイル一覧を展開",
 "Expand formatting tools":"書式ツールを展開",
 "Expand nested styles":"下位のスタイルを展開",
+"Expand paper settings":"用紙設定を開く",
 "Expand sidebar":"サイドバーを展開",
 "Explore advanced features more easily":"高度な機能をもっと簡単に",
 "Export":"書き出し",
@@ -1909,7 +1911,5 @@
 "| Heading 1 | Heading 2 | Heading 3 |\n| --- | --- | --- |\n| Content | Content | Content |":"| 見出し1 | 見出し2 | 見出し3 |\n| --- | --- | --- |\n| 内容 | 内容 | 内容 |",
 "· saved documents:":"· 保存した文書:",
 "“Important”":"「重要」",
-"› Heading 2":"› 見出し2",
-"⌄ Heading 1":"⌄ 見出し1",
 "★ Favorites":"★ お気に入り"
 }

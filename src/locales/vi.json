@@ -146,6 +146,7 @@
 "Auto detect":"Tự động nhận dạng",
 "Auto-detect help":"Trợ giúp về tự động nhận dạng",
 "Auto-recovery · {0} document(s)":"Tự động khôi phục · {0} tài liệu",
+"Automatic conversion":"Tự động chuyển đổi",
 "Automatic history":"Lịch sử tự động",
 "Automatic text color adjustment":"Tự động chỉnh màu chữ",
 "Automatically finds the delimiter that divides each line into the most consistent number of columns.":"Tự tìm dấu phân cách chia các dòng thành số cột đều nhất.",
@@ -633,6 +634,7 @@
 "Expand file list":"Mở rộng danh sách tệp",
 "Expand formatting tools":"Mở rộng công cụ định dạng",
 "Expand nested styles":"Mở rộng các kiểu con",
+"Expand paper settings":"Mở rộng cài đặt giấy",
 "Expand sidebar":"Mở rộng thanh bên",
 "Explore advanced features more easily":"Khám phá các tính năng nâng cao dễ dàng hơn",
 "Export":"Xuất",
@@ -1909,7 +1911,5 @@
 "| Heading 1 | Heading 2 | Heading 3 |\n| --- | --- | --- |\n| Content | Content | Content |":"| Tiêu đề 1 | Tiêu đề 2 | Tiêu đề 3 |\n| --- | --- | --- |\n| Nội dung | Nội dung | Nội dung |",
 "· saved documents:":"· tài liệu đã lưu:",
 "“Important”":"“Quan trọng”",
-"› Heading 2":"› Tiêu đề 2",
-"⌄ Heading 1":"⌄ Tiêu đề 1",
 "★ Favorites":"★ Yêu thích"
 }

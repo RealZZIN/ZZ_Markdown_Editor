@@ -146,6 +146,7 @@
 "Auto detect":"Otomatik algıla",
 "Auto-detect help":"Otomatik algılama yardımı",
 "Auto-recovery · {0} document(s)":"Otomatik kurtarma · {0} belge",
+"Automatic conversion":"Otomatik dönüştürme",
 "Automatic history":"Otomatik geçmiş",
 "Automatic text color adjustment":"Otomatik metin rengi ayarı",
 "Automatically finds the delimiter that divides each line into the most consistent number of columns.":"Her satırı en tutarlı sütun sayısına bölen ayırıcıyı otomatik olarak bulur.",
@@ -633,6 +634,7 @@
 "Expand file list":"Dosya listesini genişlet",
 "Expand formatting tools":"Biçimlendirme araçlarını genişlet",
 "Expand nested styles":"Alt stilleri genişlet",
+"Expand paper settings":"Kâğıt ayarlarını genişlet",
 "Expand sidebar":"Kenar çubuğunu genişlet",
 "Explore advanced features more easily":"Gelişmiş özellikleri daha kolay keşfedin",
 "Export":"Dışa aktar",
@@ -1909,7 +1911,5 @@
 "| Heading 1 | Heading 2 | Heading 3 |\n| --- | --- | --- |\n| Content | Content | Content |":"| Başlık 1 | Başlık 2 | Başlık 3 |\n| --- | --- | --- |\n| İçerik | İçerik | İçerik |",
 "· saved documents:":"· kayıtlı belgeler:",
 "“Important”":"“Önemli”",
-"› Heading 2":"› Başlık 2",
-"⌄ Heading 1":"⌄ Başlık 1",
 "★ Favorites":"★ Favoriler"
 }

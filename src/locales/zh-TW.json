@@ -146,6 +146,7 @@
 "Auto detect":"自動偵測",
 "Auto-detect help":"自動偵測說明",
 "Auto-recovery · {0} document(s)":"自動還原 · {0} 個文件",
+"Automatic conversion":"自動轉換",
 "Automatic history":"自動歷史記錄",
 "Automatic text color adjustment":"自動修正文字顏色",
 "Automatically finds the delimiter that divides each line into the most consistent number of columns.":"自動尋找能讓每一行欄數最一致的分隔符。",
@@ -633,6 +634,7 @@
 "Expand file list":"展開檔案清單",
 "Expand formatting tools":"展開格式工具",
 "Expand nested styles":"展開下級樣式",
+"Expand paper settings":"展開紙張設定",
 "Expand sidebar":"展開側邊欄",
 "Explore advanced features more easily":"更輕鬆地了解進階功能",
 "Export":"匯出",
@@ -1909,7 +1911,5 @@
 "| Heading 1 | Heading 2 | Heading 3 |\n| --- | --- | --- |\n| Content | Content | Content |":"| 標題 1 | 標題 2 | 標題 3 |\n| --- | --- | --- |\n| 內容 | 內容 | 內容 |",
 "· saved documents:":"· 已儲存的文件：",
 "“Important”":"「重要」",
-"› Heading 2":"› 標題 2",
-"⌄ Heading 1":"⌄ 標題 1",
 "★ Favorites":"★ 收藏"
 }

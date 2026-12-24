@@ -146,6 +146,7 @@
 "Auto detect":"Detección automática",
 "Auto-detect help":"Ayuda sobre la detección automática",
 "Auto-recovery · {0} document(s)":"Recuperación automática · {0} [documento|documentos]",
+"Automatic conversion":"Conversión automática",
 "Automatic history":"Historial automático",
 "Automatic text color adjustment":"Ajuste automático del color del texto",
 "Automatically finds the delimiter that divides each line into the most consistent number of columns.":"Busca automáticamente el delimitador que divide cada línea en el número de columnas más uniforme.",
@@ -633,6 +634,7 @@
 "Expand file list":"Expandir lista de archivos",
 "Expand formatting tools":"Expandir herramientas de formato",
 "Expand nested styles":"Expandir estilos anidados",
+"Expand paper settings":"Desplegar ajustes del papel",
 "Expand sidebar":"Expandir barra lateral",
 "Explore advanced features more easily":"Descubre las funciones avanzadas con facilidad",
 "Export":"Exportar",
@@ -1909,7 +1911,5 @@
 "| Heading 1 | Heading 2 | Heading 3 |\n| --- | --- | --- |\n| Content | Content | Content |":"| Título 1 | Título 2 | Título 3 |\n| --- | --- | --- |\n| Contenido | Contenido | Contenido |",
 "· saved documents:":"· documentos guardados:",
 "“Important”":"«Importante»",
-"› Heading 2":"› Título 2",
-"⌄ Heading 1":"⌄ Título 1",
 "★ Favorites":"★ Favoritos"
 }

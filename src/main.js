@@ -82,7 +82,16 @@ function applyDocumentPageView(){
   document.body.classList.toggle('document-page-view',documentPageViewEnabled);
   // The other page settings have no effect without page view.
   document.querySelectorAll('#page-layout-panel :is(select,button,input:not(#enable-document-page-view))').forEach(control=>control.disabled=!documentPageViewEnabled);
-  syncOptionPicks();
+  syncPageViewDetails();syncOptionPicks();
+}
+let pageViewDetailsFolded=savedOption('md-option-page-details-folded',false);
+function syncPageViewDetails(){
+  const open=documentPageViewEnabled&&!pageViewDetailsFolded,toggle=$('page-view-details-toggle');
+  $('page-layout-panel').classList.toggle('is-folded',!open);
+  toggle.hidden=!documentPageViewEnabled;toggle.setAttribute('aria-expanded',String(open));
+}
+function foldPageViewDetails(folded){
+  pageViewDetailsFolded=folded;localStorage.setItem('md-option-page-details-folded',folded?'1':'0');syncPageViewDetails();
 }
 const collapsedOutlineSections={structure:false,tags:false};
 const collapsedOutlineHeadings=new Set();
@@ -1838,6 +1847,12 @@ function paginateAllPreviews(){[els.preview,els.secondaryPreview].forEach(previe
   preview.addEventListener('load',()=>{if(previewIsPaged(preview))schedulePagination(preview)},true);
 });
 document.fonts?.ready.then(paginateAllPreviews);
+// Pretendard arrives in parts, each when its letters first appear. Widths that
+// were measured before are measured again.
+document.fonts?.addEventListener('loadingdone',()=>{
+  loadedFontsVersion++;lastSourceLineWindow='';
+  updateLineNumbers();paginateAllPreviews();schedulePreviewLineNumbers();
+});
 function applyDocumentPageLayout(){
   const secondaryFile=documentSplitState.secondaryFile,primaryFile=state.files[state.active];
   [[els.primaryDocumentPane,primaryFile,els.preview],[els.secondaryDocumentPane,secondaryFile,els.secondaryPreview]].forEach(([pane,file,preview])=>{
@@ -2142,13 +2157,16 @@ function setDocumentSplitEnabled(enabled,{persist=true}={}){
 // its number asks here for the row instead. Only lines that can be wider than
 // the pane are measured, and each of them once per width.
 const editorRowCaches=new WeakMap();
+let loadedFontsVersion=0;
 const editorRowMeasure=Object.assign(document.createElement('div'),{className:'editor-row-measure',ariaHidden:'true'});
+// The short form "font" reads as empty while kerning is off, so each part is copied.
+const fontParts=style=>({fontFamily:style.fontFamily,fontSize:style.fontSize,fontWeight:style.fontWeight,fontStyle:style.fontStyle,lineHeight:style.lineHeight});
 const editorLineHeight=editor=>parseFloat(getComputedStyle(editor).lineHeight)||24;
 function prepareEditorRowMeasure(editor){
   const style=getComputedStyle(editor),width=editor.clientWidth-(parseFloat(style.paddingLeft)||0)-(parseFloat(style.paddingRight)||0);
   if(width<=0)return null;
-  Object.assign(editorRowMeasure.style,{width:`${width}px`,font:style.font,letterSpacing:style.letterSpacing,tabSize:style.tabSize});
-  return{width,size:parseFloat(style.fontSize)||13,lineHeight:parseFloat(style.lineHeight)||24,key:`${width}|${style.font}|${style.letterSpacing}`};
+  Object.assign(editorRowMeasure.style,{width:`${width}px`,...fontParts(style),letterSpacing:style.letterSpacing,tabSize:style.tabSize});
+  return{width,size:parseFloat(style.fontSize)||13,lineHeight:parseFloat(style.lineHeight)||24,key:`${width}|${Object.values(fontParts(style)).join()}|${style.letterSpacing}|${loadedFontsVersion}`};
 }
 // The first row of every line and the total at the end; null while off.
 function editorLineRows(editor){
@@ -7879,8 +7897,8 @@ function revealMarkdownSourceOffset(sourceOffset,endOffset=sourceOffset){
   const prefix=source.slice(lineStart,Math.max(sourceOffset,endOffset)).replace(/\t/g,'        ');
   const style=getComputedStyle(els.editor);
   const mirror=revealMarkdownSourceOffset.mirror||(revealMarkdownSourceOffset.mirror=Object.assign(document.createElement('span'),{ariaHidden:'true'}));
-  if(!mirror.isConnected){mirror.style.cssText='position:fixed;left:-100000px;top:-100000px;visibility:hidden;white-space:pre;pointer-events:none;';document.body.appendChild(mirror)}
-  mirror.style.font=style.font;
+  if(!mirror.isConnected){mirror.style.cssText='position:fixed;left:-100000px;top:-100000px;visibility:hidden;white-space:pre;pointer-events:none;font-kerning:none;font-variant-ligatures:none;';document.body.appendChild(mirror)}
+  Object.assign(mirror.style,fontParts(style));
   mirror.style.letterSpacing=style.letterSpacing;
   mirror.style.tabSize=style.tabSize;
   mirror.textContent=prefix||' ';
@@ -21239,8 +21257,16 @@ const acPanelHtml=`
   <section class="ac-group" data-option-group="write" hidden>
     <h4 class="ac-group-title">글쓰기</h4>
     <div class="ac-group-body">
+    <div class="ac-subhead">편집</div>
     <label class="opt-row"><span><b>Enter로 줄바꿈</b><small>누른 자리에서 바로 다음 줄로 넘어갑니다.</small></span><input type="checkbox" id="enable-paragraph-break"></label>
     <label class="opt-row"><span><b>미리보기에서 Markdown 쓰기</b><small>문법을 입력하면 바로 서식이 됩니다.</small></span><input type="checkbox" id="enable-preview-markdown"></label>
+    <div class="ac-option-block">
+    <label class="opt-row"><span><b>문법 빠른 편집</b><small>문장에 마우스를 올려 원문을 고칩니다.</small></span><input type="checkbox" id="enable-source-syntax-hover"></label>
+      <div class="ac-hover-delay" id="source-syntax-hover-delay-wrap">
+        <span>창 표시까지</span><div class="ac-delay-number-control"><input type="number" id="source-syntax-hover-delay" min="1" max="30" step="1" value="5" inputmode="numeric" aria-label="빠른 편집 대기 시간"><span class="size-stepper ac-delay-stepper" aria-label="빠른 편집 대기 시간 조절"><button class="size-up" type="button" data-source-delay-step="1" aria-label="대기 시간 1초 늘리기"></button><button class="size-down" type="button" data-source-delay-step="-1" aria-label="대기 시간 1초 줄이기"></button></span></div><span>초</span>
+      </div>
+    </div>
+    <div class="ac-subhead">자동 변환</div>
     <label class="opt-row"><span><b>주소를 링크로 바꾸기</b><small>붙여넣은 주소를 누를 수 있게 만듭니다.</small></span><input type="checkbox" id="enable-auto-link"></label>
     <label class="opt-row"><span><b>기호 안 공백 정리</b><small>잘못 들어간 공백 때문에 서식이 깨지지 않습니다.</small></span><input type="checkbox" id="enable-autocorrect"></label>
     <label class="opt-row"><span><b>목록으로 바꿀 때 서식 확인</b><small>색상이나 강조가 있으면 먼저 물어봅니다.</small></span><input type="checkbox" id="enable-list-format-confirm"></label>
@@ -21251,9 +21277,10 @@ const acPanelHtml=`
     <div class="ac-group-body">
     <div class="ac-subhead">미리보기</div>
     <label class="opt-row"><span><b>제목 아래 구분선</b><small>제목 1과 제목 2 아래에 선을 긋습니다.</small></span><input type="checkbox" id="enable-preview-heading-dividers" checked></label>
+    <label class="opt-row"><span><b>글자색 보정</b><small>배경에 묻히는 글자색을 읽기 쉽게 바꿉니다.</small></span><input type="checkbox" id="enable-color-correct"></label>
+    <div class="ac-subhead">접기</div>
     <label class="opt-row"><span><b>제목별 접기</b><small>다음 같은 단계 제목까지 접습니다.</small></span><input type="checkbox" id="enable-heading-fold"></label>
     <label class="opt-row"><span><b>구분선별 접기</b><small>다음 구분선까지 접습니다.</small></span><input type="checkbox" id="enable-divider-fold"></label>
-    <label class="opt-row"><span><b>글자색 보정</b><small>배경에 묻히는 글자색을 읽기 쉽게 바꿉니다.</small></span><input type="checkbox" id="enable-color-correct"></label>
     <div class="ac-subhead">Markdown 창</div>
     <label class="opt-row"><span><b>행 번호</b><small>줄 왼쪽에 번호를 붙입니다.</small></span><input type="checkbox" id="enable-line-numbers"></label>
     <label class="opt-row"><span><b>긴 줄 줄바꿈</b><small>가로로 밀지 않아도 한눈에 보입니다.</small></span><input type="checkbox" id="enable-markdown-wrap"></label>
@@ -21278,12 +21305,6 @@ const acPanelHtml=`
   <section class="ac-group" data-option-group="tools" hidden>
     <h4 class="ac-group-title">도구</h4>
     <div class="ac-group-body">
-    <div class="ac-option-block">
-    <label class="opt-row"><span><b>문법 빠른 편집</b><small>문장에 마우스를 올려 원문을 고칩니다.</small></span><input type="checkbox" id="enable-source-syntax-hover"></label>
-      <div class="ac-hover-delay" id="source-syntax-hover-delay-wrap">
-        <span>창 표시까지</span><div class="ac-delay-number-control"><input type="number" id="source-syntax-hover-delay" min="1" max="30" step="1" value="5" inputmode="numeric" aria-label="빠른 편집 대기 시간"><span class="size-stepper ac-delay-stepper" aria-label="빠른 편집 대기 시간 조절"><button class="size-up" type="button" data-source-delay-step="1" aria-label="대기 시간 1초 늘리기"></button><button class="size-down" type="button" data-source-delay-step="-1" aria-label="대기 시간 1초 줄이기"></button></span></div><span>초</span>
-      </div>
-    </div>
     <label class="opt-row"><span><b>표 필터·정렬</b><small>표 머리글에서 행을 거르거나 정렬합니다.</small></span><input type="checkbox" id="enable-table-filter"></label>
     <label class="opt-row"><span><b>해시태그 탐색</b><small>문서의 #태그를 모아 바로 이동합니다.</small></span><input type="checkbox" id="enable-hashtag-navigator"></label>
     </div>
@@ -21296,12 +21317,14 @@ document.body.insertAdjacentHTML('beforeend',acPanelHtml);
 const pageLayoutPanelHtml=`
 <div id="page-layout-panel" class="page-layout-panel hidden" role="dialog" aria-label="페이지 설정">
   <div class="page-layout-panel-head"><small id="page-layout-target"></small></div>
-  <label class="opt-row page-view-row"><span><b>페이지 보기</b><small>종이 크기와 여백을 표시합니다.</small></span><input type="checkbox" id="enable-document-page-view"></label>
+  <div class="opt-row page-view-row"><label for="enable-document-page-view"><b>페이지 보기</b><small>종이 크기와 여백을 표시합니다.</small></label><button type="button" class="ac-next" id="page-view-details-toggle" aria-controls="page-view-details" aria-label="용지 설정 펼치기">›</button><input type="checkbox" id="enable-document-page-view"></div>
+  <div class="page-view-details" id="page-view-details"><div>
   <div class="opt-row page-pick"><b>용지 방향</b><select class="opt-native" id="document-page-orientation" tabindex="-1" aria-hidden="true"><option value="portrait">세로</option><option value="landscape">가로</option></select><div class="opt-pick" role="radiogroup" aria-label="용지 방향" data-pick="document-page-orientation"><button type="button" role="radio" data-value="portrait"><i class="opt-sheet" aria-hidden="true"><s></s></i><span>세로</span></button><button type="button" role="radio" data-value="landscape"><i class="opt-sheet is-landscape" aria-hidden="true"><s></s></i><span>가로</span></button></div></div>
   <div class="opt-row page-pick"><b>여백</b><select class="opt-native" id="document-page-margin" tabindex="-1" aria-hidden="true"><option value="very-narrow">매우 좁게</option><option value="narrow">좁게</option><option value="default">기본</option><option value="wide">넓게</option><option value="custom">직접 입력</option></select><div class="opt-pick" role="radiogroup" aria-label="여백" data-pick="document-page-margin"><button type="button" role="radio" data-value="very-narrow"><i class="opt-sheet" style="padding:3px" aria-hidden="true"><s></s></i><span>매우 좁게</span></button><button type="button" role="radio" data-value="narrow"><i class="opt-sheet" style="padding:6px" aria-hidden="true"><s></s></i><span>좁게</span></button><button type="button" role="radio" data-value="default"><i class="opt-sheet" style="padding:8px 9px" aria-hidden="true"><s></s></i><span>기본</span></button><button type="button" role="radio" data-value="wide"><i class="opt-sheet" style="padding:11px 13px" aria-hidden="true"><s></s></i><span>넓게</span></button><button type="button" role="radio" data-value="custom"><i class="opt-sheet is-custom" aria-hidden="true">mm</i><span>직접 입력</span></button></div></div>
   <div class="page-margin-custom" hidden><p>${PAGE_MARGIN_SIDES.map(side=>`<span>${PAGE_MARGIN_NAMES[side]}</span> <b data-side="${side}"></b>`).join('<i> · </i>')}</p><button type="button">수정</button></div>
   <div class="opt-row page-pick"><b>본문 단</b><select class="opt-native" id="document-page-columns" tabindex="-1" aria-hidden="true"><option value="1">1단</option><option value="2">2단</option><option value="3">3단</option><option value="4">4단</option></select><div class="opt-pick" role="radiogroup" aria-label="본문 단" data-pick="document-page-columns"><button type="button" role="radio" data-value="1"><i class="opt-sheet" aria-hidden="true"><s></s></i><span>1단</span></button><button type="button" role="radio" data-value="2"><i class="opt-sheet" aria-hidden="true"><s></s><s></s></i><span>2단</span></button><button type="button" role="radio" data-value="3"><i class="opt-sheet" aria-hidden="true"><s></s><s></s><s></s></i><span>3단</span></button><button type="button" role="radio" data-value="4"><i class="opt-sheet" aria-hidden="true"><s></s><s></s><s></s><s></s></i><span>4단</span></button></div></div>
   <div class="page-layout-panel-sep"></div>
+  </div></div>
   <label class="opt-row"><span><b>장 단위로 나누기</b><small>넘치는 내용을 다음 장으로 옮깁니다. PDF도 같게 나뉩니다. 1단에서 사용할 수 있습니다.</small></span><input type="checkbox" id="enable-document-page-guides"></label>
   <label class="opt-row"><span><b>장 나누기 버튼 표시</b><small>${matchMedia('(hover:none)').matches?'문단 사이를 누르면 버튼이 나타납니다.':'문단 사이에 마우스를 올리면 버튼이 나타납니다.'}</small></span><input type="checkbox" id="enable-page-break-hover"></label>
 </div>`;
@@ -21403,7 +21426,14 @@ function filterOptions(query=''){
   $('ac-panel').querySelector('.ac-main').scrollTop=0;
   showFirstOptionOnStage();
 }
-optionTabs.forEach(tab=>tab.onclick=()=>{
+// A category comes in from the side of the list it was chosen on.
+const reducedMotion=matchMedia('(prefers-reduced-motion:reduce)');
+function animateCategory(element,from,to){
+  if(from===to||reducedMotion.matches)return;
+  element.animate([{opacity:0,transform:`translateY(${to>from?14:-14}px)`},{opacity:1,transform:'none'}],{duration:240,easing:'cubic-bezier(.2,.7,.2,1)'});
+}
+optionTabs.forEach((tab,index)=>tab.onclick=()=>{
+  animateCategory($('ac-panel').querySelector('.ac-main'),optionTabs.findIndex(other=>other.classList.contains('active')),index);
   optionTab=tab.dataset.optionTab;localStorage.setItem(OPTION_TAB_KEY,optionTab);
   optionSearch.value='';hideOptionPreview(true);filterOptions();
 });
@@ -21415,8 +21445,8 @@ const optionPreviewExamples={
   'document-page-orientation':{body:'<div class="option-live-demo"><small>세로는 일반 문서, 가로는 표와 넓은 내용에 적합합니다. 가로 방향에서 분할 보기는 편집과 보기를 위아래로 놓습니다.</small><div class="option-orientation-demo"><section><span></span><span></span><span></span></section><div><b>세로</b><b>가로</b></div></div></div>'},
   'document-page-margin':{body:'<div class="option-live-demo"><small>종이 가장자리와 내용 사이의 간격을 정합니다. PDF에도 같게 적용됩니다.</small><div class="option-margin-demo"><section><span></span></section><div><b>좁게</b><b>넓게</b></div></div></div>'},
   'document-page-columns':{body:'<div class="option-live-demo"><small>페이지 본문을 1~4개의 세로 단으로 나눕니다.</small><div class="option-columns-demo"><section><span></span><span></span><span></span><span></span></section><div><b>1단</b><b>2단</b><b>3단</b><b>4단</b></div></div></div>'},
-  'enable-heading-fold':{body:'<div class="option-live-demo"><small>제목 1~6 앞에 화살표가 생기며, 누르면 다음 같은 단계 제목 전까지의 내용이 접힙니다. 본문 문단은 접기 기준이 아닙니다.</small><div class="option-fold-demo"><b>⌄ 제목 1</b><p>제목 아래 내용</p><b>› 제목 2</b></div></div>'},
-  'enable-divider-fold':{body:'<div class="option-live-demo"><small>구분선 A부터 다음 구분선 B 직전까지 접습니다. 다음 구분선이 없으면 문서 끝까지 접습니다.</small><div class="option-divider-fold-demo"><i>⌄</i><hr><p>A와 B 사이의 내용</p><hr></div></div>'},
+  'enable-heading-fold':{body:'<div class="option-live-demo"><small>제목 1~6 앞에 화살표가 생기며, 누르면 다음 같은 단계 제목 전까지의 내용이 접힙니다. 본문 문단은 접기 기준이 아닙니다.</small><div class="option-fold-demo"><div><i></i><b>제목 1</b></div><section><p>제목 아래 내용</p></section><div><i></i><b>제목 2</b></div><p>본문 내용</p></div></div>'},
+  'enable-divider-fold':{body:'<div class="option-live-demo"><small>구분선 A부터 다음 구분선 B 직전까지 접습니다. 다음 구분선이 없으면 문서 끝까지 접습니다.</small><div class="option-fold-demo"><div><i></i><hr><b>A</b></div><section><p>A와 B 사이의 내용</p></section><div><i></i><hr><b>B</b></div><p>본문 내용</p></div></div>'},
   'enable-paragraph-break':{body:'<div class="option-live-demo"><small>Enter를 누르면 다음 줄이 바로 만들어집니다.</small><div class="option-enter-animation"><span>첫 번째 줄</span><i>Enter ↵</i><span>두 번째 줄</span><b></b></div></div>'},
   'enable-preview-markdown':{body:'<div class="option-live-demo"><small>입력한 Markdown 문법이 바로 서식으로 바뀝니다.</small><div class="option-markdown-animation"><div class="option-demo-input"><span>**텍스트**</span><b></b></div><i>서식 적용</i><div class="option-demo-output"><strong>텍스트</strong></div></div></div>'},
   'enable-list-format-confirm':{body:'<div class="option-live-demo"><small>서식이 있는 문장을 목록으로 바꾸기 전에 처리 방법을 확인합니다.</small><div class="option-list-confirm-demo"><div class="option-list-confirm-source"><mark>중요한 문장</mark><i>목록으로 변환</i></div><div class="option-list-confirm-card"><b>서식을 유지할까요?</b><p>강조와 색상을 유지한 채 목록으로 바꿀 수 있습니다.</p><div><span>서식 없이</span><strong>서식 유지</strong></div></div></div></div>'},
@@ -21456,6 +21486,7 @@ function showOptionStage(id,force=false){
   optionStage.firstElementChild.textContent=row.querySelector('b').textContent;
   if(!optionStage.querySelector('small'))optionStage.lastElementChild.append(Object.assign(document.createElement('small'),{textContent:row.querySelector('small').textContent}));
   $('ac-panel').querySelectorAll('.opt-row').forEach(other=>other.classList.toggle('is-shown',other===row));
+  if(!reducedMotion.matches)[...optionStage.children].forEach(part=>part.animate([{opacity:0},{opacity:1}],{duration:200,easing:'ease-out'}));
 }
 function showFirstOptionOnStage(){
   if($('ac-panel').classList.contains('hidden'))return;
@@ -21750,9 +21781,11 @@ $('enable-heading-fold').checked=headingFoldEnabled;
 $('enable-divider-fold').checked=dividerFoldEnabled;
 $('enable-document-page-view').onchange=e=>{
   documentPageViewEnabled=e.target.checked;localStorage.setItem('md-option-document-page-view',documentPageViewEnabled?'1':'0');
+  if(documentPageViewEnabled)foldPageViewDetails(false);
   if(documentPageViewEnabled)[els.secondaryPreview,els.preview].forEach(preview=>fitDocumentPaper(preview,true));
   applyDocumentPageView();paginateAllPreviews();
 };
+$('page-view-details-toggle').onclick=()=>foldPageViewDetails(!pageViewDetailsFolded);
 $('document-page-orientation').onchange=e=>setActiveDocumentPageSetting('pageOrientation',e.target.value==='landscape'?'landscape':'portrait');
 // The four sides around a small sheet that shows them. A changed side applies at once.
 let pageMarginsLinked=false;
@@ -22267,7 +22300,7 @@ const EN_TEXT={
   '가이드 다시 보기':'View guides again','목록에서 다시 볼 가이드를 선택합니다.':'Choose a guide to view again.',
   '단축키':'Shortcuts','단축키 설정':'Shortcut settings','17개 명령의 단축키를 확인하고 변경합니다.':'Review and change shortcuts for 17 commands.',
   '편집 설정':'Editor settings','작성·보기·분할 옵션':'Writing, view, and split options','작성 보정, 화면 표시와 분할 편집 기능을 설정합니다.':'Configure writing assistance, editor display, and split editing.',
-  '테마':'Theme','화면 테마':'Display theme','유리 글라스 효과':'Glass effect','창과 메뉴에 반투명 블러와 은은한 테두리를 적용합니다.':'Apply translucent blur and subtle borders to windows and menus.',
+  '테마':'Theme','자동 변환':'Automatic conversion','용지 설정 펼치기':'Expand paper settings','화면 테마':'Display theme','유리 글라스 효과':'Glass effect','창과 메뉴에 반투명 블러와 은은한 테두리를 적용합니다.':'Apply translucent blur and subtle borders to windows and menus.',
   '라이트':'Light','다크':'Dark','사용자 지정':'Custom','화면에 사용할 테마를 선택하세요.':'Choose a theme for the interface.',
   '사용자 지정 테마 편집':'Edit custom theme','배경색과 글자색을 직접 설정합니다.':'Set the background and text colors manually.',
   '언어':'Language','화면에 표시할 언어를 선택합니다.':'Choose the language used in the interface.','한국어':'한국어','영어':'English','프로그램 정보':'About','Markdown 작업을 더 빠르고 간결하게.':'A faster, simpler way to work with Markdown.','작성·미리보기부터 변환·병합까지 한곳에서 처리하세요.':'Write, preview, convert, and merge—all in one place.','GitHub 저장소로 이동':'Open GitHub repository',
@@ -22496,7 +22529,7 @@ const EN_TEXT={
   '셀 덮어쓰기':'Overwrite cells','셀 안에 표':'Nested table','셀을 드래그해 표시 범위를 선택하세요':'Drag across cells to choose the display range.','스크롤 허용':'Allow scrolling','시간 순서':'Timeline','시간 순서의 항목을 작성해 주세요.':'Enter timeline items.','시트':'Sheet','시트당 페이지':'Pages per sheet','PDF 세부설정':'PDF settings','쪽 표시':'Page numbers','세부설정':'Details','위치':'Position','상단':'Top','하단':'Bottom','1/8 페이지':'1/8 page','아래에 새 표':'New table below','연결된 위키 링크나 해시태그가 없습니다.':'No linked wiki links or hashtags.','요약할 문장이 없습니다.':'There are no sentences to summarize.','용도':'Purpose','원문':'Source','이동':'Move','이동…':'Move…','이미지 확인':'Check image',
   '일반 참고문헌':'Standard bibliography','읽기 전용':'Read only','저장될 MD 원문을 일반 Markdown 기준으로 표시합니다. 실제 모양은 파일을 여는 앱의 Markdown·HTML 지원 범위에 따라 달라질 수 있습니다.':'Shows the MD source that will be saved using standard Markdown. Its appearance may vary depending on the app’s Markdown and HTML support.','저장하고 닫기':'Save and close','질문과 답':'Questions and answers','참고문헌만':'Bibliography only','초기 크기':'Initial size','출처 정보':'Source details','출처 키':'Citation key','표 붙여넣기':'Paste table','표시 범위':'Display range','표시 위치':'Display position','한 번 작성한 내용을 원문, 요약, 관련 항목으로 전환해 볼 수 있습니다.':'Switch the same content between source, summary, and related-item views.','항목 비교':'Compare items','핵심 요약':'Key summary','행·열 머리글':'Row and column headers','형식':'Format','호환성 확인':'Compatibility check',
   '문서 보기':'Document view','페이지 ▾':'Page ▾','페이지 설정':'Page settings','화면 표시 전용 · Markdown 저장 제외':'Display only · excluded from Markdown saves','용지 방향과 단, 내용 접기를 설정합니다':'Set page orientation, columns, and content folding','페이지 보기':'Page view','종이 크기와 여백을 표시합니다.':'Show paper size and margins.','한글 문서처럼 종이 크기와 여백 표시 · MD 저장 제외':'Show paper size and margins like a word processor · excluded from MD saves','용지 방향':'Page orientation','가로 모드의 분할 화면은 세로로 두 칸 배치':'In landscape mode, Split stacks Edit and Preview vertically','본문 단':'Text columns','페이지 안의 본문을 한 단 또는 두 단으로 나눕니다.':'Arrange page content in one or two columns.','페이지 안에서 내용을 1단 또는 2단으로 배치':'Arrange page content in one or two columns','1단':'One column','2단':'Two columns','3단':'Three columns','4단':'Four columns','제목 1~6을 기준으로 아래 내용을 접거나 펼칩니다.':'Fold or expand content under Headings 1–6.','본문 문단은 접기 기준에서 제외합니다.':'Body paragraphs are not used as fold boundaries.','제목 1~6을 기준으로 아래 내용 접기·펼치기':'Fold or expand content under Headings 1–6','구분선 다음부터 다음 구분선 또는 제목 전까지 접거나 펼칩니다.':'Fold from a divider to the next divider or heading.','구분선(---) 다음 영역을 접거나 펼칩니다.':'Fold or expand the area after a divider (---).','구분선 다음 영역을 접기·펼치기':'Fold or expand the area after a divider','페이지 본문을 1~4개의 세로 단으로 나눕니다.':'Split page content into one to four columns.','구분선 A부터 다음 구분선 B 직전까지 접습니다. 다음 구분선이 없으면 문서 끝까지 접습니다.':'Fold from divider A to just before divider B, or to the document end.','A와 B 사이의 내용':'Content between A and B','데이터':'Data','빈 시작 칸':'Empty starting cell',
-  '편집 내용은 그대로 두고 미리보기만 종이 문서처럼 표시합니다. 용지 방향·여백·단은 MD 파일에도 저장되며, 다른 Markdown 앱에서는 표시되지 않습니다.':'Keeps editing content unchanged and presents Preview like a paper document. Orientation, margins, and columns are saved in the MD file but not displayed in other Markdown apps.','세로는 일반 문서, 가로는 표와 넓은 내용에 적합합니다. 가로 방향에서 분할 보기는 편집과 보기를 위아래로 놓습니다.':'Portrait suits regular documents; landscape suits tables and wide content. In landscape, Split stacks Edit and Preview vertically.','한 페이지 안의 본문 흐름을 1단 또는 2단으로 나눕니다. 쪽 나누기(***)는 다음 페이지를 시작합니다.':'Flows the page body through one or two columns. A page break (***) starts the next page.','제목 1~6 앞에 화살표가 생기며, 누르면 다음 같은 단계 제목 전까지의 내용이 접힙니다. 본문 문단은 접기 기준이 아닙니다.':'Adds an arrow before Headings 1–6. Selecting it folds content until the next heading of the same level. Body paragraphs are not fold boundaries.','⌄ 제목 1':'⌄ Heading 1','제목 아래 내용':'Content under the heading','› 제목 2':'› Heading 2','구분선(---)부터 다음 구분선이나 제목 전까지를 하나의 영역으로 접고 펼칩니다. 쪽 나누기(***)와는 별개입니다.':'Folds the area after a divider (---) until the next divider or heading. This is separate from a page break (***).','구분선 다음 내용':'Content after the divider','날짜':'Date','금액':'Amount','서울':'Seoul','B2부터 보기':'Show from B2','A1부터 보기':'Show from A1',
+  '편집 내용은 그대로 두고 미리보기만 종이 문서처럼 표시합니다. 용지 방향·여백·단은 MD 파일에도 저장되며, 다른 Markdown 앱에서는 표시되지 않습니다.':'Keeps editing content unchanged and presents Preview like a paper document. Orientation, margins, and columns are saved in the MD file but not displayed in other Markdown apps.','세로는 일반 문서, 가로는 표와 넓은 내용에 적합합니다. 가로 방향에서 분할 보기는 편집과 보기를 위아래로 놓습니다.':'Portrait suits regular documents; landscape suits tables and wide content. In landscape, Split stacks Edit and Preview vertically.','한 페이지 안의 본문 흐름을 1단 또는 2단으로 나눕니다. 쪽 나누기(***)는 다음 페이지를 시작합니다.':'Flows the page body through one or two columns. A page break (***) starts the next page.','제목 1~6 앞에 화살표가 생기며, 누르면 다음 같은 단계 제목 전까지의 내용이 접힙니다. 본문 문단은 접기 기준이 아닙니다.':'Adds an arrow before Headings 1–6. Selecting it folds content until the next heading of the same level. Body paragraphs are not fold boundaries.','제목 아래 내용':'Content under the heading','구분선(---)부터 다음 구분선이나 제목 전까지를 하나의 영역으로 접고 펼칩니다. 쪽 나누기(***)와는 별개입니다.':'Folds the area after a divider (---) until the next divider or heading. This is separate from a page break (***).','구분선 다음 내용':'Content after the divider','날짜':'Date','금액':'Amount','서울':'Seoul','B2부터 보기':'Show from B2','A1부터 보기':'Show from A1',
   '문서 내용을 종이 크기의 페이지로 보여줍니다. 화면 표시만 바뀌며 Markdown 파일에는 저장되지 않습니다.':'Shows document content on a paper-sized page. Only the display changes; this is not saved in Markdown.','세로는 일반 문서, 가로는 넓은 문서에 적합합니다. 가로에서 분할 보기를 사용하면 편집과 보기를 위아래로 배치합니다.':'Portrait suits regular documents and landscape suits wide documents. In landscape Split view, Edit and Preview are stacked vertically.','한 페이지 안의 본문을 한 단 또는 두 단으로 나눕니다. Markdown 원문은 바뀌지 않습니다.':'Divides the page body into one or two columns without changing the Markdown source.','제목 1~6 앞의 화살표로 해당 제목 아래 내용을 접거나 펼칩니다. 본문 문단은 접기 기준에서 제외됩니다.':'Use the arrow before Headings 1–6 to fold or expand their content. Body paragraphs are excluded as fold boundaries.','구분선(---) 옆의 화살표로 다음 구분선 또는 제목 전까지의 내용을 접거나 펼칩니다.':'Use the arrow beside a divider (---) to fold or expand content until the next divider or heading.','읽기':'Read','수정을 잠그고 문서를 읽기만 합니다':'Lock editing and read the document only',
   '기타 파일':'Other files','파이프':'Pipe','지원하지 않는 파일':'Unsupported files','숫자':'Number','다른 언어':'Other languages','언어 또는 나라 검색':'Search by language or country','일치하는 언어가 없습니다.':'No matching languages.','언어 변경':'Change language','언어 파일을 불러오지 못했습니다. 인터넷 연결을 확인해 주세요.':'Could not load the language file. Check your internet connection.','이름, 점수\n민지, 95\n서준, 88':'Name, Score\nJamie, 95\nAlex, 88','읽기 종료':'Exit reading','읽기 모드를 종료하고 편집으로 돌아갑니다':'Exit reading mode and return to editing','읽기 모드: 문서 수정이 잠겼습니다.':'Reading mode: editing is locked.',
   '읽기 모드를 종료했습니다.':'Reading mode is off.','얇은 테두리와 단정한 머리글':'Thin borders and a simple header','줄무늬':'Striped','행을 번갈아 구분합니다.':'Alternates the row background.','가로선':'Horizontal lines','세로선 없이 행만 구분합니다.':'Separates rows without vertical lines.',
@@ -23094,7 +23127,8 @@ async function showAppSettings(initialCategory='general'){
     settingsSearchEmpty.hidden=!query||matches>0;
   };
   settingsSearch.addEventListener('input',filterSettings);
-  wrap.querySelectorAll('[data-settings-category]').forEach(button=>button.onclick=()=>{
+  wrap.querySelectorAll('[data-settings-category]').forEach((button,index,buttons)=>button.onclick=()=>{
+    animateCategory(wrap.querySelector('.app-settings-main'),[...buttons].findIndex(item=>item.classList.contains('active')),index);
     wrap.querySelectorAll('[data-settings-category]').forEach(item=>item.classList.toggle('active',item===button));
     settingsSearch.value='';
     filterSettings();
@@ -24764,7 +24798,7 @@ function customFontMissingGlyphs(font,text){
   if(!characters.length)return[];
   const canvas=document.createElement('canvas'),context=canvas.getContext('2d');if(!context)return[];
   const metrics=family=>{context.font=`32px ${family}`;return characters.map(character=>{const value=context.measureText(character);return [value.width,value.actualBoundingBoxLeft,value.actualBoundingBoxRight,value.actualBoundingBoxAscent,value.actualBoundingBoxDescent].map(number=>Number(number||0).toFixed(3)).join(':')})};
-  const fallback='Pretendard, "Segoe UI", sans-serif';
+  const fallback='"Pretendard Variable", Pretendard, "Segoe UI", sans-serif';
   const fallbackMetrics=metrics(fallback),customMetrics=metrics(`"${customFontFamily(font.id)}", ${fallback}`);
   return characters.filter((character,index)=>customMetrics[index]===fallbackMetrics[index]);
 }

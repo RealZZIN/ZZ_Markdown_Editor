@@ -146,6 +146,7 @@
 "Auto detect":"Deteksi otomatis",
 "Auto-detect help":"Bantuan deteksi otomatis",
 "Auto-recovery · {0} document(s)":"Pemulihan otomatis · {0} dokumen",
+"Automatic conversion":"Konversi otomatis",
 "Automatic history":"Riwayat otomatis",
 "Automatic text color adjustment":"Penyesuaian warna teks otomatis",
 "Automatically finds the delimiter that divides each line into the most consistent number of columns.":"Secara otomatis menemukan pemisah yang membagi setiap baris menjadi jumlah kolom paling konsisten.",
@@ -633,6 +634,7 @@
 "Expand file list":"Bentangkan daftar file",
 "Expand formatting tools":"Bentangkan alat format",
 "Expand nested styles":"Bentangkan gaya di dalamnya",
+"Expand paper settings":"Buka pengaturan kertas",
 "Expand sidebar":"Bentangkan bilah sisi",
 "Explore advanced features more easily":"Jelajahi fitur lanjutan dengan lebih mudah",
 "Export":"Ekspor",
@@ -1909,7 +1911,5 @@
 "| Heading 1 | Heading 2 | Heading 3 |\n| --- | --- | --- |\n| Content | Content | Content |":"| Judul 1 | Judul 2 | Judul 3 |\n| --- | --- | --- |\n| Isi | Isi | Isi |",
 "· saved documents:":"· dokumen tersimpan:",
 "“Important”":"“Penting”",
-"› Heading 2":"› Judul 2",
-"⌄ Heading 1":"⌄ Judul 1",
 "★ Favorites":"★ Favorit"
 }

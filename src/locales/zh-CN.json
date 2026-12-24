@@ -146,6 +146,7 @@
 "Auto detect":"自动检测",
 "Auto-detect help":"自动检测说明",
 "Auto-recovery · {0} document(s)":"自动恢复 · {0} 个文档",
+"Automatic conversion":"自动转换",
 "Automatic history":"自动历史记录",
 "Automatic text color adjustment":"自动修正文字颜色",
 "Automatically finds the delimiter that divides each line into the most consistent number of columns.":"自动查找能让每一行列数最一致的分隔符。",
@@ -633,6 +634,7 @@
 "Expand file list":"展开文件列表",
 "Expand formatting tools":"展开格式工具",
 "Expand nested styles":"展开下级样式",
+"Expand paper settings":"展开纸张设置",
 "Expand sidebar":"展开侧边栏",
 "Explore advanced features more easily":"更轻松地了解高级功能",
 "Export":"导出",
@@ -1909,7 +1911,5 @@
 "| Heading 1 | Heading 2 | Heading 3 |\n| --- | --- | --- |\n| Content | Content | Content |":"| 标题 1 | 标题 2 | 标题 3 |\n| --- | --- | --- |\n| 内容 | 内容 | 内容 |",
 "· saved documents:":"· 已保存的文档：",
 "“Important”":"“重要”",
-"› Heading 2":"› 标题 2",
-"⌄ Heading 1":"⌄ 标题 1",
 "★ Favorites":"★ 收藏"
 }
