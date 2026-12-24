@@ -81,7 +81,7 @@ setPreviewHeadingDividers(previewHeadingDividersEnabled,{persist:false});
 function applyDocumentPageView(){
   document.body.classList.toggle('document-page-view',documentPageViewEnabled);
   // The other page settings have no effect without page view.
-  document.querySelectorAll('#page-layout-panel :is(select,input:not(#enable-document-page-view))').forEach(control=>control.disabled=!documentPageViewEnabled);
+  document.querySelectorAll('#page-layout-panel :is(select,button,input:not(#enable-document-page-view))').forEach(control=>control.disabled=!documentPageViewEnabled);
 }
 const collapsedOutlineSections={structure:false,tags:false};
 const collapsedOutlineHeadings=new Set();
@@ -1555,6 +1555,8 @@ const documentPaperObserver=new ResizeObserver(entries=>entries.forEach(entry=>f
 [els.preview,els.secondaryPreview].forEach(preview=>{if(preview)documentPaperObserver.observe(preview)});
 // Margins in millimetres. The default is that of the paper since page view began.
 const PAGE_MARGIN_SIDES=['top','bottom','left','right'],PAGE_MARGIN_MAX=80;
+const PAGE_MARGIN_NAMES={top:'상단',bottom:'하단',left:'왼쪽',right:'오른쪽'};
+const pageMarginText=value=>String(Math.round(value*10)/10);
 const PAGE_MARGIN_PRESETS={
   default:{top:25.4,bottom:25.4,left:19.05,right:19.05},
   narrow:{top:12,bottom:12,left:12,right:12},
@@ -1817,12 +1819,17 @@ function applyDocumentPageLayout(){
   if($('document-page-columns'))$('document-page-columns').value=String(columns);
   if($('document-page-margin')){
     $('document-page-margin').value=marginPreset;
-    document.querySelectorAll('[data-page-margin]').forEach(input=>input.value=String(Math.round(margin[input.dataset.pageMargin]*10)/10));
+    const custom=document.querySelector('.page-margin-custom');
+    custom.hidden=marginPreset!=='custom';
+    custom.querySelectorAll('[data-side]').forEach(value=>value.textContent=pageMarginText(margin[value.dataset.side]));
   }
   if($('page-layout-target'))$('page-layout-target').textContent=secondaryFile?documentPaneFileName(file):'';
 }
+function activePageSettingsFile(){
+  return documentSplitState.activePane==='secondary'&&documentSplitState.secondaryFile?documentSplitState.secondaryFile:state.files[state.active];
+}
 function setActiveDocumentPageSetting(key,value){
-  const file=documentSplitState.activePane==='secondary'&&documentSplitState.secondaryFile?documentSplitState.secondaryFile:state.files[state.active];
+  const file=activePageSettingsFile();
   if(!file)return;
   file[key]=value;applyDocumentPageLayout();scheduleWorkspaceSave();
 }
@@ -21098,7 +21105,7 @@ const pageLayoutPanelHtml=`
   <label title="문서 내용을 종이 크기의 페이지로 보여줍니다."><span><b>페이지 보기</b><small>종이 크기와 여백을 표시합니다.</small></span><input type="checkbox" id="enable-document-page-view"></label>
   <label><span><b>용지 방향</b><small>가로에서는 분할 화면을 위아래로 배치합니다.</small></span><select id="document-page-orientation" aria-label="용지 방향"><option value="portrait">세로</option><option value="landscape">가로</option></select></label>
   <label><span><b>여백</b><small>종이 네 면의 간격입니다. (mm)</small></span><select id="document-page-margin" aria-label="여백"><option value="default">기본</option><option value="narrow">좁게</option><option value="wide">넓게</option><option value="custom">직접 입력</option></select></label>
-  <div class="page-margin-fields">${[['top','상단'],['bottom','하단'],['left','왼쪽'],['right','오른쪽']].map(([side,name])=>`<label><span>${name}</span><input type="number" inputmode="decimal" min="0" max="${PAGE_MARGIN_MAX}" step="1" data-page-margin="${side}"></label>`).join('')}</div>
+  <div class="page-margin-custom" hidden><p>${PAGE_MARGIN_SIDES.map(side=>`<span>${PAGE_MARGIN_NAMES[side]}</span> <b data-side="${side}"></b>`).join('<i> · </i>')}</p><button type="button">수정</button></div>
   <div class="page-layout-panel-sep"></div>
   <label><span><b>장 단위로 나누기</b><small>넘치는 내용을 다음 장으로 옮깁니다. PDF도 같게 나뉩니다. 1단에서 사용할 수 있습니다.</small></span><input type="checkbox" id="enable-document-page-guides"></label>
   <label><span><b>문단 사이 장 나누기</b><small>${matchMedia('(hover:none)').matches?'문단 사이를 누르면 버튼이 나타납니다.':'문단 사이에 마우스를 올리면 버튼이 나타납니다.'}</small></span><input type="checkbox" id="enable-page-break-hover"></label>
@@ -21437,17 +21444,48 @@ $('enable-heading-fold').checked=headingFoldEnabled;
 $('enable-divider-fold').checked=dividerFoldEnabled;
 $('enable-document-page-view').onchange=e=>{documentPageViewEnabled=e.target.checked;if(documentPageViewEnabled)[els.secondaryPreview,els.preview].forEach(preview=>fitDocumentPaper(preview,true));applyDocumentPageView();paginateAllPreviews()};
 $('document-page-orientation').onchange=e=>setActiveDocumentPageSetting('pageOrientation',e.target.value==='landscape'?'landscape':'portrait');
+// The four sides around a small sheet that shows them. A changed side applies at once.
+function showPageMarginDialog(){
+  const file=activePageSettingsFile();
+  if(!file)return;
+  hideOptionPreview(true);
+  document.querySelector('.page-margin-dialog')?.remove();
+  const{orientation,margin}=documentPageSettings(file),wrap=document.createElement('div');
+  wrap.className='modal-backdrop page-margin-dialog';
+  wrap.innerHTML=`<div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="page-margin-title"><header><h3 id="page-margin-title">여백 직접 입력</h3><small>mm</small><button type="button" data-page-margin-close aria-label="닫기">×</button></header><div class="page-margin-sheet">${PAGE_MARGIN_SIDES.map(side=>`<label data-side="${side}"><span>${PAGE_MARGIN_NAMES[side]}</span><input type="number" inputmode="decimal" min="0" max="${PAGE_MARGIN_MAX}" step="1" value="${pageMarginText(margin[side])}" data-page-margin="${side}"></label>`).join('')}<div class="page-margin-paper${orientation==='landscape'?' landscape':''}" aria-hidden="true"><span></span></div></div></div>`;
+  const inputs=[...wrap.querySelectorAll('[data-page-margin]')],paper=wrap.querySelector('.page-margin-paper');
+  const typed=input=>input.value.trim()===''||!Number.isFinite(Number(input.value))?null:Math.max(0,Math.min(PAGE_MARGIN_MAX,Number(input.value)));
+  const draw=()=>inputs.forEach(input=>paper.style.setProperty(`--${input.dataset.pageMargin}`,String(typed(input)??margin[input.dataset.pageMargin])));
+  const apply=()=>{
+    let changed=false;
+    inputs.forEach(input=>{
+      const side=input.dataset.pageMargin,value=typed(input);
+      // An untouched side keeps its exact value, not the rounded one shown.
+      if(value!==null&&value!==Number(pageMarginText(margin[side]))){margin[side]=value;changed=true}
+      input.value=pageMarginText(margin[side]);
+    });
+    draw();
+    if(changed){file.pageMargin={preset:'custom',...margin};applyDocumentPageLayout();scheduleWorkspaceSave()}
+  };
+  const close=()=>{apply();wrap.remove();document.querySelector('.page-margin-custom button')?.focus()};
+  wrap.addEventListener('input',draw);wrap.addEventListener('change',apply);
+  // The page settings behind stay open.
+  wrap.addEventListener('click',event=>{event.stopPropagation();if(event.target===wrap||event.target.closest('[data-page-margin-close]'))close()});
+  wrap.addEventListener('keydown',event=>{if(event.key==='Escape'){event.preventDefault();event.stopPropagation();close()}else if(event.key==='Enter'&&event.target.matches('input'))apply()});
+  draw();document.body.appendChild(wrap);
+  // Beside the page settings when there is room, so neither covers the other.
+  const card=wrap.firstElementChild,panel=$('page-layout-panel').getBoundingClientRect(),width=card.offsetWidth;
+  const left=panel.left-width-8>=8?panel.left-width-8:panel.right+width+16<=innerWidth?panel.right+8:null;
+  if(panel.width&&left!==null)Object.assign(card.style,{position:'fixed',left:`${left}px`,top:`${Math.max(8,Math.min(panel.top,innerHeight-card.offsetHeight-8))}px`});
+  if(uiLanguage!=='ko')translateUi(wrap);
+  inputs[0].select();
+}
 $('document-page-margin').onchange=e=>{
-  const preset=e.target.value,file=documentSplitState.activePane==='secondary'&&documentSplitState.secondaryFile?documentSplitState.secondaryFile:state.files[state.active];
-  setActiveDocumentPageSetting('pageMargin',preset==='default'?undefined:preset==='custom'?{preset,...documentPageSettings(file).margin}:{preset});
-  if(preset==='custom')document.querySelector('[data-page-margin="top"]').select();
+  const preset=e.target.value;
+  setActiveDocumentPageSetting('pageMargin',preset==='default'?undefined:preset==='custom'?{preset,...documentPageSettings(activePageSettingsFile()).margin}:{preset});
+  if(preset==='custom')showPageMarginDialog();
 };
-document.querySelectorAll('[data-page-margin]').forEach(input=>input.onchange=()=>{
-  const file=documentSplitState.activePane==='secondary'&&documentSplitState.secondaryFile?documentSplitState.secondaryFile:state.files[state.active];
-  const value=input.value.trim()===''?NaN:Number(input.value);
-  if(!file||!Number.isFinite(value))return applyDocumentPageLayout();
-  setActiveDocumentPageSetting('pageMargin',{...documentPageSettings(file).margin,preset:'custom',[input.dataset.pageMargin]:Math.max(0,Math.min(PAGE_MARGIN_MAX,value))});
-});
+document.querySelector('.page-margin-custom button').onclick=showPageMarginDialog;
 $('document-page-columns').onchange=e=>setActiveDocumentPageSetting('pageColumns',Math.max(1,Math.min(4,Number(e.target.value)||1)));
 $('enable-heading-fold').onchange=e=>{headingFoldEnabled=e.target.checked;localStorage.setItem('md-option-heading-fold',headingFoldEnabled?'1':'0');renderMarkdown(els.editor.value);if(documentSplitState.secondaryFile){els.secondaryPreview._zzRenderText=null;renderSecondaryPreview({defer:true})}};
 $('enable-divider-fold').onchange=e=>{dividerFoldEnabled=e.target.checked;localStorage.setItem('md-option-divider-fold',dividerFoldEnabled?'1':'0');renderMarkdown(els.editor.value);if(documentSplitState.secondaryFile){els.secondaryPreview._zzRenderText=null;renderSecondaryPreview({defer:true})}};
@@ -21992,6 +22030,7 @@ const EN_TEXT={
   '고급 기능을 더 쉽게 확인하세요':'Explore advanced features more easily','동기화 블록이나 사용자 지정 서식처럼 설명이 필요한 기능 위에 잠시 마우스를 올리면 사용법과 결과 예시가 나타납니다.':'Hover briefly over features such as synchronized blocks or custom formatting to see instructions and examples.','동기화 블록이나 사용자 지정 서식처럼 설명이 필요한 기능을 길게 누르면 사용법과 결과 예시가 나타납니다.':'Press and hold features such as synchronized blocks or custom formatting to see instructions and examples.',
   '여백':'Margins','종이 네 면의 간격입니다. (mm)':'Space on each side of the paper (mm).','좁게':'Narrow','넓게':'Wide','종이 가장자리와 내용 사이의 간격을 정합니다. PDF에도 같게 적용됩니다.':'Sets the space between the paper edge and the content. The PDF uses the same margins.',
   '페이지 보기를 켠 뒤 사용해 주세요.':'Turn on page view first.',
+  '여백 직접 입력':'Custom margins',
   '동기화 블록':'Synchronized block','같은 ID의 내용 연결':'Link content with the same ID',
   '서식':'Style','크기':'Size','양식':'Form','구분':'Separator','문법':'Syntax',
   'Enter를 누르면 다음 줄이 바로 만들어집니다.':'Press Enter to create the next line immediately.','첫 번째 줄':'First line','두 번째 줄':'Second line',

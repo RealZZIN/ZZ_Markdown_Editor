@@ -5527,12 +5527,35 @@ html:lang(ko) .page-layout-panel small { word-break:keep-all; }
 .page-layout-panel label:has(:disabled) { cursor:default; }
 .page-layout-panel label:has(:disabled) > * { opacity:.42; }
 .page-layout-panel :disabled { cursor:default; }
-.page-margin-fields { display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;padding:2px 7px 7px; }
-.page-margin-fields > label { display:grid;gap:4px;min-height:0;padding:0; }
-.page-margin-fields > label:hover { background:none; }
-.page-margin-fields > label > span { overflow:hidden;color:var(--t2);font-size:11.5px;text-overflow:ellipsis;white-space:nowrap; }
-.page-margin-fields input { width:100%;min-width:0;height:30px;padding:0 6px;border:1px solid var(--b2);border-radius:5px;background:var(--s1);color:var(--t1);font:inherit;font-size:13px;text-align:center;appearance:textfield;-moz-appearance:textfield; }
-.page-margin-fields input::-webkit-inner-spin-button,.page-margin-fields input::-webkit-outer-spin-button { margin:0;appearance:none;-webkit-appearance:none; }
+.page-margin-custom { display:flex;align-items:center;justify-content:space-between;gap:12px;padding:0 7px 8px;color:var(--t2);font-size:12.5px;line-height:1.4; }
+.page-margin-custom p { margin:0; }
+.page-margin-custom :is(b,i) { font-style:normal;font-weight:inherit; }
+.page-margin-custom[hidden] { display:none; }
+.page-margin-custom > button { flex:none;height:28px;padding:0 12px;border:1px solid var(--b1);border-radius:5px;color:var(--t1);font-size:12.5px;font-weight:600; }
+.page-margin-custom > button:hover:not(:disabled) { background:var(--s2); }
+.page-margin-custom:has(:disabled) { opacity:.42; }
+/* No dimming, so the document shows the margins as they change. */
+.modal-backdrop.page-margin-dialog { background:transparent; }
+.page-margin-dialog > .modal-card { width:min(400px,calc(100vw - 24px)); }
+.page-margin-dialog header { display:flex;align-items:baseline;gap:7px;margin-bottom:16px; }
+.page-margin-dialog header h3 { margin:0; }
+.page-margin-dialog header small { flex:1;color:var(--t2);font-size:12.5px; }
+.page-margin-dialog header button { align-self:center;width:32px;height:32px;margin:-6px -8px -6px 0;border-radius:5px;color:var(--t2);font-size:22px;line-height:1; }
+.page-margin-dialog header button:hover { background:var(--s2);color:var(--t1); }
+.page-margin-sheet { display:grid;grid-template-columns:76px minmax(0,1fr) 76px;grid-template-areas:". top ." "left paper right" ". bottom .";align-items:center;justify-items:center;gap:14px 12px; }
+.page-margin-sheet label { display:grid;justify-items:center;gap:6px;width:76px;color:var(--t1);font-size:13px;font-weight:600; }
+.page-margin-sheet label[data-side="top"] { grid-area:top; }
+.page-margin-sheet label[data-side="left"] { grid-area:left; }
+.page-margin-sheet label[data-side="right"] { grid-area:right; }
+.page-margin-sheet label[data-side="bottom"] { grid-area:bottom; }
+.page-margin-sheet label[data-side="bottom"] > span { order:1; }
+.page-margin-sheet input { width:100%;height:34px;padding:0 6px;border:1px solid var(--b1);border-radius:5px;background:var(--white);color:var(--t1);font:inherit;font-size:14px;text-align:center;appearance:textfield;-moz-appearance:textfield; }
+.page-margin-sheet input::-webkit-inner-spin-button,.page-margin-sheet input::-webkit-outer-spin-button { margin:0;appearance:none;-webkit-appearance:none; }
+.page-margin-sheet input:focus { border-color:var(--accent);outline:1px solid var(--accent); }
+/* The sheet is A4 at .72px per millimetre. */
+.page-margin-paper { --mm:.72px;grid-area:paper;display:grid;width:calc(210 * var(--mm));height:calc(297 * var(--mm));padding:calc(var(--top) * var(--mm)) calc(var(--right) * var(--mm)) calc(var(--bottom) * var(--mm)) calc(var(--left) * var(--mm));border-radius:2px;background:var(--white);box-shadow:0 0 0 1px color-mix(in srgb,var(--t1) 24%,transparent); }
+.page-margin-paper.landscape { --mm:.6px;width:calc(297 * var(--mm));height:calc(210 * var(--mm)); }
+.page-margin-paper > span { background:repeating-linear-gradient(to bottom,color-mix(in srgb,var(--t1) 38%,transparent) 0 3px,transparent 3px 10px); }
 .page-layout-panel-sep { height:1px;margin:7px;background:var(--b1); }
 .ac-panel-head { position:sticky;z-index:3;top:-10px;display:grid;gap:8px;margin:-10px -10px 1px;padding:10px;background:var(--white);cursor:move;touch-action:none; }
 .ac-panel-head .ac-search { cursor:text!important;touch-action:auto; }
