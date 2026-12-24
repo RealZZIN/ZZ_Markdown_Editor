@@ -6225,9 +6225,10 @@ function styleTableFromTemplate(table,source,{preserve=false}={}){
   }
   return table;
 }
-function createTemplateTable(rows=4,cols=4){
+// The sample words show how a style looks; tables put in the document start empty.
+function createTemplateTable(rows=4,cols=4,sample=true){
   const table=document.createElement('table'),body=document.createElement('tbody');table.appendChild(body);
-  for(let r=0;r<rows;r++){const row=body.insertRow();for(let c=0;c<cols;c++){const cell=document.createElement(r===0?'th':'td');cell.textContent=r===0?previewUiText(`제목 ${c+1}`,`Heading ${c+1}`):previewUiText('내용','Content');row.appendChild(cell)}}
+  for(let r=0;r<rows;r++){const row=body.insertRow();for(let c=0;c<cols;c++){const cell=document.createElement(r===0?'th':'td');if(!sample)cell.innerHTML='<br>';else cell.textContent=r===0?previewUiText(`제목 ${c+1}`,`Heading ${c+1}`):previewUiText('내용','Content');row.appendChild(cell)}}
   return table;
 }
 function fillTemplateTable(table,texts){
@@ -6245,11 +6246,11 @@ function resizeTemplateTable(table,rows,cols){
   while(table.rows.length>rowCount)table.deleteRow(table.rows.length-1);
   while(table.rows.length<rowCount){
     const row=body.insertRow();
-    for(let c=0;c<colCount;c++){const cell=document.createElement(table.rows.length===1?'th':'td');cell.textContent=table.rows.length===1?previewUiText(`제목 ${c+1}`,`Heading ${c+1}`):previewUiText('내용','Content');row.appendChild(cell)}
+    for(let c=0;c<colCount;c++){const cell=document.createElement(table.rows.length===1?'th':'td');cell.innerHTML='<br>';row.appendChild(cell)}
   }
   [...table.rows].forEach((row,rowIndex)=>{
     while(row.cells.length>colCount)row.deleteCell(row.cells.length-1);
-    while(row.cells.length<colCount){const cell=document.createElement(rowIndex===0?'th':'td');cell.textContent=rowIndex===0?previewUiText(`제목 ${row.cells.length+1}`,`Heading ${row.cells.length+1}`):previewUiText('내용','Content');row.appendChild(cell)}
+    while(row.cells.length<colCount){const cell=document.createElement(rowIndex===0?'th':'td');cell.innerHTML='<br>';row.appendChild(cell)}
   });
 }
 let tableTemplateColorTarget=null;
@@ -6261,7 +6262,7 @@ function applyOrCreateTableTemplate(template,{rows=4,cols=4,preserve=false,apply
     requestAnimationFrame(()=>{els.preview.setAttribute('contenteditable','true');els.preview.focus({preventScroll:true})});
     return;
   }
-  const table=fillTemplateTable(createTemplateTable(rows,cols),texts);styleTableFromTemplate(table,template);
+  const table=fillTemplateTable(createTemplateTable(rows,cols,false),texts);styleTableFromTemplate(table,template);
   if(!insertPreviewBlockBelow(table.outerHTML)){els.preview.appendChild(table);syncFromPreview();pushHistory(true)}
 }
 function showTableTemplateStudio(){return openTableTemplateStudio(arguments[0])}
@@ -13981,6 +13982,23 @@ function handlePreviewListBackspace(e){
   e.preventDefault();e.stopImmediatePropagation();exitPopulatedPreviewListItem(item);
 }
 onPreviews('keydown',handlePreviewListBackspace,true);
+// Tab goes to the next cell, Shift+Tab to the previous one. The browser would
+// leave the document for a table handle, and what is typed next would be lost.
+onPreviews('keydown',event=>{
+  if(event.key!=='Tab'||event.defaultPrevented||event.isComposing||event.ctrlKey||event.altKey||event.metaKey)return;
+  const node=getSelection()?.anchorNode,cell=(node?.nodeType===Node.ELEMENT_NODE?node:node?.parentElement)?.closest('td,th'),table=cell?.closest('table');
+  if(!table||!els.preview.contains(table)||cell.closest('[contenteditable="false"]')||event.target.closest?.('input,select,textarea,button'))return;
+  event.preventDefault();
+  const cells=[...table.rows].flatMap(row=>[...row.cells]),next=cells[cells.indexOf(cell)+(event.shiftKey?-1:1)];
+  if(!next)return;
+  const texts=document.createTreeWalker(next,NodeFilter.SHOW_TEXT,{acceptNode:text=>text.data.trim()&&!text.parentElement.closest('[contenteditable="false"],button,.table-filter-button,.block-move-handle,.tbl-resize-handle,.tbl-row-resize-handle,.tbl-table-resize-handle')?NodeFilter.FILTER_ACCEPT:NodeFilter.FILTER_REJECT});
+  let last=null;while(texts.nextNode())last=texts.currentNode;
+  const range=document.createRange();
+  if(last)range.setStart(last,last.length);else range.setStart(next,0);
+  range.collapse(true);
+  const selection=getSelection();selection.removeAllRanges();selection.addRange(range);
+  next.scrollIntoView({block:'nearest',inline:'nearest'});
+});
 onPreviews('beforeinput',()=>{
   if(activeSourceChipEdit)keepSourceChipCaretInside();
 },true);
@@ -17473,7 +17491,7 @@ function ensureCustomFormatPanel(){
     <div class="custom-format-search-row"><label class="custom-format-search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"></circle><path d="m15.5 15.5 5 5"></path></svg><input type="search" data-custom-format-search placeholder="서식명" aria-label="사용자 지정 서식명 검색"></label><button type="button" class="custom-format-folder-add" data-custom-format-action="new-folder" title="폴더 추가" aria-label="폴더 추가"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2.5 5.5h5l1.6 1.8h8.4v8.2h-15zM10 9.5v4M8 11.5h4"/></svg></button><button type="button" class="custom-format-folder-add" data-custom-format-action="close" title="닫기" aria-label="닫기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"></path></svg></button></div>
     <nav class="custom-format-tabs" hidden></nav>
     <div class="custom-format-list"></div>
-    <div class="custom-format-action-row"><p class="custom-format-target"><small>고른 글자</small><span></span></p><button type="button" data-custom-format-action="new">새 서식</button><button type="button" data-custom-format-action="save-selection">선택 서식 저장</button></div>`;
+    <div class="custom-format-action-row"><p class="custom-format-target"><span></span></p><button type="button" data-custom-format-action="new">새 서식</button><button type="button" data-custom-format-action="save-selection">선택 서식 저장</button></div>`;
   customFormatPanel.setAttribute('role','dialog');customFormatPanel.setAttribute('aria-label','사용자 지정 서식');
   // Pointing at a style tries it on the selected words before anything is changed.
   const list=customFormatPanel.querySelector('.custom-format-list');
@@ -20574,11 +20592,10 @@ document.addEventListener('keydown',event=>{
 function tableInsertHtml(rows=2,cols=3){
   const safeRows=Math.max(1,Math.min(100,Number(rows)||2));
   const safeCols=Math.max(1,Math.min(100,Number(cols)||3));
-  const isEnglish=uiLanguage!=='ko';
   const columnWidth=`${(100/safeCols).toFixed(4)}%`;
   const cellStyle=`width:${columnWidth};min-width:0`;
-  const headings=Array.from({length:safeCols},(_,i)=>`<th style="${cellStyle}">${isEnglish?localized('Heading'):'제목'} ${i+1}</th>`).join('');
-  const bodyRows=Array.from({length:Math.max(0,safeRows-1)},()=>`<tr>${Array.from({length:safeCols},()=>`<td style="${cellStyle}">${isEnglish?localized('Content'):'내용'}</td>`).join('')}</tr>`).join('');
+  const headings=Array.from({length:safeCols},()=>`<th style="${cellStyle}"><br></th>`).join('');
+  const bodyRows=Array.from({length:Math.max(0,safeRows-1)},()=>`<tr>${Array.from({length:safeCols},()=>`<td style="${cellStyle}"><br></td>`).join('')}</tr>`).join('');
   // Give the browser the final geometry before the table enters the document.
   // Auto layout otherwise starts from the first parsed cell and visibly grows
   // as the remaining cells participate in layout on large/slow documents.
@@ -21082,7 +21099,7 @@ let tableSizeLook='';
 function sizedTable(rows,cols){
   const template=TABLE_TEMPLATES.find(item=>item.id===tableSizeLook);
   if(!template){const holder=document.createElement('div');holder.innerHTML=tableInsertHtml(rows,cols);return holder.querySelector('table')}
-  const table=createTemplateTable(rows,cols);styleTableFromTemplate(table,template);
+  const table=createTemplateTable(rows,cols,false);styleTableFromTemplate(table,template);
   // Words on the page itself, not on a cell colour, keep the page's text colour in every theme.
   if(template.background==='transparent')[table,...table.querySelectorAll('td,th')].forEach(item=>{if(['','transparent'].includes(item.style.backgroundColor))item.style.color=''});
   return table;
@@ -21123,11 +21140,8 @@ function insertRequestedTable(rows,cols){
     restoreTableInsertScroll(scrollSnapshot);tableInsertionContext=null;tableScrollSnapshot=null;return;
   }
   if(styled){insertBlock(styled);restoreTableInsertScroll(scrollSnapshot);tableInsertionContext=null;tableScrollSnapshot=null;return}
-  const isEnglish=uiLanguage!=='ko';
-  const header=`| ${Array.from({length:safeCols},(_,i)=>`${isEnglish?localized('Heading'):'제목'} ${i+1}`).join(' | ')} |`;
-  const divider=`| ${Array(safeCols).fill('---').join(' | ')} |`;
-  const body=Array.from({length:Math.max(0,safeRows-1)},()=>`| ${Array(safeCols).fill(isEnglish?localized('Content'):'내용').join(' | ')} |`).join('\n');
-  insertBlock([header,divider,body].filter(Boolean).join('\n'));
+  const row=`| ${Array(safeCols).fill('').join(' | ')} |`,divider=`| ${Array(safeCols).fill('---').join(' | ')} |`;
+  insertBlock([row,divider,...Array(Math.max(0,safeRows-1)).fill(row)].join('\n'));
   restoreTableInsertScroll(scrollSnapshot);tableInsertionContext=null;tableScrollSnapshot=null;
 }
 previewTableSize();
@@ -22596,7 +22610,7 @@ const EN_TEXT={
   '다른 템플릿을 폴더 이름으로 끌어와도 됩니다.':'You can also drag other templates onto the folder name.',
   '글 사이에 작게 끼워 넣습니다. ($…$)':'Placed small within your text. ($…$)',
   '위아래를 비우고 가운데에 크게 놓습니다. ($$…$$)':'Placed large in the centre with space above and below. ($$…$$)',
-  '고른 글자':'Selected text','모양':'Appearance',
+  '모양':'Appearance',
   '칸을 눌러 고르고 두 번 눌러 글을 적습니다. 모서리를 끌면 크기가 바뀝니다.':'Click a cell to pick it, double-click to type. Drag the corner to resize.',
   '한 줄씩 색':'Alternate rows','모두':'All','표 전체':'Whole table','고른 칸':'Picked cells','끌어서 크기 바꾸기':'Drag to resize','현재 표 서식':'Current table style',
   '큰 표를 직접 보며 표 전체와 고른 칸의 모양을 바꿉니다.':'Style the whole table or picked cells while looking at the full-size table.',
