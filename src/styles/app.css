@@ -681,9 +681,10 @@ body.dark:not(.custom-theme) .file-item.active { color: #fff; }
 .file-item.has-pdf-conversion-notice { display:flex;align-items:center;gap:7px; }
 .file-item.has-missing-images .file-name { flex:1; }
 .file-item.has-pdf-conversion-notice .file-name { flex:1; }
-.file-status-warning { order:3;margin-left:auto; }
-.file-item .sidebar-bookmark { order:2; }
-.missing-image-warning { position:relative;display:block;flex:0 0 15px;width:15px;height:14px;color:transparent;font-size:0;cursor:help; }
+/* The star keeps the last column, so it stands in line in every row. */
+.file-status-warning { order:2; }
+.file-item .sidebar-bookmark { order:3; }
+.missing-image-warning { position:relative;display:block;flex:0 0 16px;width:16px;height:15px;color:transparent;font-size:0;cursor:help; }
 .missing-image-warning::before { content:'!';position:absolute;inset:0;display:flex;align-items:flex-end;justify-content:center;padding-bottom:1px;box-sizing:border-box;clip-path:polygon(50% 0,100% 100%,0 100%);background:var(--sbt);color:var(--sb);filter:drop-shadow(0 0 1px var(--sb));font-size:9px;font-weight:850;line-height:1; }
 .pdf-conversion-warning { position:relative;display:block;flex:0 0 16px;width:16px;height:16px;border:0;border-radius:50%;background:var(--sbt);color:transparent;font-size:0;cursor:help;box-shadow:none; }
 .pdf-conversion-warning::before { content:'?';position:absolute;inset:0;display:grid;place-items:center;color:var(--sb);font-size:10px;font-weight:850;line-height:1; }
