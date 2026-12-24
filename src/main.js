@@ -21278,32 +21278,32 @@ const acPanelHtml=`
     <h4 class="ac-group-title">글쓰기</h4>
     <div class="ac-group-body">
     <div class="ac-subhead">편집</div>
-    <label class="opt-row"><span><b>Enter로 줄바꿈</b><small>누른 자리에서 바로 다음 줄로 넘어갑니다.</small></span><input type="checkbox" id="enable-paragraph-break"></label>
-    <label class="opt-row"><span><b>미리보기에서 Markdown 쓰기</b><small>문법을 입력하면 바로 서식이 됩니다.</small></span><input type="checkbox" id="enable-preview-markdown"></label>
+    <label class="opt-row"><span><b>Enter로 줄바꿈</b><small>누른 자리에서 바로 다음 줄로 넘어갑니다.</small></span><input type="checkbox" role="switch" id="enable-paragraph-break"></label>
+    <label class="opt-row"><span><b>미리보기에서 Markdown 쓰기</b><small>문법을 입력하면 바로 서식이 됩니다.</small></span><input type="checkbox" role="switch" id="enable-preview-markdown"></label>
     <div class="ac-option-block">
-    <label class="opt-row"><span><b>문법 빠른 편집</b><small>문장에 마우스를 올려 원문을 고칩니다.</small></span><input type="checkbox" id="enable-source-syntax-hover"></label>
+    <label class="opt-row"><span><b>문법 빠른 편집</b><small>문장에 마우스를 올려 원문을 고칩니다.</small></span><input type="checkbox" role="switch" id="enable-source-syntax-hover"></label>
       <div class="ac-hover-delay" id="source-syntax-hover-delay-wrap">
         <span>창 표시까지</span><div class="ac-delay-number-control"><input type="number" id="source-syntax-hover-delay" min="1" max="30" step="1" value="5" inputmode="numeric" aria-label="빠른 편집 대기 시간"><span class="size-stepper ac-delay-stepper" aria-label="빠른 편집 대기 시간 조절"><button class="size-up" type="button" data-source-delay-step="1" aria-label="대기 시간 1초 늘리기"></button><button class="size-down" type="button" data-source-delay-step="-1" aria-label="대기 시간 1초 줄이기"></button></span></div><span>초</span>
       </div>
     </div>
     <div class="ac-subhead">자동 변환</div>
-    <label class="opt-row"><span><b>주소를 링크로 바꾸기</b><small>붙여넣은 주소를 누를 수 있게 만듭니다.</small></span><input type="checkbox" id="enable-auto-link"></label>
-    <label class="opt-row"><span><b>기호 안 공백 정리</b><small>잘못 들어간 공백 때문에 서식이 깨지지 않습니다.</small></span><input type="checkbox" id="enable-autocorrect"></label>
-    <label class="opt-row"><span><b>목록으로 바꿀 때 서식 확인</b><small>색상이나 강조가 있으면 먼저 물어봅니다.</small></span><input type="checkbox" id="enable-list-format-confirm"></label>
+    <label class="opt-row"><span><b>주소를 링크로 바꾸기</b><small>붙여넣은 주소를 누를 수 있게 만듭니다.</small></span><input type="checkbox" role="switch" id="enable-auto-link"></label>
+    <label class="opt-row"><span><b>기호 안 공백 정리</b><small>잘못 들어간 공백 때문에 서식이 깨지지 않습니다.</small></span><input type="checkbox" role="switch" id="enable-autocorrect"></label>
+    <label class="opt-row"><span><b>목록으로 바꿀 때 서식 확인</b><small>색상이나 강조가 있으면 먼저 물어봅니다.</small></span><input type="checkbox" role="switch" id="enable-list-format-confirm"></label>
     </div>
   </section>
   <section class="ac-group" data-option-group="view" hidden>
     <h4 class="ac-group-title">화면</h4>
     <div class="ac-group-body">
     <div class="ac-subhead">미리보기</div>
-    <label class="opt-row"><span><b>제목 아래 구분선</b><small>제목 1과 제목 2 아래에 선을 긋습니다.</small></span><input type="checkbox" id="enable-preview-heading-dividers" checked></label>
-    <label class="opt-row"><span><b>글자색 보정</b><small>배경에 묻히는 글자색을 읽기 쉽게 바꿉니다.</small></span><input type="checkbox" id="enable-color-correct"></label>
+    <label class="opt-row"><span><b>제목 아래 구분선</b><small>제목 1과 제목 2 아래에 선을 긋습니다.</small></span><input type="checkbox" role="switch" id="enable-preview-heading-dividers" checked></label>
+    <label class="opt-row"><span><b>글자색 보정</b><small>배경에 묻히는 글자색을 읽기 쉽게 바꿉니다.</small></span><input type="checkbox" role="switch" id="enable-color-correct"></label>
     <div class="ac-subhead">접기</div>
-    <label class="opt-row"><span><b>제목별 접기</b><small>다음 같은 단계 제목까지 접습니다.</small></span><input type="checkbox" id="enable-heading-fold"></label>
-    <label class="opt-row"><span><b>구분선별 접기</b><small>다음 구분선까지 접습니다.</small></span><input type="checkbox" id="enable-divider-fold"></label>
+    <label class="opt-row"><span><b>제목별 접기</b><small>다음 같은 단계 제목까지 접습니다.</small></span><input type="checkbox" role="switch" id="enable-heading-fold"></label>
+    <label class="opt-row"><span><b>구분선별 접기</b><small>다음 구분선까지 접습니다.</small></span><input type="checkbox" role="switch" id="enable-divider-fold"></label>
     <div class="ac-subhead">Markdown 창</div>
-    <label class="opt-row"><span><b>행 번호</b><small>줄 왼쪽에 번호를 붙입니다.</small></span><input type="checkbox" id="enable-line-numbers"></label>
-    <label class="opt-row"><span><b>긴 줄 줄바꿈</b><small>가로로 밀지 않아도 한눈에 보입니다.</small></span><input type="checkbox" id="enable-markdown-wrap"></label>
+    <label class="opt-row"><span><b>행 번호</b><small>줄 왼쪽에 번호를 붙입니다.</small></span><input type="checkbox" role="switch" id="enable-line-numbers"></label>
+    <label class="opt-row"><span><b>긴 줄 줄바꿈</b><small>가로로 밀지 않아도 한눈에 보입니다.</small></span><input type="checkbox" role="switch" id="enable-markdown-wrap"></label>
     </div>
   </section>
   <section class="ac-group" id="document-split-options" data-option-group="split" hidden>
@@ -21311,22 +21311,22 @@ const acPanelHtml=`
     <div class="ac-group-body">
     <div class="ac-subhead">한 문서</div>
     <div class="opt-row"><span><b>미리보기 자리</b><small>Markdown 창의 어느 쪽에 둘까요?</small></span><input type="checkbox" class="opt-native" id="enable-swap-panes" tabindex="-1" aria-hidden="true"><div class="opt-pick" role="radiogroup" aria-label="미리보기 자리" data-pick="enable-swap-panes"><button type="button" role="radio" data-value="0"><i class="opt-panes" aria-hidden="true"><s></s><s></s></i><span>왼쪽</span></button><button type="button" role="radio" data-value="1"><i class="opt-panes is-end" aria-hidden="true"><s></s><s></s></i><span>오른쪽</span></button></div></div>
-    <label class="opt-row"><span><b>함께 스크롤</b><small>한쪽을 내리면 같은 내용을 따라갑니다.</small></span><input type="checkbox" id="enable-sync-scroll"></label>
-    <label class="opt-row"><span><b>선택한 곳 표시</b><small>고른 글을 반대쪽에서도 찾아 줍니다.</small></span><input type="checkbox" id="enable-split-selection-link"></label>
+    <label class="opt-row"><span><b>함께 스크롤</b><small>한쪽을 내리면 같은 내용을 따라갑니다.</small></span><input type="checkbox" role="switch" id="enable-sync-scroll"></label>
+    <label class="opt-row"><span><b>선택한 곳 표시</b><small>고른 글을 반대쪽에서도 찾아 줍니다.</small></span><input type="checkbox" role="switch" id="enable-split-selection-link"></label>
     <div class="ac-subhead">두 문서</div>
-    <div class="opt-row"><label for="enable-document-split"><b>문서 분할 편집</b><small>다른 문서를 옆에 두고 함께 편집합니다.</small></label><button type="button" class="ac-next" id="open-document-split" title="분할할 문서 선택" aria-label="분할할 문서 선택">›</button><input type="checkbox" id="enable-document-split"></div>
+    <div class="opt-row"><label for="enable-document-split"><b>문서 분할 편집</b><small>다른 문서를 옆에 두고 함께 편집합니다.</small></label><button type="button" class="ac-next" id="open-document-split" title="분할할 문서 선택" aria-label="분할할 문서 선택">›</button><input type="checkbox" role="switch" id="enable-document-split"></div>
     <div class="ac-dependent-options">
-    <label class="opt-row"><span><b>함께 스크롤</b><small>한쪽을 내린 만큼 다른 쪽도 움직입니다.</small></span><input type="checkbox" id="enable-document-sync-scroll"></label>
+    <label class="opt-row"><span><b>함께 스크롤</b><small>한쪽을 내린 만큼 다른 쪽도 움직입니다.</small></span><input type="checkbox" role="switch" id="enable-document-sync-scroll"></label>
     <div class="opt-row"><span><b>미리보기 자리</b><small>각 문서 안에서 어디에 둘까요?</small></span><input type="checkbox" class="opt-native" id="enable-split-preview-first" tabindex="-1" aria-hidden="true"><div class="opt-pick" role="radiogroup" aria-label="미리보기 자리" data-pick="enable-split-preview-first"><button type="button" role="radio" data-value="1"><i class="opt-panes is-stacked" aria-hidden="true"><s></s><s></s></i><span>위</span></button><button type="button" role="radio" data-value="0"><i class="opt-panes is-stacked is-end" aria-hidden="true"><s></s><s></s></i><span>아래</span></button></div></div>
-    <label class="opt-row"><span><b>긴 줄 줄바꿈</b><small>가로로 밀지 않아도 한눈에 보입니다.</small></span><input type="checkbox" id="enable-split-preview-wrap"></label>
+    <label class="opt-row"><span><b>긴 줄 줄바꿈</b><small>가로로 밀지 않아도 한눈에 보입니다.</small></span><input type="checkbox" role="switch" id="enable-split-preview-wrap"></label>
     </div>
     </div>
   </section>
   <section class="ac-group" data-option-group="tools" hidden>
     <h4 class="ac-group-title">도구</h4>
     <div class="ac-group-body">
-    <label class="opt-row"><span><b>표 필터·정렬</b><small>표 머리글에서 행을 거르거나 정렬합니다.</small></span><input type="checkbox" id="enable-table-filter"></label>
-    <label class="opt-row"><span><b>해시태그 탐색</b><small>문서의 #태그를 모아 바로 이동합니다.</small></span><input type="checkbox" id="enable-hashtag-navigator"></label>
+    <label class="opt-row"><span><b>표 필터·정렬</b><small>표 머리글에서 행을 거르거나 정렬합니다.</small></span><input type="checkbox" role="switch" id="enable-table-filter"></label>
+    <label class="opt-row"><span><b>해시태그 탐색</b><small>문서의 #태그를 모아 바로 이동합니다.</small></span><input type="checkbox" role="switch" id="enable-hashtag-navigator"></label>
     </div>
   </section>
   <div class="ac-search-empty" hidden>일치하는 옵션이 없습니다.</div>
@@ -21337,7 +21337,7 @@ document.body.insertAdjacentHTML('beforeend',acPanelHtml);
 const pageLayoutPanelHtml=`
 <div id="page-layout-panel" class="page-layout-panel hidden" role="dialog" aria-label="페이지 설정">
   <div class="page-layout-panel-head"><small id="page-layout-target"></small></div>
-  <div class="opt-row page-view-row"><label for="enable-document-page-view"><b>페이지 보기</b><small>종이 크기와 여백을 표시합니다.</small></label><button type="button" class="ac-next" id="page-view-details-toggle" aria-controls="page-view-details" aria-label="용지 설정 펼치기">›</button><input type="checkbox" id="enable-document-page-view"></div>
+  <div class="opt-row page-view-row"><label for="enable-document-page-view"><b>페이지 보기</b><small>종이 크기와 여백을 표시합니다.</small></label><button type="button" class="ac-next" id="page-view-details-toggle" aria-controls="page-view-details" aria-label="용지 설정 펼치기">›</button><input type="checkbox" role="switch" id="enable-document-page-view"></div>
   <div class="page-view-details" id="page-view-details"><div>
   <div class="opt-row page-pick"><b>용지 방향</b><select class="opt-native" id="document-page-orientation" tabindex="-1" aria-hidden="true"><option value="portrait">세로</option><option value="landscape">가로</option></select><div class="opt-pick" role="radiogroup" aria-label="용지 방향" data-pick="document-page-orientation"><button type="button" role="radio" data-value="portrait"><i class="opt-sheet" aria-hidden="true"><s></s></i><span>세로</span></button><button type="button" role="radio" data-value="landscape"><i class="opt-sheet is-landscape" aria-hidden="true"><s></s></i><span>가로</span></button></div></div>
   <div class="opt-row page-pick"><b>여백</b><select class="opt-native" id="document-page-margin" tabindex="-1" aria-hidden="true"><option value="very-narrow">매우 좁게</option><option value="narrow">좁게</option><option value="default">기본</option><option value="wide">넓게</option><option value="custom">직접 입력</option></select><div class="opt-pick" role="radiogroup" aria-label="여백" data-pick="document-page-margin"><button type="button" role="radio" data-value="very-narrow"><i class="opt-sheet" style="padding:3px" aria-hidden="true"><s></s></i><span>매우 좁게</span></button><button type="button" role="radio" data-value="narrow"><i class="opt-sheet" style="padding:6px" aria-hidden="true"><s></s></i><span>좁게</span></button><button type="button" role="radio" data-value="default"><i class="opt-sheet" style="padding:8px 9px" aria-hidden="true"><s></s></i><span>기본</span></button><button type="button" role="radio" data-value="wide"><i class="opt-sheet" style="padding:11px 13px" aria-hidden="true"><s></s></i><span>넓게</span></button><button type="button" role="radio" data-value="custom"><i class="opt-sheet is-custom" aria-hidden="true">mm</i><span>직접 입력</span></button></div></div>
@@ -21345,8 +21345,8 @@ const pageLayoutPanelHtml=`
   <div class="opt-row page-pick"><b>본문 단</b><select class="opt-native" id="document-page-columns" tabindex="-1" aria-hidden="true"><option value="1">1단</option><option value="2">2단</option><option value="3">3단</option><option value="4">4단</option></select><div class="opt-pick" role="radiogroup" aria-label="본문 단" data-pick="document-page-columns"><button type="button" role="radio" data-value="1"><i class="opt-sheet" aria-hidden="true"><s></s></i><span>1단</span></button><button type="button" role="radio" data-value="2"><i class="opt-sheet" aria-hidden="true"><s></s><s></s></i><span>2단</span></button><button type="button" role="radio" data-value="3"><i class="opt-sheet" aria-hidden="true"><s></s><s></s><s></s></i><span>3단</span></button><button type="button" role="radio" data-value="4"><i class="opt-sheet" aria-hidden="true"><s></s><s></s><s></s><s></s></i><span>4단</span></button></div></div>
   <div class="page-layout-panel-sep"></div>
   </div></div>
-  <label class="opt-row"><span><b>장 단위로 나누기</b><small>넘치는 내용을 다음 장으로 옮깁니다. PDF도 같게 나뉩니다. 1단에서 사용할 수 있습니다.</small></span><input type="checkbox" id="enable-document-page-guides"></label>
-  <label class="opt-row"><span><b>장 나누기 버튼 표시</b><small>${matchMedia('(hover:none)').matches?'문단 사이를 누르면 버튼이 나타납니다.':'문단 사이에 마우스를 올리면 버튼이 나타납니다.'}</small></span><input type="checkbox" id="enable-page-break-hover"></label>
+  <label class="opt-row"><span><b>장 단위로 나누기</b><small>넘치는 내용을 다음 장으로 옮깁니다. PDF도 같게 나뉩니다. 1단에서 사용할 수 있습니다.</small></span><input type="checkbox" role="switch" id="enable-document-page-guides"></label>
+  <label class="opt-row"><span><b>장 나누기 버튼 표시</b><small>${matchMedia('(hover:none)').matches?'문단 사이를 누르면 버튼이 나타납니다.':'문단 사이에 마우스를 올리면 버튼이 나타납니다.'}</small></span><input type="checkbox" role="switch" id="enable-page-break-hover"></label>
 </div>`;
 document.body.insertAdjacentHTML('beforeend',pageLayoutPanelHtml);
 PANELS.push('ac-panel','page-layout-panel');TOGGLES.push('autocorrect-toggle','page-layout-toggle');
@@ -23075,7 +23075,7 @@ async function showAppSettings(initialCategory='general'){
       <div class="app-settings-document-default-actions"><button type="button" data-document-default-reset>초기화</button></div>
     </section>
     <section class="app-settings-group" data-settings-panel="document" ${settingsCategory==='document'?'':'hidden'}><h4 class="ac-subhead">문서 폰트</h4>
-      <label class="opt-row"><span><b>업로드 폰트 사용</b><small>선택한 폰트를 미리보기와 PDF 문서에 적용합니다.</small></span><input type="checkbox" data-custom-font-enabled ${customFontEnabled&&customFonts.length?'checked':''} ${customFonts.length?'':'disabled'}></label>
+      <label class="opt-row"><span><b>업로드 폰트 사용</b><small>선택한 폰트를 미리보기와 PDF 문서에 적용합니다.</small></span><input type="checkbox" role="switch" data-custom-font-enabled ${customFontEnabled&&customFonts.length?'checked':''} ${customFonts.length?'':'disabled'}></label>
       <input type="file" data-custom-font-input accept=".ttf,.otf,.woff,.woff2,font/ttf,font/otf,font/woff,font/woff2" multiple hidden>
       <div class="app-settings-font-controls">
         <select data-custom-font-select aria-label="문서 폰트 선택" ${customFonts.length?'':'disabled'}>${customFonts.length?customFonts.map(font=>`<option value="${htmlEsc(font.id)}" ${activeCustomFont()?.id===font.id?'selected':''}>${htmlEsc(font.name)}</option>`).join(''):'<option>업로드한 폰트 없음</option>'}</select>
@@ -23085,11 +23085,11 @@ async function showAppSettings(initialCategory='general'){
       <div class="app-settings-font-status" data-custom-font-status>${customFonts.length?`${customFonts.length}개 저장됨 · TTF, OTF, WOFF, WOFF2 지원`:'TTF, OTF, WOFF, WOFF2 파일을 업로드할 수 있습니다.'}</div>
     </section>
     <section class="app-settings-group app-settings-group-compact" data-settings-panel="document" ${settingsCategory==='document'?'':'hidden'}><h4 class="ac-subhead">파일 상태 알림</h4>
-      <label class="opt-row"><span><b>누락 이미지 경고</b><small>MD에서 참조하지만 업로드되지 않은 이미지가 있으면 파일 목록에 경고를 표시합니다.</small></span><input type="checkbox" data-missing-image-warning ${missingImageWarningEnabled?'checked':''}></label>
-      <label class="opt-row"><span><b>PDF 변환 문서 표시</b><small>PDF에서 Markdown으로 변환된 문서에 상태 아이콘을 표시합니다.</small></span><input type="checkbox" data-pdf-conversion-notice ${pdfConversionNoticeEnabled?'checked':''}></label>
+      <label class="opt-row"><span><b>누락 이미지 경고</b><small>MD에서 참조하지만 업로드되지 않은 이미지가 있으면 파일 목록에 경고를 표시합니다.</small></span><input type="checkbox" role="switch" data-missing-image-warning ${missingImageWarningEnabled?'checked':''}></label>
+      <label class="opt-row"><span><b>PDF 변환 문서 표시</b><small>PDF에서 Markdown으로 변환된 문서에 상태 아이콘을 표시합니다.</small></span><input type="checkbox" role="switch" data-pdf-conversion-notice ${pdfConversionNoticeEnabled?'checked':''}></label>
     </section>
     <section class="app-settings-group app-settings-group-compact" data-settings-panel="document" ${settingsCategory==='document'?'':'hidden'}><h4 class="ac-subhead">파일 목록</h4>
-      <label class="opt-row"><span><b>스크롤 시 하위 폴더 고정</b><small>파일 목록을 스크롤할 때 현재 하위 폴더 이름을 위쪽에 표시합니다.</small></span><input type="checkbox" data-sticky-subfolders ${stickySubfolderEnabled?'checked':''}></label>
+      <label class="opt-row"><span><b>스크롤 시 하위 폴더 고정</b><small>파일 목록을 스크롤할 때 현재 하위 폴더 이름을 위쪽에 표시합니다.</small></span><input type="checkbox" role="switch" data-sticky-subfolders ${stickySubfolderEnabled?'checked':''}></label>
     </section>
     <section class="app-settings-group settings-backup-panel" data-settings-panel="backup" ${settingsCategory==='backup'?'':'hidden'}><h4 class="ac-subhead">사용자 설정 백업<span class="settings-backup-help"><button type="button" aria-label="설정 백업 파일 도움말">?</button><span role="tooltip"><b>.zzsettings</b><span>문서 내용과 업로드 파일은 포함되지 않습니다.</span></span></span></h4>
       <p class="settings-backup-intro">보관할 항목을 골라 전용 설정 파일로 내보내거나 다른 브라우저에서 복원할 수 있습니다.</p>
@@ -23099,7 +23099,7 @@ async function showAppSettings(initialCategory='general'){
       <div class="settings-backup-file-actions"><button type="button" data-custom-format-import>불러오기</button><button type="button" data-custom-format-export>내보내기</button></div>
     </section>
     <section class="app-settings-group" data-settings-panel="general" ${settingsCategory==='general'?'':'hidden'}><h4 class="ac-subhead">가이드</h4>
-      <label class="opt-row"><span><b>기능 가이드 표시</b><small>${guideInteractionCopy}</small></span><input type="checkbox" data-guide-enabled ${featureGuideEnabled?'checked':''}></label>
+      <label class="opt-row"><span><b>기능 가이드 표시</b><small>${guideInteractionCopy}</small></span><input type="checkbox" role="switch" data-guide-enabled ${featureGuideEnabled?'checked':''}></label>
       <button class="opt-row" type="button" data-guide-picker><span><b>가이드 다시 보기</b><small>목록에서 다시 볼 가이드를 선택합니다.</small></span><i class="opt-next" aria-hidden="true">›</i></button>
     </section>
     <section class="app-settings-group app-settings-shortcuts" data-settings-panel="general" ${settingsCategory==='general'?'':'hidden'}><h4 class="ac-subhead">단축키</h4>
@@ -23111,7 +23111,7 @@ async function showAppSettings(initialCategory='general'){
     <section class="app-settings-group" data-settings-panel="general" ${settingsCategory==='general'?'':'hidden'}><h4 class="ac-subhead">테마</h4>
       <div class="opt-row app-settings-theme"><span><b>화면 테마</b><small>화면에 사용할 테마를 선택하세요.</small></span><div class="opt-pick" role="radiogroup" aria-label="화면 테마"><button type="button" role="radio" data-settings-theme="light"><i class="opt-theme"></i>라이트</button><button type="button" role="radio" data-settings-theme="dark"><i class="opt-theme is-dark"></i>다크</button><button type="button" role="radio" data-settings-theme="custom"><i class="opt-theme" style="background:${htmlEsc(customTheme.background)};color:${htmlEsc(customTheme.text)}"></i>사용자 지정</button></div></div>
       <button class="opt-row" type="button" data-custom-theme-settings><span><b>사용자 지정 테마 편집</b><small>배경색과 글자색을 직접 설정합니다.</small></span><i class="opt-next" aria-hidden="true">›</i></button>
-      <label class="opt-row"><span><b>유리 글라스 효과</b><small>창과 메뉴에 반투명 블러와 은은한 테두리를 적용합니다.</small></span><input type="checkbox" data-glass-effect ${glassEffectEnabled?'checked':''}></label>
+      <label class="opt-row"><span><b>유리 글라스 효과</b><small>창과 메뉴에 반투명 블러와 은은한 테두리를 적용합니다.</small></span><input type="checkbox" role="switch" data-glass-effect ${glassEffectEnabled?'checked':''}></label>
     </section>
     <section class="app-settings-group app-about" data-settings-panel="about" ${settingsCategory==='about'?'':'hidden'}>
       <div class="app-about-icon" aria-hidden="true"><svg viewBox="0 0 64 64"><rect x="3" y="3" width="58" height="58" rx="14"></rect><path d="M24.5 13 19.5 51M44.5 13 39.5 51M11.5 25h43M9.5 39h43"></path></svg></div>

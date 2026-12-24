@@ -5523,6 +5523,12 @@ label.opt-row,.opt-row > label { cursor:pointer; }
 .opt-row small { color:var(--t2);font-size:12.5px;line-height:1.4; }
 html:lang(ko) .opt-row :is(b,small) { word-break:keep-all; }
 .opt-row > input[type="checkbox"]:not(.opt-native) { flex:0 0 19px;width:19px;height:19px;margin:0;accent-color:var(--accent); }
+/* On and off settings are switches; choosing what goes into a backup stays a checkbox. */
+.opt-row > input[role="switch"]:not(.opt-native) { flex:0 0 40px;width:40px;height:24px;padding:3px;place-content:center start;border:0;border-radius:12px;background:color-mix(in srgb,var(--t1) 26%,var(--white));box-shadow:none;transition:background-color .2s; }
+.opt-row > input[role="switch"]::before { width:18px;height:18px;margin:0;border:0;border-radius:50%;background:var(--white);box-shadow:0 1px 3px rgba(0,0,0,.28);transform:none;transition:transform .24s cubic-bezier(.3,.9,.3,1.15),background-color .2s; }
+:is(body.dark,body.custom-theme) .opt-row > input[role="switch"]:not(:checked)::before { background:color-mix(in srgb,var(--t1) 84%,var(--white)); }
+.opt-row > input[role="switch"]:checked { background:var(--ink); }
+.opt-row > input[role="switch"]:checked::before { background:var(--on-ink);transform:translateX(16px); }
 .opt-row:has(> :is(input,select):disabled) { cursor:not-allowed; }
 .opt-row:has(> :is(input,select):disabled) > * { opacity:.42;cursor:not-allowed; }
 .opt-native { position:absolute!important;width:1px!important;height:1px!important;margin:0!important;padding:0!important;border:0!important;opacity:0!important;pointer-events:none; }
@@ -6871,7 +6877,7 @@ body:not(.dark):not(.custom-theme) .version-viewer { background:#e4e3e0; }
   .version-viewer > footer { margin-bottom:12px;padding:12px 18px; }
   .version-page > .doc-paper { padding:24px; }
 }
-@media (prefers-reduced-motion:reduce) { .new-document-shell,.math-dialog-card,.new-document-template-thumb,.math-template-item > button,.recovery-toast,.recovery-papers > span,.version-viewer,.version-viewer > footer,.version-page,.find-replace-panel,.find-more,.find-expand svg { animation:none!important;transition:none!important; } }
+@media (prefers-reduced-motion:reduce) { .opt-row > input[role="switch"],.opt-row > input[role="switch"]::before,.new-document-shell,.math-dialog-card,.new-document-template-thumb,.math-template-item > button,.recovery-toast,.recovery-papers > span,.version-viewer,.version-viewer > footer,.version-page,.find-replace-panel,.find-more,.find-expand svg { animation:none!important;transition:none!important; } }
 
 .color-code-tooltip {
   position: fixed;
@@ -7711,10 +7717,17 @@ body.glass-effect .app-settings-side { background:color-mix(in srgb,var(--t1) 6%
 .app-settings-group-toggle { min-height:34px;padding:0 4px;font-size:14px; }
 .app-settings-group-toggle:hover { background:color-mix(in srgb,var(--s2) 55%,transparent); }
 .app-settings-document-preview { background:var(--s1); }
-.guide-replay-card { width:min(440px,calc(100vw - 32px));padding:0;overflow:hidden;outline:0;background:var(--white); }
-.guide-replay-list { padding:10px 0; }
+.guide-replay-card { display:flex;width:min(520px,calc(100vw - 32px));max-height:calc(100dvh - 32px);flex-direction:column;padding:0;overflow:hidden;outline:0;background:var(--white); }
+.guide-replay-list { min-height:0;padding:18px 0 20px;overflow:auto; }
+.guide-replay-card > .app-settings-head { flex:none;padding-inline:28px 20px; }
+.guide-replay-card p.ac-subhead { padding:0 28px 12px;font-size:14px;font-weight:500; }
+.guide-replay-card .opt-row { width:100%;min-height:70px;padding:12px 28px; }
+.guide-replay-card .opt-row > span { gap:5px; }
+.guide-replay-card .opt-row b { font-size:15px; }
+.guide-replay-card .opt-row small { font-size:13.5px; }
 .modal-card p.ac-subhead { margin:0;color:var(--t2);font-size:12.5px;line-height:1.45; }
 .guide-replay-secondary { margin-top:8px;padding-top:8px;border-top:1px solid var(--b1); }
+.guide-replay-card .guide-replay-secondary { margin-top:14px;padding-top:14px; }
 .shortcut-settings-card { outline:0; }
 .shortcut-setting-row { display:grid;min-height:54px;grid-template-columns:minmax(0,1fr) 158px minmax(62px,max-content);align-items:center;gap:8px;padding:7px 12px 7px 18px; }
 .shortcut-setting-row:hover { background:color-mix(in srgb,var(--s2) 62%,transparent); }
