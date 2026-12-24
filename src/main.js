@@ -14503,7 +14503,7 @@ function endSecondaryFormatContext(){
   updateUndoRedoButtons();
   if(sourceChanged)scheduleWorkspaceSave();
 }
-const secondaryFormatUiSelector='#format-tools,#fmt-heading-menu,#fmt-size-menu,#fmt-line-height-menu,#text-color-panel,#bg-color-panel,#table-size-panel,#ins-menu,#syntax-menu,.custom-format-panel,.saved-custom-format-window,.saved-color-window,.find-replace-panel';
+const secondaryFormatUiSelector='#format-tools,#fmt-heading-menu,#fmt-size-menu,#fmt-line-height-menu,#text-color-panel,#bg-color-panel,#table-size-panel,#ins-menu,.custom-format-panel,.saved-custom-format-window,.saved-color-window,.find-replace-panel';
 let formatScrollSnapshot=null,formatMenuScrollSnapshot=null,formatSelectionScrollSnapshot=null,formatScrollRestoreFrame=0,formatScrollRestoreToken=0;
 function captureFormatScrollSnapshot(){
   const secondary=documentSplitState.activePane==='secondary'&&documentSplitState.secondaryFile;
@@ -14557,7 +14557,7 @@ for(const eventName of ['mousedown','pointerdown'])document.addEventListener(eve
   if(!event.target.closest?.(secondaryFormatUiSelector))return;
   const quoteSnapshot=event.target.closest?.('#text-color-panel')&&$('text-color-panel')?.classList.contains('quote-color-mode')?quoteColorTarget?.scrollSnapshot:null;
   if(quoteSnapshot){formatScrollSnapshot=quoteSnapshot;formatMenuScrollSnapshot=quoteSnapshot;return}
-  const submenu=event.target.closest?.('#fmt-heading-menu,#fmt-size-menu,#fmt-line-height-menu,#text-color-panel,#bg-color-panel,#table-size-panel,#ins-menu,#syntax-menu,.custom-format-panel,.saved-custom-format-window');
+  const submenu=event.target.closest?.('#fmt-heading-menu,#fmt-size-menu,#fmt-line-height-menu,#text-color-panel,#bg-color-panel,#table-size-panel,#ins-menu,.custom-format-panel,.saved-custom-format-window');
   if(submenu&&formatMenuScrollSnapshot?.preview?.isConnected)formatScrollSnapshot=formatMenuScrollSnapshot;
   else{
     const selected=formatSelectionScrollSnapshot;
@@ -20879,8 +20879,8 @@ function restoreTableInsertScroll(snapshot){
   restore();requestAnimationFrame(()=>{restore();requestAnimationFrame(restore)});
 }
 
-const PANELS=['text-color-panel','bg-color-panel','custom-theme-panel','ins-menu','syntax-menu','table-size-panel'];
-const TOGGLES=['text-color-toggle','bg-color-toggle','fmt-insert-toggle','fmt-syntax-toggle','fmt-table-toggle'];
+const PANELS=['text-color-panel','bg-color-panel','custom-theme-panel','ins-menu','table-size-panel'];
+const TOGGLES=['text-color-toggle','bg-color-toggle','fmt-insert-toggle','fmt-table-toggle'];
 let quoteColorTarget=null;
 let quoteDesignClipboard=null;
 let quoteColorInteraction=null;
@@ -21010,7 +21010,6 @@ function closeAllPanels(){
   $('text-color-panel')?.classList.remove('quote-color-mode','quote-border-color-mode');
   quoteColorTarget=null;
   tableTemplateColorTarget=null;
-  hideInsertExamplePreview(true);
   TOGGLES.forEach(id=>{
     const el=$(id);
     if(!el)return;
@@ -21030,7 +21029,7 @@ function openPanel(panelId,toggleId){
   panel.style.top=panelTop+'px';
   panel.style.left=Math.min(r.left,window.innerWidth-panel.offsetWidth-8)+'px';
   restoreColorPanelPosition(panel);
-  if(panel.classList.contains('cp-panel')){
+  if(panel.matches('.cp-panel,.ins-menu')){
     panel.style.maxHeight=Math.max(160,window.innerHeight-panelTop-8)+'px';
     panel.style.overflowY='auto';
   }
@@ -21243,7 +21242,7 @@ tableSizePanel.querySelector('.table-delimiter-options').addEventListener('chang
 $('table-delimited-text').addEventListener('input',updateDelimiterControls);
 $('table-custom-delimiter').addEventListener('input',updateDelimiterControls);
 document.addEventListener('click',e=>{
-  if(!e.target.closest('.info-notice')&&!e.target.closest('.cp-wrap')&&!e.target.closest('.cp-panel')&&!e.target.closest('#fmt-insert-toggle')&&!e.target.closest('#ins-menu')&&!e.target.closest('#fmt-syntax-toggle')&&!e.target.closest('#syntax-menu')&&!e.target.closest('#table-insert-control')&&!e.target.closest('#table-size-panel')&&!e.target.closest('#ac-panel')&&!e.target.closest('#autocorrect-toggle')&&!e.target.closest('#page-layout-panel')&&!e.target.closest('#page-layout-toggle')&&!e.target.closest('.option-example-popover'))
+  if(!e.target.closest('.info-notice')&&!e.target.closest('.cp-wrap')&&!e.target.closest('.cp-panel')&&!e.target.closest('#fmt-insert-toggle')&&!e.target.closest('#ins-menu')&&!e.target.closest('#table-insert-control')&&!e.target.closest('#table-size-panel')&&!e.target.closest('#ac-panel')&&!e.target.closest('#autocorrect-toggle')&&!e.target.closest('#page-layout-panel')&&!e.target.closest('#page-layout-toggle')&&!e.target.closest('.option-example-popover'))
     closeAllPanels();
 });
 
@@ -21877,113 +21876,79 @@ $('enable-heading-fold').onchange=e=>{headingFoldEnabled=e.target.checked;if(!he
 $('enable-divider-fold').onchange=e=>{dividerFoldEnabled=e.target.checked;if(!dividerFoldEnabled){documentFoldState.primaryDivider.clear();documentFoldState.secondaryDivider.clear()}localStorage.setItem('md-option-divider-fold',dividerFoldEnabled?'1':'0');[els.preview,els.secondaryPreview].forEach(preview=>fitDocumentPaper(preview));renderMarkdown(els.editor.value);if(documentSplitState.secondaryFile){els.secondaryPreview._zzRenderText=null;renderSecondaryPreview({defer:true})}};
 
 const insMenuHtml=`
-<div id="ins-menu" class="ins-menu hidden">
-  <button class="ins-item" id="ins-hr"><span class="ins-item-icon">─</span>수평선<span class="ins-item-desc">---</span></button>
-  <button class="ins-item" id="ins-br"><span class="ins-item-icon">↵</span>줄바꿈<span class="ins-item-desc">&lt;br&gt;</span></button>
-  <button class="ins-item" id="ins-pagebreak"><span class="ins-item-icon">⋯</span>페이지 구분<span class="ins-item-desc">***</span></button>
-  <div class="ins-sep"></div>
-  <button class="ins-item" id="ins-quote"><span class="ins-item-icon">&gt;</span>인용<span class="ins-item-desc">&gt; 텍스트</span></button>
-  <button class="ins-item" id="ins-quote2"><span class="ins-item-icon">&gt;&gt;</span>중첩 인용<span class="ins-item-desc">&gt;&gt; 텍스트</span></button>
-  <button class="ins-item" id="ins-footnote"><span class="ins-item-icon">¹</span>각주<span class="ins-item-desc">[^1]</span></button>
-  <button class="ins-item" id="ins-citation"><span class="ins-item-icon">“”</span>출처 인용<span class="ins-item-desc">[@key]</span></button>
-  <button class="ins-item" id="ins-bibliography"><span class="ins-item-icon">¶</span>참고문헌<span class="ins-item-desc">[@key]: 출처</span></button>
-  <div class="ins-sep"></div>
-  <button class="ins-item" id="ins-icode"><span class="ins-item-icon">\`\`</span>인라인 코드<span class="ins-item-desc">\`코드\`</span></button>
-  <button class="ins-item" id="ins-block-code"><span class="ins-item-icon">{ }</span>코드 블록<span class="ins-item-desc">\`\`\`...\`\`\`</span></button>
-  <div class="ins-sep"></div>
-  <button class="ins-item" id="ins-ul"><span class="ins-item-icon">•</span>순서없는 목록<span class="ins-item-desc">- 항목</span></button>
-  <button class="ins-item" id="ins-ol"><span class="ins-item-icon">1.</span>순서있는 목록<span class="ins-item-desc">1. 항목</span></button>
-</div>`;
-const syntaxMenuHtml=`
-<div id="syntax-menu" class="ins-menu hidden">
+<div id="ins-menu" class="ins-menu hidden" role="dialog" aria-label="삽입">
+  <div class="ins-tabs" role="tablist"><button type="button" role="tab" data-insert-tab="divide">구분</button><button type="button" role="tab" data-insert-tab="syntax">문법</button><button type="button" role="tab" data-insert-tab="form">양식</button></div>
+  <div class="ins-grid" data-insert-group="divide">
+    <button class="ins-item" type="button" id="ins-hr"><svg viewBox="0 0 64 44" aria-hidden="true"><g opacity=".5"><path d="M14 10h36"/><path d="M14 34h28"/></g><path d="M8 22h48"/></svg><span class="ins-item-name">수평선</span><span class="ins-item-note">내용을 선으로 나눕니다.</span><span class="ins-item-desc">---</span></button>
+    <button class="ins-item" type="button" id="ins-br"><svg viewBox="0 0 64 44" aria-hidden="true"><g opacity=".5"><path d="M12 12h40"/><path d="M12 32h18"/></g><path d="M50 18v8H36m4-4-4 4 4 4"/></svg><span class="ins-item-name">줄바꿈</span><span class="ins-item-note">같은 문단에서 줄만 바꿉니다.</span><span class="ins-item-desc">&lt;br&gt;</span></button>
+    <button class="ins-item" type="button" id="ins-pagebreak"><svg viewBox="0 0 64 44" aria-hidden="true"><path d="M18 4v10h28V4M18 40V30h28v10"/><path d="M8 22h48" stroke-dasharray="4 5"/></svg><span class="ins-item-name">페이지 구분</span><span class="ins-item-note">다음 내용을 새 장에서 시작합니다.</span><span class="ins-item-desc">***</span></button>
+    <button class="ins-item" type="button" id="ins-quote"><svg viewBox="0 0 64 44" aria-hidden="true"><path class="is-bar" d="M12 9v26"/><g opacity=".5"><path d="M22 14h30"/><path d="M22 22h26"/><path d="M22 30h18"/></g></svg><span class="ins-item-name">인용</span><span class="ins-item-note">다른 사람의 글을 옮겨 적습니다.</span><span class="ins-item-desc">&gt; 텍스트</span></button>
+    <button class="ins-item" type="button" id="ins-quote2"><svg viewBox="0 0 64 44" aria-hidden="true"><path class="is-bar" d="M10 9v26M20 9v26"/><g opacity=".5"><path d="M30 14h24"/><path d="M30 22h20"/><path d="M30 30h13"/></g></svg><span class="ins-item-name">중첩 인용</span><span class="ins-item-note">인용 안에 인용을 한 번 더 넣습니다.</span><span class="ins-item-desc">&gt;&gt; 텍스트</span></button>
+    <button class="ins-item" type="button" id="ins-footnote"><svg viewBox="0 0 64 44" aria-hidden="true"><text x="17" y="33" font-size="25">A</text><text x="37" y="20" font-size="14">1</text></svg><span class="ins-item-name">각주</span><span class="ins-item-note">보충 설명을 문서 아래에 답니다.</span><span class="ins-item-desc">[^1]</span></button>
+    <button class="ins-item" type="button" id="ins-citation"><svg viewBox="0 0 64 44" aria-hidden="true"><text x="12" y="28" font-size="14">(2024)</text></svg><span class="ins-item-name">출처 인용</span><span class="ins-item-note">글의 출처를 표시합니다.</span><span class="ins-item-desc">[@key]</span></button>
+    <button class="ins-item" type="button" id="ins-bibliography"><svg viewBox="0 0 64 44" aria-hidden="true"><g opacity=".5"><path d="M16 11h38"/><path d="M22 18h26"/><path d="M16 27h34"/><path d="M22 34h28"/></g><path class="is-dot" d="M9 11h.1M9 27h.1"/></svg><span class="ins-item-name">참고문헌</span><span class="ins-item-note">인용한 출처를 목록으로 모읍니다.</span><span class="ins-item-desc">[@key]: 출처</span></button>
+    <button class="ins-item" type="button" id="ins-icode"><svg viewBox="0 0 64 44" aria-hidden="true"><text x="10" y="29" font-size="21">&lt;/&gt;</text></svg><span class="ins-item-name">인라인 코드</span><span class="ins-item-note">문장 안에 코드를 씁니다.</span><span class="ins-item-desc">\`코드\`</span></button>
+    <button class="ins-item" type="button" id="ins-block-code"><svg viewBox="0 0 64 44" aria-hidden="true"><rect x="8" y="7" width="48" height="30" rx="4"/><g opacity=".5"><path d="M16 16h14"/><path d="M20 22h22"/><path d="M16 28h10"/></g></svg><span class="ins-item-name">코드 블록</span><span class="ins-item-note">여러 줄의 코드를 넣습니다.</span><span class="ins-item-desc">\`\`\`...\`\`\`</span></button>
+    <button class="ins-item" type="button" id="ins-ul"><svg viewBox="0 0 64 44" aria-hidden="true"><g opacity=".5"><path d="M22 12h30"/><path d="M22 22h24"/><path d="M22 32h28"/></g><path class="is-dot" d="M12 12h.1M12 22h.1M12 32h.1"/></svg><span class="ins-item-name">순서없는 목록</span><span class="ins-item-note">순서 없이 항목을 나열합니다.</span><span class="ins-item-desc">- 항목</span></button>
+    <button class="ins-item" type="button" id="ins-ol"><svg viewBox="0 0 64 44" aria-hidden="true"><g opacity=".5"><path d="M22 12h30"/><path d="M22 23h24"/><path d="M22 34h28"/></g><text x="8" y="16" font-size="12">1</text><text x="8" y="27" font-size="12">2</text><text x="8" y="38" font-size="12">3</text></svg><span class="ins-item-name">순서있는 목록</span><span class="ins-item-note">번호를 붙여 항목을 나열합니다.</span><span class="ins-item-desc">1. 항목</span></button>
+  </div>
+  <div data-insert-group="syntax">
   <div class="ins-group-head">
     <span>확장 Markdown</span>
     <button class="ins-group-help" type="button" aria-label="확장 Markdown 저장 지원 안내" aria-expanded="false">?</button>
     <div class="ins-help-popover hidden" role="tooltip">전용 서식 출력은 PDF 저장만 지원합니다. MD 저장에는 문법 원문이 보존됩니다.</div>
   </div>
-  <button class="ins-item" id="ins-zz-toc"><span class="ins-item-icon">≡</span>문서 목차<span class="ins-item-desc">제목 이동 목록</span></button>
-  <button class="ins-item" id="ins-zz-sync"><span class="ins-item-icon">↔</span>동기화 블록<span class="ins-item-desc">같은 ID의 내용 연결</span></button>
-  <button class="ins-item" id="ins-doc-embed"><span class="ins-item-icon">▣</span>미니 문서<span class="ins-item-desc">[[문서!ALL]]</span></button>
-  <div class="ins-sep"></div>
+  <div class="ins-grid">
+    <button class="ins-item" type="button" id="ins-zz-toc"><svg viewBox="0 0 64 44" aria-hidden="true"><path d="M10 11h22M16 22h18M16 33h13"/><g opacity=".5"><path d="M46 11h7"/><path d="M46 22h7"/><path d="M46 33h7"/></g></svg><span class="ins-item-name">문서 목차</span><span class="ins-item-note">제목을 모아 목차를 만듭니다.</span><span class="ins-item-desc">제목 이동 목록</span></button>
+    <button class="ins-item" type="button" id="ins-zz-sync"><svg viewBox="0 0 64 44" aria-hidden="true"><rect x="8" y="12" width="17" height="20" rx="3"/><rect x="39" y="12" width="17" height="20" rx="3"/><path d="M29 18h6m-2-2 2 2-2 2M35 27h-6m2-2-2 2 2 2"/></svg><span class="ins-item-name">동기화 블록</span><span class="ins-item-note">같은 내용을 여러 곳에서 함께 고칩니다.</span><span class="ins-item-desc">같은 ID의 내용 연결</span></button>
+    <button class="ins-item" type="button" id="ins-doc-embed"><svg viewBox="0 0 64 44" aria-hidden="true"><rect x="8" y="7" width="48" height="30" rx="4"/><rect x="15" y="14" width="18" height="16" rx="2"/><g opacity=".5"><path d="M39 17h10"/><path d="M39 24h7"/></g></svg><span class="ins-item-name">미니 문서</span><span class="ins-item-note">다른 문서를 줄여서 보여 줍니다.</span><span class="ins-item-desc">[[문서!ALL]]</span></button>
+  </div>
   <div class="ins-group-head">
     <span>Obsidian 계열 문법</span>
     <button class="ins-group-help" type="button" aria-label="Obsidian 계열 문법 저장 지원 안내" aria-expanded="false">?</button>
     <div class="ins-help-popover hidden" role="tooltip">전용 서식 출력은 PDF 저장만 지원합니다. MD 저장에는 Obsidian 문법 원문이 보존됩니다.</div>
   </div>
-  <button class="ins-item" id="ins-obsidian-callout"><span class="ins-item-icon">!</span>콜아웃<span class="ins-item-desc">&gt; [!note]</span></button>
-  <button class="ins-item" id="ins-obsidian-wikilink"><span class="ins-item-icon">[[]]</span>위키 링크<span class="ins-item-desc">[[문서]]</span></button>
-  <button class="ins-item" id="ins-obsidian-embed"><span class="ins-item-icon">!</span>파일 임베드<span class="ins-item-desc">![[파일]]</span></button>
-  <button class="ins-item" id="ins-obsidian-highlight"><span class="ins-item-icon">==</span>하이라이트<span class="ins-item-desc">==텍스트==</span></button>
+  <div class="ins-grid">
+    <button class="ins-item" type="button" id="ins-obsidian-callout"><svg viewBox="0 0 64 44" aria-hidden="true"><rect x="8" y="7" width="48" height="30" rx="4"/><circle cx="18" cy="17" r="3.4"/><g opacity=".5"><path d="M27 17h21"/><path d="M15 28h30"/></g></svg><span class="ins-item-name">콜아웃</span><span class="ins-item-note">중요한 내용을 눈에 띄게 표시합니다.</span><span class="ins-item-desc">&gt; [!note]</span></button>
+    <button class="ins-item" type="button" id="ins-obsidian-wikilink"><svg viewBox="0 0 64 44" aria-hidden="true"><text x="7" y="28" font-size="19">[[ ]]</text></svg><span class="ins-item-name">위키 링크</span><span class="ins-item-note">다른 문서로 가는 링크를 넣습니다.</span><span class="ins-item-desc">[[문서]]</span></button>
+    <button class="ins-item" type="button" id="ins-obsidian-embed"><svg viewBox="0 0 64 44" aria-hidden="true"><path d="M20 6h17l8 8v24H20zM37 6v8h8"/><g opacity=".5"><path d="M26 22h13"/><path d="M26 29h9"/></g></svg><span class="ins-item-name">파일 임베드</span><span class="ins-item-note">다른 파일의 내용을 넣습니다.</span><span class="ins-item-desc">![[파일]]</span></button>
+    <button class="ins-item" type="button" id="ins-obsidian-highlight"><svg viewBox="0 0 64 44" aria-hidden="true"><rect class="is-fill" x="8" y="12" width="48" height="20" rx="3"/><text x="18" y="28" font-size="16">ABC</text></svg><span class="ins-item-name">하이라이트</span><span class="ins-item-note">글자를 형광펜처럼 칠합니다.</span><span class="ins-item-desc">==텍스트==</span></button>
+  </div>
+  </div>
+  <div class="ins-grid" data-insert-group="form">
+    <button class="ins-item" type="button" data-form-kind="checkbox"><svg viewBox="0 0 64 44" aria-hidden="true"><rect x="9" y="15" width="14" height="14" rx="3"/><path d="m12.5 22 2.6 2.6 4.6-5"/><g opacity=".5"><path d="M31 22h24"/></g></svg><span class="ins-item-name">선택 상자</span><span class="ins-item-note">끝낸 일을 표시합니다.</span></button>
+    <button class="ins-item" type="button" data-form-kind="radio"><svg viewBox="0 0 64 44" aria-hidden="true"><circle cx="16" cy="22" r="7"/><path class="is-dot" d="M16 22h.1"/><g opacity=".5"><path d="M31 22h24"/></g></svg><span class="ins-item-name">라디오 단추</span><span class="ins-item-note">여러 개 중 하나를 고릅니다.</span></button>
+    <button class="ins-item" type="button" data-form-kind="select"><svg viewBox="0 0 64 44" aria-hidden="true"><rect x="7" y="13" width="50" height="18" rx="4"/><path d="m44 20 3 3 3-3"/><g opacity=".5"><path d="M14 22h18"/></g></svg><span class="ins-item-name">콤보 상자</span><span class="ins-item-note">목록을 펼쳐 하나를 고릅니다.</span></button>
+    <button class="ins-item" type="button" data-form-kind="text"><svg viewBox="0 0 64 44" aria-hidden="true"><rect x="7" y="13" width="50" height="18" rx="4"/><path d="M15 17.500v9"/></svg><span class="ins-item-name">입력 상자</span><span class="ins-item-note">글을 직접 입력합니다.</span></button>
+    <button class="ins-item" type="button" data-form-kind="button"><svg viewBox="0 0 64 44" aria-hidden="true"><rect class="is-fill" x="9" y="13" width="46" height="18" rx="5"/><path d="M23 22h18"/></svg><span class="ins-item-name">명령 단추</span><span class="ins-item-note">누를 수 있는 단추를 넣습니다.</span></button>
+  </div>
+  <div class="ins-foot" aria-hidden="true"><span></span><code></code></div>
 </div>`;
-document.body.insertAdjacentHTML('beforeend',insMenuHtml+syntaxMenuHtml);
-const insertExamplePreviewExamples={
-  'ins-hr':['\uC218\uD3C9\uC120','---','<hr>'],
-  'ins-br':['\uC904\uBC14\uAFC8','\uCCAB\uC9F8 \uC904&lt;br&gt;\uB458\uC9F8 \uC904','\uCCAB\uC9F8 \uC904<br>\uB458\uC9F8 \uC904'],
-  'ins-pagebreak':['\uD398\uC774\uC9C0 \uAD6C\uBD84','***','<div class="insert-page-sample"><span>\uC55E \uD398\uC774\uC9C0</span><span>\uB2E4\uC74C \uD398\uC774\uC9C0</span></div>'],
-  'ins-quote':['\uC778\uC6A9','&gt; \uC778\uC6A9\uBB38','<blockquote>\uC778\uC6A9\uBB38</blockquote>'],
-  'ins-quote2':['\uC911\uCCA9 \uC778\uC6A9','&gt;&gt; \uC911\uCCA9 \uC778\uC6A9','<blockquote><blockquote>\uC911\uCCA9 \uC778\uC6A9</blockquote></blockquote>'],
-  'ins-footnote':['\uAC01\uC8FC','\uBB38\uC7A5[^1]<br><br>[^1]: \uAC01\uC8FC \uB0B4\uC6A9','\uBB38\uC7A5<sup>1</sup><small>1. \uAC01\uC8FC \uB0B4\uC6A9</small>'],
-  'ins-citation':['\uCD9C\uCC98 \uC778\uC6A9','\uC8FC\uC7A5 [@key]','\uC8FC\uC7A5 <span class="insert-cite-chip">key</span>'],
-  'ins-bibliography':['\uCC38\uACE0\uBB38\uD5CC','[@key]: \uCD9C\uCC98','<b>\uCC38\uACE0\uBB38\uD5CC</b><br><span>[key] \uCD9C\uCC98</span>'],
-  'ins-icode':['\uC778\uB77C\uC778 \uCF54\uB4DC','`code`','\uBB38\uC7A5 \uC18D <code>code</code>'],
-  'ins-block-code':['\uCF54\uB4DC \uBE14\uB85D','```js<br>const n = 1;<br>```','<pre><code>const n = 1;</code></pre>'],
-  'ins-ul':['\uC21C\uC11C\uC5C6\uB294 \uBAA9\uB85D','- \uCCAB \uBC88\uC9F8 \uD56D\uBAA9<br>- \uB450 \uBC88\uC9F8 \uD56D\uBAA9','<ul><li>\uCCAB \uBC88\uC9F8 \uD56D\uBAA9</li><li>\uB450 \uBC88\uC9F8 \uD56D\uBAA9</li></ul>'],
-  'ins-ol':['\uC21C\uC11C\uC788\uB294 \uBAA9\uB85D','1. \uCCAB \uBC88\uC9F8 \uD56D\uBAA9<br>2. \uB450 \uBC88\uC9F8 \uD56D\uBAA9','<ol><li>\uCCAB \uBC88\uC9F8 \uD56D\uBAA9</li><li>\uB450 \uBC88\uC9F8 \uD56D\uBAA9</li></ol>']
-};
-const insertExamplePreviewExamplesEn={
-  'ins-hr':['Horizontal rule','---','<hr>'],'ins-br':['Line break','First line&lt;br&gt;Second line','First line<br>Second line'],
-  'ins-pagebreak':['Page break','***','<div class="insert-page-sample"><span>Previous page</span><span>Next page</span></div>'],
-  'ins-quote':['Quote','&gt; Quoted text','<blockquote>Quoted text</blockquote>'],'ins-quote2':['Nested quote','&gt;&gt; Nested quote','<blockquote><blockquote>Nested quote</blockquote></blockquote>'],
-  'ins-footnote':['Footnote','Sentence[^1]<br><br>[^1]: Footnote text','Sentence<sup>1</sup><small>1. Footnote text</small>'],
-  'ins-citation':['Citation','Claim [@key]','Claim <span class="insert-cite-chip">key</span>'],'ins-bibliography':['Bibliography','[@key]: Source','<b>Bibliography</b><br><span>[key] Source</span>'],
-  'ins-icode':['Inline code','`code`','Inline <code>code</code>'],'ins-block-code':['Code block','```js<br>const n = 1;<br>```','<pre><code>const n = 1;</code></pre>'],
-  'ins-ul':['Bulleted list','- First item<br>- Second item','<ul><li>First item</li><li>Second item</li></ul>'],'ins-ol':['Numbered list','1. First item<br>2. Second item','<ol><li>First item</li><li>Second item</li></ol>']
-};
-let insertExamplePreview=null,insertExamplePreviewTimer=0;
-function ensureInsertExamplePreview(){
-  if(insertExamplePreview)return insertExamplePreview;
-  insertExamplePreview=document.createElement('div');
-  insertExamplePreview.className='option-example-popover insert-example-popover';
-  insertExamplePreview.hidden=true;document.body.appendChild(insertExamplePreview);
-  insertExamplePreview.addEventListener('mouseenter',()=>clearTimeout(insertExamplePreviewTimer));
-  insertExamplePreview.addEventListener('mouseleave',()=>hideInsertExamplePreview());
-  return insertExamplePreview;
+document.body.insertAdjacentHTML('beforeend',insMenuHtml);
+// The foot says when the item under the pointer is used and how it is typed.
+function describeInsertItem(item){
+  const foot=$('ins-menu').querySelector('.ins-foot');
+  foot.firstElementChild.textContent=item?.querySelector('.ins-item-note').textContent||'';
+  foot.lastElementChild.textContent=item?.querySelector('.ins-item-desc')?.textContent||'';
 }
-function positionInsertExamplePreview(button){
-  const card=ensureInsertExamplePreview(),rect=button.getBoundingClientRect(),gap=8;
-  card.style.left='0';card.style.top='0';card.hidden=false;
-  const box=card.getBoundingClientRect();
-  let left=rect.right+gap;if(left+box.width>innerWidth-8)left=rect.left-box.width-gap;
-  let top=Math.max(8,Math.min(innerHeight-box.height-8,rect.top));
-  card.style.left=`${Math.max(8,left)}px`;card.style.top=`${top}px`;
+function showInsertGroup(name){
+  const menu=$('ins-menu');
+  menu.querySelectorAll('[data-insert-tab]').forEach(tab=>{const on=tab.dataset.insertTab===name;tab.classList.toggle('active',on);tab.setAttribute('aria-selected',String(on))});
+  menu.querySelectorAll('[data-insert-group]').forEach(group=>{group.hidden=group.dataset.insertGroup!==name});
+  describeInsertItem(menu.querySelector(`[data-insert-group="${name}"] .ins-item`));
 }
-function showInsertExamplePreview(button){
-  const example=(uiLanguage!=='ko'?insertExamplePreviewExamplesEn:insertExamplePreviewExamples)[button.id];if(!example)return;
-  clearTimeout(insertExamplePreviewTimer);
-  const card=ensureInsertExamplePreview();
-  card.innerHTML=`<strong>${example[0]} ${uiLanguage!=='ko'?localized('example'):'\uC608\uC2DC'}</strong><div class="insert-example-grid"><div><small>${uiLanguage!=='ko'?localized('Syntax'):'\uBB38\uBC95'}</small><code>${example[1]}</code></div><div><small>${uiLanguage!=='ko'?localized('Preview'):'\uBBF8\uB9AC\uBCF4\uAE30'}</small><section>${example[2]}</section></div></div>`;
-  positionInsertExamplePreview(button);
-}
-function hideInsertExamplePreview(immediate=false){
-  clearTimeout(insertExamplePreviewTimer);if(!insertExamplePreview)return;
-  const hide=()=>{if(insertExamplePreview)insertExamplePreview.hidden=true};
-  immediate?hide():insertExamplePreviewTimer=setTimeout(hide,100);
-}
-$('ins-menu').querySelectorAll('.ins-item').forEach(button=>{
-  button.addEventListener('mouseenter',()=>showInsertExamplePreview(button));
-  button.addEventListener('mouseleave',()=>hideInsertExamplePreview());
-  button.addEventListener('focus',()=>showInsertExamplePreview(button));
-  button.addEventListener('blur',()=>hideInsertExamplePreview());
+$('ins-menu').querySelectorAll('[data-insert-tab]').forEach(tab=>{tab.onclick=()=>showInsertGroup(tab.dataset.insertTab)});
+$('ins-menu').querySelectorAll('.ins-item').forEach(item=>{
+  item.addEventListener('mouseenter',()=>describeInsertItem(item));
+  item.addEventListener('focus',()=>describeInsertItem(item));
 });
+showInsertGroup('divide');
 $('fmt-insert-toggle').onclick=e=>{
   e.stopPropagation();
   const open=!$('ins-menu').classList.contains('hidden');
-  open?closeAllPanels():openPanel('ins-menu','fmt-insert-toggle');
-};
-$('fmt-syntax-toggle').onclick=e=>{
-  e.stopPropagation();
-  const open=!$('syntax-menu').classList.contains('hidden');
-  open?closeAllPanels():openPanel('syntax-menu','fmt-syntax-toggle');
+  if(open){closeAllPanels();return}
+  showInsertGroup($('ins-menu').querySelector('[data-insert-tab].active').dataset.insertTab);
+  openPanel('ins-menu','fmt-insert-toggle');
 };
 function setInsertHelpVisible(button,visible){
   const popover=button.closest('.ins-group-head')?.querySelector('.ins-help-popover');
@@ -21991,7 +21956,7 @@ function setInsertHelpVisible(button,visible){
   popover.classList.toggle('hidden',!visible);
   button.setAttribute('aria-expanded',visible?'true':'false');
 }
-$('syntax-menu').querySelectorAll('.ins-group-help').forEach(button=>{
+$('ins-menu').querySelectorAll('.ins-group-help').forEach(button=>{
   button.addEventListener('mouseenter',()=>setInsertHelpVisible(button,true));
   button.addEventListener('mouseleave',()=>{
     if(button.dataset.pinned!=='1')setInsertHelpVisible(button,false);
@@ -22000,7 +21965,7 @@ $('syntax-menu').querySelectorAll('.ins-group-help').forEach(button=>{
     e.preventDefault();
     e.stopPropagation();
     const pin=button.dataset.pinned!=='1';
-    $('syntax-menu').querySelectorAll('.ins-group-help').forEach(other=>{
+    $('ins-menu').querySelectorAll('.ins-group-help').forEach(other=>{
       other.dataset.pinned='0';
       setInsertHelpVisible(other,false);
     });
@@ -22278,6 +22243,7 @@ function closeGuideModal(wrap){
   wrap.remove();
 }
 const EN_TEXT={
+  '내용을 선으로 나눕니다.':'Separates content with a line.','같은 문단에서 줄만 바꿉니다.':'Starts a new line in the same paragraph.','다음 내용을 새 장에서 시작합니다.':'Starts what follows on a new page.','다른 사람의 글을 옮겨 적습니다.':'Quotes someone else\'s words.','인용 안에 인용을 한 번 더 넣습니다.':'Places a quote inside a quote.','보충 설명을 문서 아래에 답니다.':'Adds a note at the end of the document.','글의 출처를 표시합니다.':'Shows where a statement comes from.','인용한 출처를 목록으로 모읍니다.':'Lists the sources you cited.','문장 안에 코드를 씁니다.':'Writes code within a sentence.','여러 줄의 코드를 넣습니다.':'Adds several lines of code.','순서 없이 항목을 나열합니다.':'Lists items in no set order.','번호를 붙여 항목을 나열합니다.':'Lists items with numbers.','제목을 모아 목차를 만듭니다.':'Builds a table of contents from headings.','같은 내용을 여러 곳에서 함께 고칩니다.':'Keeps the same content in step in several places.','다른 문서를 줄여서 보여 줍니다.':'Shows another document in small form.','중요한 내용을 눈에 띄게 표시합니다.':'Makes important content stand out.','다른 문서로 가는 링크를 넣습니다.':'Adds a link to another document.','다른 파일의 내용을 넣습니다.':'Places the content of another file here.','글자를 형광펜처럼 칠합니다.':'Colors text like a highlighter.','끝낸 일을 표시합니다.':'Marks what is done.','여러 개 중 하나를 고릅니다.':'Picks one of several choices.','목록을 펼쳐 하나를 고릅니다.':'Opens a list to pick one.','글을 직접 입력합니다.':'Lets you type in text.','누를 수 있는 단추를 넣습니다.':'Adds a button to press.',
   '옵션 분류':'Option categories','글쓰기':'Writing','화면':'Display','도구':'Tools','Markdown 창':'Markdown pane','누른 자리에서 바로 다음 줄로 넘어갑니다.':'Moves to the next line right where you press it.','미리보기에서 Markdown 쓰기':'Write Markdown in the preview','문법을 입력하면 바로 서식이 됩니다.':'What you type turns into formatting right away.','주소를 링크로 바꾸기':'Turn addresses into links','붙여넣은 주소를 누를 수 있게 만듭니다.':'Makes a pasted address clickable.','기호 안 공백 정리':'Tidy spaces inside symbols','잘못 들어간 공백 때문에 서식이 깨지지 않습니다.':'Stray spaces no longer break your formatting.','목록으로 바꿀 때 서식 확인':'Check formatting before making a list','색상이나 강조가 있으면 먼저 물어봅니다.':'Asks first when there is color or emphasis.','제목 1과 제목 2 아래에 선을 긋습니다.':'Draws a line below headings 1 and 2.','제목별 접기':'Fold by headings','다음 같은 단계 제목까지 접습니다.':'Folds up to the next heading of the same level.','구분선별 접기':'Fold by dividers','다음 구분선까지 접습니다.':'Folds up to the next divider.','글자색 보정':'Adjust text colors','배경에 묻히는 글자색을 읽기 쉽게 바꿉니다.':'Makes text that blends into the background readable.','행 번호':'Line numbers','줄 왼쪽에 번호를 붙입니다.':'Numbers each line on the left.','긴 줄 줄바꿈':'Wrap long lines','가로로 밀지 않아도 한눈에 보입니다.':'See it all without scrolling sideways.','미리보기 자리':'Preview position','Markdown 창의 어느 쪽에 둘까요?':'Which side of the Markdown pane?','함께 스크롤':'Scroll together','한쪽을 내리면 같은 내용을 따라갑니다.':'The other side follows to the same content.','선택한 곳 표시':'Show what you select','고른 글을 반대쪽에서도 찾아 줍니다.':'Finds the selected text on the other side too.','다른 문서를 옆에 두고 함께 편집합니다.':'Edit another document side by side.','한쪽을 내린 만큼 다른 쪽도 움직입니다.':'The other document moves by the same distance.','각 문서 안에서 어디에 둘까요?':'Where inside each document?','위':'Top','아래':'Bottom','문장에 마우스를 올려 원문을 고칩니다.':'Rest the pointer on a sentence to edit its source.','표 머리글에서 행을 거르거나 정렬합니다.':'Filter or sort rows from the table header.','문서의 #태그를 모아 바로 이동합니다.':'Gathers the #tags in a document and jumps to them.',
   '달력 설정':'Calendar','장 단위로 나누기':'Split into pages','넘치는 내용을 다음 장으로 옮깁니다. PDF도 같게 나뉩니다. 1단에서 사용할 수 있습니다.':'Moves overflowing content to the next page. The PDF breaks at the same places. Works with one column.','한 장에 다 들어가지 않는 문단, 이미지, 표의 행을 다음 장으로 옮깁니다.':'Moves paragraphs, images and table rows that do not fit to the next page.','장 나누기 버튼 표시':'Show page break button','장 나누기 모드 사용 중':'Page break mode is on','종료':'Turn off','나눌 문단 사이에 마우스를 올리세요.':'Point between the paragraphs to split.','나눌 문단 사이를 누르세요.':'Tap between the paragraphs to split.','보기나 분할 화면에서 나눌 수 있습니다.':'Pages can be split in Preview or Split view.','문단 사이에 마우스를 올리면 버튼이 나타납니다.':'Shows a button when you point between paragraphs.','문단 사이를 누르면 버튼이 나타납니다.':'Shows a button when you tap between paragraphs.','버튼을 누르면 그 아래 내용이 새 장에서 시작합니다. 나눈 자리에 다시 마우스를 올리면 해제할 수 있습니다.':'Click the button to start a new page there. Point at the break again to remove it.','나누기 해제':'Remove break','페이지 보기 전환':'Toggle page view','종이 모양 페이지 보기를 켜거나 끄기':'Turn paper page view on or off','용지 방향 전환':'Toggle orientation','선택한 문서의 세로·가로 방향 바꾸기':'Switch the selected document between portrait and landscape','장 나누기':'Page break','편집 화면에서 현재 위치 아래에 장 나누기 삽입':'Insert a page break below the current line','페이지':'Page','페이지 보기와 장 나누기':'Page view and page breaks','구분선':'Dividers','한 문서':'Single document','두 문서':'Two documents',
   '데이터 앞의 빈 행·열까지 A1부터 보여줍니다. 삽입할 범위는 바뀌지 않습니다.':'Show empty rows and columns before the data, starting at A1. The inserted range does not change.','끔':'Off','켬':'On',
@@ -22438,7 +22404,7 @@ const EN_TEXT={
   '왼쪽 정렬':'Align left','가운데 정렬':'Align center','오른쪽 정렬':'Align right','기본 표 삽입':'Insert basic table','표 크기 선택':'Choose table size',
   '표 서식':'Table styles','세부 설정':'Details','표 너비 (%)':'Table width (%)','행 높이':'Row height','셀 여백':'Cell padding','셀 간격':'Cell spacing','텍스트 정렬':'Text alignment','표 배경색':'Table background','머리글 배경색':'Header background','머리글 글자색':'Header text color','테두리색':'Border color','테두리 굵기':'Border width','행·열 수도 함께 적용':'Apply row and column counts','셀별 글자색·배경색 유지':'Keep per-cell text and background colors','행·열 수 적용':'Apply dimensions','셀별 색상 유지':'Keep cell colors','셀마다 따로 지정한 글자색과 배경색을 템플릿 색상으로 덮어쓰지 않습니다.':'Prevents template colors from replacing text and background colors set on individual cells.','현재 표의 설정을 불러왔습니다. 표 크기는 선택한 경우에만 바뀝니다.':'Current table settings loaded. Table dimensions change only when selected.','복사본':'copy','복제한 표 서식':'Duplicated table style','개 표 서식 복제됨':' table styles duplicated','개 표 서식 삭제됨':' table styles deleted','저장한 커스텀 표 서식이 없습니다.':'No saved custom table styles.','커스텀 서식 이름':'Custom style name',
   '기본 정렬':'Default alignment','혼합 정렬':'Mixed alignment','셀별 서식 저장':'Save per-cell formatting','적용 항목':'Items to apply','선택 셀 서식 지우기':'Clear selected cell formatting','선택한 셀의 개별 서식을 지웠습니다.':'Cleared formatting from the selected cells.','표 크기(행·열)도 적용':'Also apply table size (rows and columns)','행·열 수까지 맞추기':'Match row and column counts','행·열 수 적용 도움말':'Row and column count help','이 옵션을 켜면 서식에 저장된 행·열 수로 표 구조가 변경됩니다.\n끄면 현재 표 구조를 유지하며, 셀별 서식은 위치가 일치하는 셀에만 적용됩니다.':'When enabled, the table structure is changed to the row and column counts stored in the style.\nWhen disabled, the current structure is preserved and per-cell formatting is applied only where cell positions match.','저장과 표 크기':'Save and table size','저장되지 않은 서식':'Unsaved style','현재 설정 미리보기':'Current settings preview','서식 상세 미리보기':'Style detail preview','목록으로 돌아가기':'Back to list','더블클릭하여 이름 바꾸기':'Double-click to rename','서식 이름':'Style name','현재 표의 서식과 셀 설정을 불러왔습니다. 필요한 항목만 선택해 적용할 수 있습니다.':'The current table formatting and cell settings are loaded. Choose only what you want to apply.',
-  '이미지 삽입':'Insert image','링크 삽입':'Insert link','수식 삽입':'Insert equation','양식 개체 삽입':'Insert form control','옵션 ▾':'Options ▾'
+  '이미지 삽입':'Insert image','링크 삽입':'Insert link','수식 삽입':'Insert equation','옵션 ▾':'Options ▾'
   ,'새 문서.md':'New document.md','폴더 추가':'Add folder','서식 글씨 크기 조절':'Adjust style font size','빠른 편집 대기 시간':'Quick-edit delay',
   '새 사용자 지정 서식':'New custom style','왼쪽에서 서식을 만들고, 오른쪽에서 이름과 저장할 속성을 정합니다.':'Create the style on the left, then set its name and saved properties on the right.',
   '서식 등록 순서':'How to save a style','글자 크기·색·배경·정렬을 원하는 모양으로 정합니다.':'Set the size, colors, background, and alignment.','저장할 항목 선택':'Choose saved properties','나중에 다시 적용할 속성만 체크합니다.':'Check only the properties you want to reuse.','이름 입력 후 저장':'Name and save','목록에서 알아보기 쉬운 이름으로 등록합니다.':'Save it with a recognizable name.','예시':'Example','→ 선택한 글에 한 번에 적용':'→ Apply to selected text at once','1. 서식 적용':'1. Apply a style','프리뷰에서 글을 드래그한 뒤 저장된 서식을 누릅니다.':'Select text in Preview, then choose a saved style.','일반 문장과':'Regular text and','2. 새 서식 등록':'2. Save a new style','은 직접 모양을 만들고,':' lets you create a style from scratch, while ','은 현재 선택한 글의 모양을 가져옵니다.':' captures the formatting of the selected text.','모양 설정':'Set appearance','저장 항목 선택':'Choose properties','이름 입력':'Enter a name','가이드를 닫아도 ‘기능 가이드 다시 보기’에서 다시 확인할 수 있습니다.':'You can reopen this guide from Replay feature guide.','사용자 지정 서식 등록 가이드':'Custom style registration guide',
@@ -23909,15 +23875,17 @@ function formControlEditorConfig(control){
     :lastFormInsert.options.map(option=>({...option}));
   return{type:['checkbox','radio','select','text','button'].includes(type)?type:'text',label,options:options.length?options:[{label:previewUiText('선택 1','Option 1'),value:'option-1'}],selectedIndex:field?.tagName==='SELECT'?Math.max(0,field.selectedIndex):0};
 }
-function insertFormControl(controlToEdit=null){
+function insertFormControl(controlToEdit=null,kind=''){
   if(!(controlToEdit instanceof Element)||!controlToEdit.matches('.zz-form-control'))controlToEdit=null;
   const existing=document.querySelector('.form-insert-panel');
   if(existing){
+    const type=existing.querySelector('#zz-form-type');
+    if(kind&&type){type.value=kind;type.dispatchEvent(new Event('change',{bubbles:true}))}
     existing.querySelector('input,select,button')?.focus();
     return;
   }
   const editing=Boolean(controlToEdit&&els.preview.contains(controlToEdit));
-  const initial=editing?formControlEditorConfig(controlToEdit):lastFormInsert;
+  const initial=editing?formControlEditorConfig(controlToEdit):{...lastFormInsert,...(kind?{type:kind}:{})};
   let context=editing?null:captureInsertionContext();
   const selected=type=>initial.type===type?' selected':'';
   const optionRow=(option,index)=>{const displayOptionLabel=uiLanguage!=='ko'&&/^선택 \d+$/.test(option.label)?localized(`Option ${index+1}`):option.label;return `<div class="form-option-row">
@@ -24149,7 +24117,7 @@ $('ins-quote2').onclick=()=>applyQuote(2);
 $('ins-footnote').onclick=insertFootnote;
 $('ins-citation').onclick=insertCitationDefinition;
 $('ins-bibliography').onclick=insertBibliography;
-$('fmt-form').onclick=()=>insertFormControl();
+$('ins-menu').querySelectorAll('[data-form-kind]').forEach(item=>{item.onclick=()=>{closeAllPanels();insertFormControl(null,item.dataset.formKind)}});
 $('ins-zz-toc').onclick=insertZzToc;
 $('ins-zz-sync').onclick=insertZzSync;
 $('ins-doc-embed').onclick=insertDocumentEmbed;
