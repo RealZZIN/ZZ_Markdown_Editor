@@ -8021,11 +8021,11 @@ function renderDocumentOutline(){
   const structureCollapsed=collapsedOutlineSections.structure;
   const tagsCollapsed=collapsedOutlineSections.tags;
   const structureSection=`<section class="outline-section${structureCollapsed?' collapsed':''}" data-outline-section-panel="structure">
-    <button class="outline-section-toggle" type="button" data-outline-section="structure" aria-expanded="${!structureCollapsed}"><span class="outline-section-chevron" aria-hidden="true"></span><span>${label('서식','Structure')}</span><span class="outline-section-count">${headings.length}</span></button>
+    <button class="outline-section-toggle" type="button" data-outline-section="structure" aria-expanded="${!structureCollapsed}"><span class="outline-section-chevron" aria-hidden="true"></span><span>${label('서식','Structure')}</span><span class="outline-section-count">[${headings.length}]</span></button>
     <div class="outline-section-body">${headingRows||`<div class="muted" style="padding:8px 10px">${label('제목 서식이 없습니다.','No heading styles.')}</div>`}</div>
   </section>`;
   const tagSection=hashtagNavigatorEnabled?`<section class="outline-section${tagsCollapsed?' collapsed':''}" data-outline-section-panel="tags">
-    <button class="outline-section-toggle" type="button" data-outline-section="tags" aria-expanded="${!tagsCollapsed}"><span class="outline-section-chevron" aria-hidden="true"></span><span>${label('해시태그','Hashtags')}</span><span class="outline-section-count">${tags.length}</span></button>
+    <button class="outline-section-toggle" type="button" data-outline-section="tags" aria-expanded="${!tagsCollapsed}"><span class="outline-section-chevron" aria-hidden="true"></span><span>${label('해시태그','Hashtags')}</span><span class="outline-section-count">[${tags.length}]</span></button>
     <div class="outline-section-body">${tags.length?tags.map(tag=>`<button class="tag-item" type="button" data-outline-tag="${htmlEsc(tag)}">${htmlEsc(tag)}</button>`).join(''):`<div class="muted" style="padding:8px 10px">${label('사용된 해시태그가 없습니다.','No hashtags used.')}</div>`}</div>
   </section>`:'';
   els.outline.innerHTML=structureSection+tagSection;
