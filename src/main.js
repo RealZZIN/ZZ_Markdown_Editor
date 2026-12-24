@@ -6089,7 +6089,7 @@ const tableTemplateBase={background:'#ffffff',headerBackground:'#e7e5e1',stripeB
 const TABLE_TEMPLATES=[
   {id:'basic',name:'기본',description:'얇은 테두리와 단정한 머리글',...tableTemplateBase},
   {id:'stripe',name:'줄무늬',description:'행을 번갈아 구분합니다.',...tableTemplateBase,headerBackground:'#30302e',headerTextColor:'#ffffff',stripeBackground:'#eeeeea'},
-  {id:'horizontal',name:'가로선',description:'세로선 없이 행만 구분합니다.',...tableTemplateBase,background:'transparent',headerBackground:'transparent',stripeBackground:'transparent',borderColor:'#a7a49e',borderWidth:1,layout:'auto',lines:'horizontal'},
+  {id:'horizontal',name:'가로선',description:'세로선 없이 행만 구분합니다.',...tableTemplateBase,background:'transparent',headerBackground:'transparent',stripeBackground:'transparent',borderColor:'#a7a49e',borderWidth:1,layout:'auto',lines:'horizontal',cellStyleOptions:{...tableTemplateBase.cellStyleOptions,textColor:false}},
   {id:'header',name:'강조 머리글',description:'첫 행을 강하게 표시합니다.',...tableTemplateBase,headerBackground:'#315f3c',headerTextColor:'#ffffff',borderColor:'#315f3c'},
   {id:'compact',name:'컴팩트',description:'정보가 많은 표에 적합합니다.',...tableTemplateBase,fontSize:12,padding:4,rowHeight:25,width:92},
   {id:'card',name:'카드형',description:'셀 사이를 분리해 보여줍니다.',...tableTemplateBase,spacing:5,borderWidth:1,rowHeight:38,background:'#f7f6f3',headerBackground:'#dad7d0'},
@@ -7252,7 +7252,7 @@ function installScrollStepButtons(scroller,axis='vertical',className=''){
     const controlsSpace=previous.hidden||!controlsAffectLayout?0:(horizontal?previous.offsetWidth+next.offsetWidth:previous.offsetHeight+next.offsetHeight);
     const reservedOverlaySpace=shell.classList.contains('custom-format-folder-scroll')&&shell.classList.contains('has-scroll-steps')?58:0;
     const availableWithoutControls=client+controlsSpace,overflow=size-reservedOverlaySpace>availableWithoutControls+2,shouldHide=!overflow;
-    shell.dataset.scrollAxis=current;previous.textContent=horizontal?'‹':'⌃';next.textContent=horizontal?'›':'⌄';previous.setAttribute('aria-label',horizontal?'왼쪽으로 이동':'위로 이동');next.setAttribute('aria-label',horizontal?'오른쪽으로 이동':'아래로 이동');
+    shell.dataset.scrollAxis=current;previous.textContent=horizontal?'‹':'⌃';next.textContent=horizontal?'›':'⌄';previous.setAttribute('aria-label',previewUiText(horizontal?'왼쪽으로 이동':'위로 이동'));next.setAttribute('aria-label',previewUiText(horizontal?'오른쪽으로 이동':'아래로 이동'));
     shell.classList.toggle('has-scroll-steps',overflow);
     if(previous.hidden!==shouldHide)previous.hidden=next.hidden=shouldHide;
     previous.disabled=!overflow||position<=1;next.disabled=!overflow||position+client>=size-1;
@@ -9778,6 +9778,8 @@ function cleanPreviewHtml(root,{preserveMath=false}={}){
     cell.classList.remove('cell-overflowing');
     if(!cell.className)cell.removeAttribute('class');
   });
+  // The mark that holds the caret on a new checklist line is not part of its text.
+  root.querySelectorAll('li > input[type="checkbox"],li > p > input[type="checkbox"]').forEach(box=>{if(box.nextSibling?.nodeType===Node.TEXT_NODE)box.nextSibling.data=box.nextSibling.data.replace(/\u200b/g,'')});
   root.querySelectorAll('span,font').forEach(el=>{
     const text=el.textContent.replace(/\u200b/g,'').trim();
     const hasMedia=el.querySelector('img,table,hr,br');
@@ -10848,7 +10850,7 @@ function showInfoNotice(title,message){
     close();
   });
   document.addEventListener('keydown',onKey);
-  document.body.appendChild(wrap);
+  document.body.appendChild(wrap);raiseDialogAboveOthers(wrap);
   wrap.querySelector('button').focus();
 }
 function findTextMatches(text,needle,matchCase,wholeWord,includeSpaces=true){
@@ -11683,7 +11685,6 @@ const NEW_DOCUMENT_TEMPLATES=[
   {id:'meeting',category:'work',title:'회의록',titleEn:'Meeting notes',description:'참석자, 안건, 결정 사항과 후속 작업을 기록합니다.',descriptionEn:'Track attendees, decisions, and follow-up tasks.',icon:'◉',body:()=>previewUiText(`# 회의록\n\n- 참석자:\n- 목적:\n\n## 안건\n\n1. \n\n## 논의 내용\n\n## 결정 사항\n\n- \n\n## 후속 작업\n\n| 담당자 | 작업 | 기한 | 상태 |\n| --- | --- | --- | --- |\n|  |  |  | 예정 |\n`,`# Meeting notes\n\n- Attendees:\n- Purpose:\n\n## Agenda\n\n1. \n\n## Discussion\n\n## Decisions\n\n- \n\n## Follow-up\n\n| Owner | Task | Due | Status |\n| --- | --- | --- | --- |\n|  |  |  | Planned |\n`)},
   {id:'project',category:'work',title:'프로젝트 계획서',titleEn:'Project plan',description:'목표, 범위, 일정과 위험 요소를 한 문서에 정리합니다.',descriptionEn:'Plan goals, scope, schedule, and risks.',icon:'◆',body:()=>previewUiText(`# 프로젝트 계획서\n\n## 목표\n\n## 범위\n\n### 포함\n\n- \n\n### 제외\n\n- \n\n## 일정\n\n| 단계 | 기간 | 결과물 |\n| --- | --- | --- |\n| 준비 |  |  |\n| 진행 |  |  |\n| 마무리 |  |  |\n\n## 할 일\n\n- [ ] \n\n## 위험 요소\n\n| 위험 | 영향 | 대응 |\n| --- | --- | --- |\n|  |  |  |\n`,`# Project plan\n\n## Goals\n\n## Scope\n\n### Included\n\n- \n\n### Excluded\n\n- \n\n## Schedule\n\n| Phase | Period | Deliverable |\n| --- | --- | --- |\n| Prepare |  |  |\n| Execute |  |  |\n| Wrap up |  |  |\n\n## To do\n\n- [ ] \n\n## Risks\n\n| Risk | Impact | Response |\n| --- | --- | --- |\n|  |  |  |\n`)}
 ];
-const NEW_DOCUMENT_CALENDAR_FOLDED_KEY='zz-new-document-calendar-folded-v1';
 function showNewDocumentStudio(){
   document.querySelector('.new-document-studio')?.remove();
   const now=new Date(),wrap=document.createElement('div');
@@ -11695,20 +11696,10 @@ function showNewDocumentStudio(){
     <div class="new-document-body">
       <nav aria-label="템플릿 분류"><button class="active" type="button" data-template-category="all">전체</button><button type="button" data-template-category="blank">빈 문서</button><button type="button" data-template-category="plan">기록·계획</button><button type="button" data-template-category="study">학습</button><button type="button" data-template-category="work">업무</button><button type="button" data-template-category="custom">커스텀</button><button type="button" class="template-folder-add" data-new-document-folder-add aria-label="폴더 추가" title="폴더 추가">＋</button></nav>
       <main><div class="new-document-grid" data-template-grid></div></main>
-      <aside><div class="new-document-preview" data-template-preview></div><label class="new-document-name"><input type="text" aria-label="문서 이름" title="문서 이름" data-template-name value="${htmlEsc(nextUntitledName())}"></label><label class="new-document-location"><select data-new-document-location aria-label="새 문서를 추가할 폴더"></select></label>${choice('orientation','용지 방향',[['portrait','세로'],['landscape','가로']])}${choice('columns','본문 단',[['1','1단'],['2','2단'],['3','3단'],['4','4단']])}<div class="new-document-calendar-options" data-calendar-options hidden><button class="new-document-calendar-fold" type="button" data-calendar-fold><strong>달력 설정</strong><span data-calendar-summary></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5"></path></svg></button><div class="new-document-calendar-fields"><div><div class="new-document-calendar-mode"><button class="active" type="button" data-calendar-mode="single">단일 선택</button><button type="button" data-calendar-mode="range">기간 선택</button></div><label>시작 연도<input type="number" min="1900" max="2200" value="${now.getFullYear()}" data-calendar-year></label><label>시작 월<select data-calendar-month>${Array.from({length:12},(_,index)=>`<option value="${index+1}" ${index===now.getMonth()?'selected':''}>${index+1}월</option>`).join('')}</select></label><label data-calendar-end hidden>종료 연도<input type="number" min="1900" max="2200" value="${now.getFullYear()}" data-calendar-end-year></label><label data-calendar-end hidden>종료 월<select data-calendar-end-month>${Array.from({length:12},(_,index)=>`<option value="${index+1}" ${index===now.getMonth()?'selected':''}>${index+1}월</option>`).join('')}</select></label></div></div></div><label class="new-document-default"><input type="checkbox" data-template-default><span>새 문서에서 기본으로 선택</span></label></aside>
+      <aside><div class="new-document-preview" data-template-preview></div><label class="new-document-name"><input type="text" aria-label="문서 이름" title="문서 이름" data-template-name value="${htmlEsc(nextUntitledName())}"></label><label class="new-document-location"><select data-new-document-location aria-label="새 문서를 추가할 폴더"></select></label>${choice('orientation','용지 방향',[['portrait','세로'],['landscape','가로']])}${choice('columns','본문 단',[['1','1단'],['2','2단'],['3','3단'],['4','4단']])}<div class="new-document-calendar-options" data-calendar-options hidden><button class="new-document-calendar-open" type="button" data-calendar-open aria-haspopup="dialog" aria-expanded="false" aria-label="달력 설정" title="달력 설정"><span data-calendar-summary></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5"></path></svg></button><div class="new-document-calendar-panel" role="dialog" aria-label="달력 설정" data-calendar-panel hidden><div class="new-document-calendar-mode"><button class="active" type="button" data-calendar-mode="single">단일 선택</button><button type="button" data-calendar-mode="range">기간 선택</button></div><div class="new-document-calendar-ends" data-calendar-ends hidden><button type="button" data-calendar-end="start"><small>시작 월</small><b></b></button><button type="button" data-calendar-end="end"><small>종료 월</small><b></b></button></div><div class="new-document-calendar-year"><button type="button" data-calendar-year-step="-1" aria-label="연도 줄이기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14 7-5 5 5 5"></path></svg></button><input type="number" min="1900" max="2200" aria-label="연도" data-calendar-year><button type="button" data-calendar-year-step="1" aria-label="연도 늘리기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m10 7 5 5-5 5"></path></svg></button></div><div class="new-document-calendar-months" data-calendar-months></div></div></div><label class="new-document-default"><input type="checkbox" data-template-default><span>새 문서에서 기본으로 선택</span></label></aside>
     </div>
     <footer><button class="tool responsive-settings-toggle" type="button" data-new-document-settings aria-expanded="false" aria-label="설정" title="설정"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 12h3M11 12h9M4 17h7M15 17h5"></path><circle cx="16" cy="7" r="2"></circle><circle cx="9" cy="12" r="2"></circle><circle cx="13" cy="17" r="2"></circle></svg></button><span data-template-status hidden aria-live="polite"></span><button class="tool" type="button" data-new-document-cancel>취소</button><button class="tool primary" type="button" data-new-document-create>만들기</button></footer>
   </div>`;
-  const installYearStepper=(selector,stepAttribute,label)=>{
-    const input=wrap.querySelector(selector);
-    if(!input)return;
-    const control=document.createElement('span');control.className='new-document-year-control';
-    const stepper=document.createElement('span');stepper.className='size-stepper';
-    stepper.innerHTML=`<button class="size-up" type="button" ${stepAttribute}="1" aria-label="${label} 늘리기"></button><button class="size-down" type="button" ${stepAttribute}="-1" aria-label="${label} 줄이기"></button>`;
-    input.before(control);control.append(input,stepper);
-  };
-  installYearStepper('[data-calendar-year]','data-calendar-year-step','시작 연도');
-  installYearStepper('[data-calendar-end-year]','data-calendar-end-year-step','종료 연도');
   wrap.querySelector('[data-template-preview]')?.remove();
   const grid=wrap.querySelector('[data-template-grid]'),nameInput=wrap.querySelector('[data-template-name]'),calendarOptions=wrap.querySelector('[data-calendar-options]'),status=wrap.querySelector('[data-template-status]');
   const locationSelect=wrap.querySelector('[data-new-document-location]');
@@ -11736,15 +11727,41 @@ function showNewDocumentStudio(){
   syncTemplateFolderDivider(templateNav);
   const defaultId=localStorage.getItem(NEW_DOCUMENT_DEFAULT_TEMPLATE_KEY),defaultTemplate=templates.find(template=>template.id===defaultId);
   let selected=defaultTemplate||templates[0];
-  const options=()=>({mode:calendarMode,year:Number(wrap.querySelector('[data-calendar-year]').value)||now.getFullYear(),month:Number(wrap.querySelector('[data-calendar-month]').value)||now.getMonth()+1,endYear:Number(wrap.querySelector('[data-calendar-end-year]').value)||now.getFullYear(),endMonth:Number(wrap.querySelector('[data-calendar-end-month]').value)||now.getMonth()+1});
-  const calendarFold=wrap.querySelector('[data-calendar-fold]'),calendarFields=wrap.querySelector('.new-document-calendar-fields');
-  const foldCalendar=folded=>{calendarOptions.classList.toggle('is-folded',folded);calendarFields.inert=folded;calendarFold.setAttribute('aria-expanded',String(!folded))};
-  foldCalendar(localStorage.getItem(NEW_DOCUMENT_CALENDAR_FOLDED_KEY)==='1');
-  calendarFold.onclick=()=>{const folded=!calendarOptions.classList.contains('is-folded');localStorage.setItem(NEW_DOCUMENT_CALENDAR_FOLDED_KEY,folded?'1':'0');foldCalendar(folded)};
+  // Months count from year 0, so one number orders a start and an end.
+  const monthNow=now.getFullYear()*12+now.getMonth();
+  let calendarStart=monthNow,calendarEnd=monthNow,calendarEditing='start',calendarYear=now.getFullYear();
+  const options=()=>({mode:calendarMode,year:Math.floor(calendarStart/12),month:calendarStart%12+1,endYear:Math.floor(calendarEnd/12),endMonth:calendarEnd%12+1});
+  const monthText=(value,style={year:'numeric',month:'long'})=>new Date(Math.floor(value/12),value%12,1).toLocaleDateString(uiLocale(),style);
+  const calendarOpen=wrap.querySelector('[data-calendar-open]'),calendarPanel=wrap.querySelector('[data-calendar-panel]'),calendarYearInput=wrap.querySelector('[data-calendar-year]'),calendarMonths=wrap.querySelector('[data-calendar-months]');
+  calendarMonths.innerHTML=Array.from({length:12},(_,index)=>`<button type="button" data-calendar-month="${index}">${htmlEsc(monthText(monthNow-now.getMonth()+index,{month:'short'}))}</button>`).join('');
+  const paintCalendar=()=>{
+    const range=calendarMode==='range';
+    wrap.querySelectorAll('[data-calendar-mode]').forEach(item=>{const active=item.dataset.calendarMode===calendarMode;item.classList.toggle('active',active);item.setAttribute('aria-pressed',String(active))});
+    wrap.querySelector('[data-calendar-ends]').hidden=!range;
+    wrap.querySelectorAll('[data-calendar-end]').forEach(item=>{const end=item.dataset.calendarEnd;item.classList.toggle('active',end===calendarEditing);item.setAttribute('aria-pressed',String(end===calendarEditing));item.querySelector('b').textContent=monthText(end==='start'?calendarStart:calendarEnd,{year:'numeric',month:'short'})});
+    if(document.activeElement!==calendarYearInput)calendarYearInput.value=String(calendarYear);
+    calendarMonths.querySelectorAll('button').forEach((button,index)=>{
+      const value=calendarYear*12+index,edge=value===calendarStart||range&&value===calendarEnd;
+      button.classList.toggle('active',edge);button.classList.toggle('between',range&&value>calendarStart&&value<calendarEnd);button.setAttribute('aria-pressed',String(edge));
+    });
+  };
+  const showCalendar=open=>{
+    calendarPanel.hidden=!open;calendarOpen.setAttribute('aria-expanded',String(open));
+    if(!open)return;
+    calendarEditing='start';calendarYear=Math.floor(calendarStart/12);paintCalendar();
+    calendarPanel.style.left='0';
+    const over=calendarPanel.getBoundingClientRect().right-wrap.querySelector('.new-document-shell').getBoundingClientRect().right+12;
+    if(over>0)calendarPanel.style.left=`${-over}px`;
+  };
+  const turnCalendarYear=year=>{
+    calendarYear=Math.max(1900,Math.min(2200,year));
+    if(calendarMode==='single'){calendarStart=calendarEnd=calendarYear*12+calendarStart%12;render()}
+    paintCalendar();
+  };
   const updatePreview=()=>{
-    const month=(year,index)=>new Date(year,index-1,1).toLocaleDateString(uiLocale(),{year:'numeric',month:'long'}),range=options();
     calendarOptions.hidden=!selected.calendar||!grid.querySelector('[data-template-id]');
-    wrap.querySelector('[data-calendar-summary]').textContent=month(range.year,range.month)+(range.mode==='range'?` – ${month(range.endYear,range.endMonth)}`:'');
+    if(calendarOptions.hidden)showCalendar(false);
+    wrap.querySelector('[data-calendar-summary]').textContent=monthText(calendarStart)+(calendarEnd>calendarStart?` – ${monthText(calendarEnd)}`:'');
     status.textContent=newDocumentTemplateText(selected,'description');
     wrap.querySelector('[data-template-default]').checked=localStorage.getItem(NEW_DOCUMENT_DEFAULT_TEMPLATE_KEY)===selected.id;
   };
@@ -11764,7 +11781,7 @@ function showNewDocumentStudio(){
     const own=category==='custom'||category.startsWith('folder:');
     grid.classList.toggle('is-empty',!visible.length);
     wrap.querySelector('[data-new-document-create]').disabled=!visible.length;wrap.querySelector('[data-template-default]').disabled=!visible.length;
-    if(!visible.length){grid.innerHTML=query||!own?'<div class="new-document-empty"><p>조건에 맞는 템플릿이 없습니다.</p></div>':`<button class="new-document-empty" type="button" data-template-upload><i></i><b>템플릿 업로드</b><p>${category==='custom'?'MD 파일을 업로드해 나만의 템플릿을 추가하세요.':'MD 파일을 이 폴더에 추가합니다. 다른 템플릿을 폴더 이름으로 끌어와도 됩니다.'}</p></button>`;updatePreview();return}
+    if(!visible.length){grid.innerHTML=query||!own?'<div class="new-document-empty"><p>조건에 맞는 템플릿이 없습니다.</p></div>':`<button class="new-document-empty" type="button" data-template-upload><i></i><b>템플릿 업로드</b><p>${category==='custom'?'MD 파일을 업로드해 나만의 템플릿을 추가하세요.':'다른 템플릿을 폴더 이름으로 끌어와도 됩니다.'}</p></button>`;updatePreview();return}
     if(!visible.some(template=>template.id===selected.id))selected=visible[0];
     grid.replaceChildren(...visible.map(template=>{
       const button=document.createElement('button');button.type='button';button.className='new-document-template'+(template.id===selected.id?' selected':'');button.dataset.templateId=template.id;button.draggable=!!template.custom;
@@ -11778,7 +11795,7 @@ function showNewDocumentStudio(){
   };
   const closeTemplateMenu=()=>{templateMenu?.remove();templateMenu=null};
   const close=()=>{closeTemplateMenu();document.removeEventListener('keydown',onKey);wrap.remove()};
-  const onKey=event=>{if(event.key==='Escape'&&!event.__zzFeatureGuideClosed)close();else if(event.key==='Delete'&&!event.target.closest('input,textarea,select,[contenteditable="true"]')){const button=document.activeElement?.closest?.('[data-template-folder-id]'),folder=folders.find(item=>item.id===button?.dataset.templateFolderId);if(folder){event.preventDefault();deleteDocumentFolder(folder)}}};
+  const onKey=event=>{if(event.key==='Escape'&&!event.__zzFeatureGuideClosed){if(!calendarPanel.hidden){showCalendar(false);calendarOpen.focus();return}close()}else if(event.key==='Delete'&&!event.target.closest('input,textarea,select,[contenteditable="true"]')){const button=document.activeElement?.closest?.('[data-template-folder-id]'),folder=folders.find(item=>item.id===button?.dataset.templateFolderId);if(folder){event.preventDefault();deleteDocumentFolder(folder)}}};
   wrap.querySelector('[data-new-document-settings]').onclick=event=>{const open=wrap.classList.toggle('settings-open');event.currentTarget.setAttribute('aria-expanded',String(open))};
   wrap.querySelector('[data-new-document-cancel]').onclick=close;
   wrap.querySelector('[data-template-search]').oninput=event=>{query=event.target.value.trim().toLowerCase();render()};
@@ -11824,15 +11841,22 @@ function showNewDocumentStudio(){
     document.body.appendChild(templateMenu);translateUi(templateMenu);positionContextMenu(templateMenu,event.clientX,event.clientY);
     setTimeout(()=>document.addEventListener('pointerdown',pointerEvent=>{if(!templateMenu?.contains(pointerEvent.target))closeTemplateMenu()},{once:true}),0);
   };
-  wrap.querySelectorAll('[data-calendar-mode]').forEach(button=>button.onclick=()=>{calendarMode=button.dataset.calendarMode;wrap.querySelectorAll('[data-calendar-mode]').forEach(item=>item.classList.toggle('active',item===button));wrap.querySelectorAll('[data-calendar-end]').forEach(item=>item.hidden=calendarMode!=='range');updatePreview()});
-  wrap.querySelectorAll('[data-calendar-year],[data-calendar-month],[data-calendar-end-year],[data-calendar-end-month]').forEach(control=>control.addEventListener('input',render));
-  const stepYear=(selector,amount)=>{
-    const input=wrap.querySelector(selector),fallback=now.getFullYear();
-    input.value=String(Math.max(1900,Math.min(2200,(Number(input.value)||fallback)+amount)));
-    render();
+  calendarOpen.onclick=()=>showCalendar(calendarPanel.hidden);
+  wrap.addEventListener('pointerdown',event=>{if(!calendarPanel.hidden&&!calendarOptions.contains(event.target))showCalendar(false)});
+  wrap.querySelectorAll('[data-calendar-mode]').forEach(button=>button.onclick=()=>{calendarMode=button.dataset.calendarMode;calendarEditing='start';if(calendarMode==='single')calendarEnd=calendarStart;calendarYear=Math.floor(calendarStart/12);render();paintCalendar()});
+  wrap.querySelectorAll('[data-calendar-end]').forEach(button=>button.onclick=()=>{calendarEditing=button.dataset.calendarEnd;calendarYear=Math.floor((calendarEditing==='start'?calendarStart:calendarEnd)/12);paintCalendar()});
+  wrap.querySelectorAll('[data-calendar-year-step]').forEach(button=>button.onclick=()=>turnCalendarYear(calendarYear+Number(button.dataset.calendarYearStep)));
+  calendarYearInput.oninput=()=>{const year=Number(calendarYearInput.value);if(year>=1900&&year<=2200)turnCalendarYear(year)};
+  calendarYearInput.onblur=()=>{calendarYearInput.value=String(calendarYear)};
+  calendarMonths.onclick=event=>{
+    const button=event.target.closest('[data-calendar-month]');if(!button)return;
+    const value=calendarYear*12+Number(button.dataset.calendarMonth);
+    if(calendarMode==='single'){calendarStart=calendarEnd=value;render();showCalendar(false);calendarOpen.focus();return}
+    if(calendarEditing==='start'){calendarStart=value;calendarEnd=Math.max(calendarEnd,value);calendarEditing='end'}
+    else if(value<calendarStart)calendarStart=value;
+    else calendarEnd=value;
+    render();paintCalendar();
   };
-  wrap.querySelectorAll('[data-calendar-year-step]').forEach(button=>button.onclick=()=>stepYear('[data-calendar-year]',Number(button.dataset.calendarYearStep)||0));
-  wrap.querySelectorAll('[data-calendar-end-year-step]').forEach(button=>button.onclick=()=>stepYear('[data-calendar-end-year]',Number(button.dataset.calendarEndYearStep)||0));
   wrap.querySelector('[data-template-default]').onchange=event=>{if(event.currentTarget.checked)localStorage.setItem(NEW_DOCUMENT_DEFAULT_TEMPLATE_KEY,selected.id);else localStorage.removeItem(NEW_DOCUMENT_DEFAULT_TEMPLATE_KEY);updatePreview()};
   const templateFile=wrap.querySelector('[data-template-file]');
   grid.addEventListener('click',event=>{if(event.target.closest('[data-template-upload]'))templateFile.click()});
@@ -17473,7 +17497,7 @@ function requestCustomFormatName(title,value='',label='이름'){
       if(event.target.closest('[data-name-action="save"]'))close(input.value.trim()||null);
     });
     input.addEventListener('keydown',event=>{if(event.key==='Enter')close(input.value.trim()||null);if(event.key==='Escape')close(null)});
-    document.body.appendChild(wrap);
+    document.body.appendChild(wrap);raiseDialogAboveOthers(wrap);
     input.focus();input.select();
   });
 }
@@ -18346,7 +18370,7 @@ function applyPageBreakToSource(preview,block,mark=null,item=null){
   syncActive();renderMarkdown(editor.value,{reuse:true});pushHistory(true);
   return true;
 }
-function insertPreviewBlockBelow(html){
+function insertPreviewBlockBelow(html,{replaceEmpty=false}={}){
   const range=previewRange();
   if(!range)return false;
   let anchor=range.endContainer;
@@ -18363,7 +18387,7 @@ function insertPreviewBlockBelow(html){
   if(!inserted.length)return false;
   if(html===pageBreakHtml()&&anchor?.nodeType===Node.ELEMENT_NODE&&applyPageBreakToSource(els.preview,anchor))return true;
   pushHistory(true);
-  if(anchor?.parentNode&&els.preview.contains(anchor))anchor.after(template.content);
+  if(anchor?.parentNode&&els.preview.contains(anchor)){anchor.after(template.content);if(replaceEmpty&&anchor.matches?.('p,div')&&previewBlockIsEmpty(anchor))anchor.remove()}
   else els.preview.appendChild(template.content);
   enhancePreviewRoots(inserted);
   if(headingFoldEnabled||dividerFoldEnabled)applyDocumentFolding(els.preview);
@@ -19730,6 +19754,77 @@ function normalizeLiveTableCellFlow(cell){
   }
   return true;
 }
+// Adds a line under the one with the caret and leaves that line whole, however
+// far along it the caret is. What the new line is (paragraph, list item, code
+// line) follows Enter in the same place.
+let lineBelowComposing=0;
+function insertLineBelow(event){
+  const target=event.target,secondary=target===els.secondaryEditor||els.secondaryPreview.contains(target);
+  if(event.isComposing){
+    // Let the input method finish the syllable first. Some send the key again afterwards.
+    lineBelowComposing=Infinity;
+    target.addEventListener('compositionend',()=>setTimeout(()=>{lineBelowComposing=performance.now()+60;addLineBelow(target,secondary)}),{once:true});
+    return;
+  }
+  event.preventDefault();event.stopImmediatePropagation();
+  if(performance.now()<lineBelowComposing){lineBelowComposing=0;return}
+  addLineBelow(target,secondary);
+}
+function addLineBelow(target,secondary){
+  if(secondary)setDocumentActivePane('secondary');
+  const entered=secondary&&beginSecondaryFormatContext();
+  try{target===els.editor?addMarkdownLineBelow():addPreviewLineBelow()}finally{if(entered)endSecondaryFormatContext()}
+}
+function addMarkdownLineBelow(){
+  const editor=els.editor,next=editor.value.indexOf('\n',editor.selectionEnd),end=next<0?editor.value.length:next;
+  pushHistory(true);editor.setSelectionRange(end,end);
+  if(paragraphBreakEnabled){insertMarkdownHardBreak();return}
+  editor.setRangeText('\n',end,end,'end');syncActive();pushHistory(true);
+}
+function addPreviewLineBelow(){
+  rememberPreviewRange();
+  const live=previewRange();if(!live)return;
+  const origin=live.endContainer.nodeType===Node.ELEMENT_NODE?live.endContainer:live.endContainer.parentElement;
+  const select=range=>{const selection=getSelection();selection.removeAllRanges();selection.addRange(range);state.savedPreviewRange=range.cloneRange()};
+  const caret=live.cloneRange();caret.collapse(false);
+  const pre=origin.closest('pre');
+  if(pre&&els.preview.contains(pre)){
+    const walker=document.createTreeWalker(pre,NodeFilter.SHOW_TEXT);let last=null,found=false;
+    for(let node=walker.nextNode();node;node=walker.nextNode()){
+      const from=node===live.endContainer?live.endOffset:0;
+      if(node!==live.endContainer&&live.comparePoint(node,0)<=0)continue;
+      last=node;const at=node.data.indexOf('\n',from);
+      if(at>=0){caret.setStart(node,at);found=true;break}
+    }
+    if(!found&&last)caret.setStart(last,last.length);
+    caret.collapse(true);select(caret);insertPlainPreviewParagraph(new KeyboardEvent('keydown',{key:'Enter',cancelable:true}));return;
+  }
+  const cell=origin.closest('td,th'),quote=origin.closest('blockquote'),block=cell||closestPreviewBlock(live.endContainer);
+  if(!block||!els.preview.contains(block)){insertPlainPreviewParagraph(new KeyboardEvent('keydown',{key:'Enter',cancelable:true}));return}
+  // The line ends at the next break, at a list nested below it, or with the block.
+  const after=document.createRange();after.selectNodeContents(block);after.setStart(live.endContainer,live.endOffset);
+  const stop=[...block.querySelectorAll('br,ul,ol')].find(node=>after.comparePoint(node.parentNode,[...node.parentNode.childNodes].indexOf(node))>=0);
+  const nested=stop&&stop.tagName!=='BR'?stop:null,lastLine=!stop||stop.tagName==='BR'&&!block.contains(stop.nextSibling)&&stop===block.lastChild;
+  if(nested&&nested.closest('li')===block){
+    pushHistory(true);
+    const item=document.createElement('li');item.append(document.createElement('br'));const sibling=nested.querySelector(':scope > li');nested.prepend(item);
+    addMovableElements(els.preview);placeCaretInPreviewBlock(item);continuePreviewTaskItem(sibling,item);rememberPreviewRange();syncFromPreview();pushHistory(true);return;
+  }
+  if(stop&&!lastLine||cell||quote){
+    pushHistory(true);
+    if(stop)caret.setStartBefore(stop);
+    else{
+      let last=block.lastChild;while(last?.matches?.('.block-move-handle,.tbl-resize-handle,.tbl-row-resize-handle,.tbl-table-resize-handle'))last=last.previousSibling;
+      if(last)caret.setStartAfter(last);else caret.setStart(block,0);
+    }
+    caret.collapse(true);
+    const br=document.createElement('br'),line=document.createTextNode('\u200b');caret.insertNode(br);br.after(line);
+    const at=document.createRange();at.setStart(line,0);at.collapse(true);select(at);
+    rememberPreviewRange();syncFromPreview();pushHistory(true);return;
+  }
+  caret.selectNodeContents(block);caret.collapse(false);select(caret);
+  insertPlainPreviewParagraph(new KeyboardEvent('keydown',{key:'Enter',cancelable:true}));
+}
 function insertPlainPreviewParagraph(e){
   if(e.key!=='Enter'||e.ctrlKey||e.metaKey||e.altKey)return false;
   const range=previewRange();
@@ -19754,6 +19849,7 @@ function insertPlainPreviewParagraph(e){
     blankItem.replaceChildren(document.createElement('br'));
     listItem.before(blankItem);
     placeCaretInPreviewBlock(blankItem);
+    continuePreviewTaskItem(listItem,blankItem);
     rememberPreviewRange();
     syncFromPreview();
     pushHistory(true);
@@ -19869,6 +19965,12 @@ function insertPlainPreviewParagraph(e){
     if(previewBlockIsEmpty(nextBlock)){
       nextBlock.replaceChildren(document.createElement('br'));
     }
+    // Items of a list with blank lines between them hold paragraphs; Enter still starts the next item.
+    if(block.matches('p')&&block.parentElement===listItem){
+      const nextItem=listItem.cloneNode(false);nextItem.removeAttribute('id');
+      while(block.nextSibling)nextItem.append(block.nextSibling);
+      listItem.after(nextItem);
+    }
     [block,nextBlock].forEach(item=>{
       item.querySelectorAll(':scope > .block-move-handle,:scope > .form-move-handle').forEach(handle=>handle.remove());
       if(!item.textContent&&!item.querySelector('br,img,table,hr'))item.appendChild(document.createElement('br'));
@@ -19883,9 +19985,21 @@ function insertPlainPreviewParagraph(e){
     ?{previous:block,next:nextBlock,previousHtml,splitTextOffset}
     :null;
   placeCaretInPreviewBlock(nextBlock);
+  continuePreviewTaskItem(block,nextBlock);
   syncFromPreview();
   pushHistory(true);
   return true;
+}
+// The line after a checklist line is a checklist line too, not yet ticked.
+function continuePreviewTaskItem(from,item){
+  const box=from?.closest('li')!==item.closest('li')&&from?.matches('li,li > p')&&item.matches('li,li > p')&&from.querySelector(':scope > input[type="checkbox"]');
+  if(!box||item.querySelector(':scope > input[type="checkbox"]'))return;
+  const next=box.cloneNode(false);next.checked=false;next.removeAttribute('checked');
+  const empty=!item.textContent.replace(/\u200b/g,'').trim();
+  if(empty)item.querySelector(':scope > br')?.remove();
+  const gap=document.createTextNode(empty?' \u200b':' ');item.prepend(next,gap);
+  const caret=document.createRange();caret.setStart(gap,gap.length);caret.collapse(true);
+  const selection=getSelection();selection.removeAllRanges();selection.addRange(caret);state.savedPreviewRange=caret.cloneRange();
 }
 function exitPreviewQuoteWithArrowDown(event){
   if(event.key!=='ArrowDown'||event.ctrlKey||event.metaKey||event.altKey)return false;
@@ -22141,6 +22255,7 @@ const SHORTCUT_DEFINITIONS=[
   {id:'print',name:'인쇄·PDF 저장',description:'현재 결과의 인쇄 창 열기',defaultKey:'Ctrl+P'},
   {id:'undo',name:'실행 취소',description:'마지막 편집 되돌리기',defaultKey:'Ctrl+Z'},
   {id:'redo',name:'다시 실행',description:'되돌린 편집 다시 적용',defaultKey:'Ctrl+Y'},
+  {id:'lineBelow',name:'아래에 새 줄',description:'커서가 줄 가운데 있어도 그 줄을 나누지 않고 아래에 새 줄 추가',defaultKey:'Alt+Enter'},
   {id:'bold',name:'굵게',description:'선택한 글자를 굵게 표시',defaultKey:'Ctrl+B'},
   {id:'italic',name:'기울임',description:'선택한 글자를 기울임꼴로 표시',defaultKey:'Ctrl+I'},
   {id:'underline',name:'밑줄',description:'선택한 글자에 밑줄 적용',defaultKey:'Ctrl+U'},
@@ -22164,7 +22279,7 @@ const SHORTCUT_DEFINITIONS=[
 const SHORTCUT_GROUPS=[
   {id:'navigation',name:'화면 이동',description:'변환·편집·병합 화면 전환',items:['modeConvert','modeEdit','modeMerge']},
   {id:'file',name:'파일·실행',description:'열기, 저장, 인쇄와 작업 실행',items:['save','saveAs','open','runSelection','print']},
-  {id:'editing',name:'찾기·편집 기록',description:'찾기와 실행 취소·다시 실행',items:['find','replace','undo','redo']},
+  {id:'editing',name:'편집',description:'찾기, 줄 추가와 실행 취소·다시 실행',items:['find','replace','lineBelow','undo','redo']},
   {id:'format',name:'글자 서식',description:'선택한 글자의 모양과 링크 변경',items:['bold','italic','underline','link','customFormat']},
   {id:'table',name:'표 편집',description:'표의 셀 선택과 행·열 위치 변경',items:['tableMoveLeft','tableMoveRight','tableMoveUp','tableMoveDown','tableSelectLeft','tableSelectRight','tableSelectUp','tableSelectDown']},
   {id:'page',name:'페이지',description:'페이지 보기와 장 나누기',items:['pageView','pageOrientation','pageBreak']},
@@ -22178,7 +22293,7 @@ function shortcutConflict(id,value){
 }
 function loadShortcutSettings(){
   let saved={};try{saved=JSON.parse(localStorage.getItem(SHORTCUT_SETTINGS_KEY)||'{}')||{}}catch{}
-  const valid=value=>typeof value==='string'&&/^(?:(?:Ctrl|Alt|Shift)\+)*(?:Ctrl|Alt|Shift|Esc|Space|Left|Right|Up|Down|F(?:[1-9]|1[0-2])|[A-Z0-9])$/.test(value);
+  const valid=value=>typeof value==='string'&&/^(?:(?:Ctrl|Alt|Shift)\+)*(?:[^\s+]{1,20}|\+)$/.test(value);
   return Object.fromEntries(SHORTCUT_DEFINITIONS.map(item=>[item.id,valid(saved[item.id])?saved[item.id]:item.defaultKey]));
 }
 let shortcutSettings=loadShortcutSettings();
@@ -22200,7 +22315,7 @@ function shortcutFromEvent(event){
   if(event.shiftKey)parts.push('Shift');
   // IME composition can report a Hangul character for Ctrl+B/Ctrl+S. The
   // physical code stays KeyB/KeyS, so command shortcuts use it when present.
-  const physical=/^Key[A-Z]$/.test(event.code||'')?event.code.slice(3):/^Digit[0-9]$/.test(event.code||'')?event.code.slice(5):event.key;
+  const physical=/^Key[A-Z]$/.test(event.code||'')?event.code.slice(3):/^Digit[0-9]$/.test(event.code||'')?event.code.slice(5):event.key==='Process'&&/^(?:Numpad)?Enter$/.test(event.code||'')?'Enter':event.key;
   parts.push(shortcutKeyName(physical));
   return parts.join('+');
 }
@@ -22393,7 +22508,7 @@ const EN_TEXT={
   '지금 보고 있는 문서입니다.':'This is the current document.',
   '만들기':'Create','문장 안에':'In the sentence','따로 한 줄':'On its own line',
   '끌어서 옮기기 · 더블클릭하면 가운데로':'Drag to move · double-click to centre',
-  'MD 파일을 이 폴더에 추가합니다. 다른 템플릿을 폴더 이름으로 끌어와도 됩니다.':'Adds an MD file to this folder. You can also drag other templates onto the folder name.',
+  '다른 템플릿을 폴더 이름으로 끌어와도 됩니다.':'You can also drag other templates onto the folder name.',
   '글 사이에 작게 끼워 넣습니다. ($…$)':'Placed small within your text. ($…$)',
   '위아래를 비우고 가운데에 크게 놓습니다. ($$…$$)':'Placed large in the centre with space above and below. ($$…$$)',
   '고른 글자':'Selected text','모양':'Appearance',
@@ -22402,6 +22517,7 @@ const EN_TEXT={
   '큰 표를 직접 보며 표 전체와 고른 칸의 모양을 바꿉니다.':'Style the whole table or picked cells while looking at the full-size table.',
   '1. 모양 고르기':'1. Pick a style','아래에 놓인 모양을 누르면 위의 큰 표에 바로 입혀집니다.':'Click a style at the bottom to put it on the large table right away.',
   '행 × 열':'Rows × columns','표 크기':'Table size','숫자로 직접 입력':'Enter numbers','붙여넣은 데이터로 표 만들기':'Create from pasted data',
+  '아래에 새 줄':'New line below','커서가 줄 가운데 있어도 그 줄을 나누지 않고 아래에 새 줄 추가':'Add a line below without splitting the current line, wherever the cursor is','찾기, 줄 추가와 실행 취소·다시 실행':'Find, add lines, undo and redo','연도':'Year','연도 늘리기':'Next year','연도 줄이기':'Previous year',
   '옵션 분류':'Option categories','글쓰기':'Writing','화면':'Display','도구':'Tools','Markdown 창':'Markdown pane','누른 자리에서 바로 다음 줄로 넘어갑니다.':'Moves to the next line right where you press it.','미리보기에서 Markdown 쓰기':'Write Markdown in the preview','문법을 입력하면 바로 서식이 됩니다.':'What you type turns into formatting right away.','주소를 링크로 바꾸기':'Turn addresses into links','붙여넣은 주소를 누를 수 있게 만듭니다.':'Makes a pasted address clickable.','기호 안 공백 정리':'Tidy spaces inside symbols','잘못 들어간 공백 때문에 서식이 깨지지 않습니다.':'Stray spaces no longer break your formatting.','목록으로 바꿀 때 서식 확인':'Check formatting before making a list','색상이나 강조가 있으면 먼저 물어봅니다.':'Asks first when there is color or emphasis.','제목 1과 제목 2 아래에 선을 긋습니다.':'Draws a line below headings 1 and 2.','제목별 접기':'Fold by headings','다음 같은 단계 제목까지 접습니다.':'Folds up to the next heading of the same level.','구분선별 접기':'Fold by dividers','다음 구분선까지 접습니다.':'Folds up to the next divider.','글자색 보정':'Adjust text colors','배경에 묻히는 글자색을 읽기 쉽게 바꿉니다.':'Makes text that blends into the background readable.','행 번호':'Line numbers','줄 왼쪽에 번호를 붙입니다.':'Numbers each line on the left.','긴 줄 줄바꿈':'Wrap long lines','가로로 밀지 않아도 한눈에 보입니다.':'See it all without scrolling sideways.','미리보기 자리':'Preview position','Markdown 창의 어느 쪽에 둘까요?':'Which side of the Markdown pane?','함께 스크롤':'Scroll together','한쪽을 내리면 같은 내용을 따라갑니다.':'The other side follows to the same content.','선택한 곳 표시':'Show what you select','고른 글을 반대쪽에서도 찾아 줍니다.':'Finds the selected text on the other side too.','다른 문서를 옆에 두고 함께 편집합니다.':'Edit another document side by side.','한쪽을 내린 만큼 다른 쪽도 움직입니다.':'The other document moves by the same distance.','각 문서 안에서 어디에 둘까요?':'Where inside each document?','위':'Top','아래':'Bottom','문장에 마우스를 올려 원문을 고칩니다.':'Rest the pointer on a sentence to edit its source.','표 머리글에서 행을 거르거나 정렬합니다.':'Filter or sort rows from the table header.','문서의 #태그를 모아 바로 이동합니다.':'Gathers the #tags in a document and jumps to them.',
   '달력 설정':'Calendar','장 단위로 나누기':'Split into pages','넘치는 내용을 다음 장으로 옮깁니다. PDF도 같게 나뉩니다. 1단에서 사용할 수 있습니다.':'Moves overflowing content to the next page. The PDF breaks at the same places. Works with one column.','한 장에 다 들어가지 않는 문단, 이미지, 표의 행을 다음 장으로 옮깁니다.':'Moves paragraphs, images and table rows that do not fit to the next page.','장 나누기 버튼 표시':'Show page break button','장 나누기 모드 사용 중':'Page break mode is on','종료':'Turn off','나눌 문단 사이에 마우스를 올리세요.':'Point between the paragraphs to split.','나눌 문단 사이를 누르세요.':'Tap between the paragraphs to split.','보기나 분할 화면에서 나눌 수 있습니다.':'Pages can be split in Preview or Split view.','문단 사이에 마우스를 올리면 버튼이 나타납니다.':'Shows a button when you point between paragraphs.','문단 사이를 누르면 버튼이 나타납니다.':'Shows a button when you tap between paragraphs.','버튼을 누르면 그 아래 내용이 새 장에서 시작합니다. 나눈 자리에 다시 마우스를 올리면 해제할 수 있습니다.':'Click the button to start a new page there. Point at the break again to remove it.','나누기 해제':'Remove break','페이지 보기 전환':'Toggle page view','종이 모양 페이지 보기를 켜거나 끄기':'Turn paper page view on or off','용지 방향 전환':'Toggle orientation','선택한 문서의 세로·가로 방향 바꾸기':'Switch the selected document between portrait and landscape','장 나누기':'Page break','편집 화면에서 현재 위치 아래에 장 나누기 삽입':'Insert a page break below the current line','페이지':'Page','페이지 보기와 장 나누기':'Page view and page breaks','구분선':'Dividers','한 문서':'Single document','두 문서':'Two documents',
   '데이터 앞의 빈 행·열까지 A1부터 보여줍니다. 삽입할 범위는 바뀌지 않습니다.':'Show empty rows and columns before the data, starting at A1. The inserted range does not change.','끔':'Off','켬':'On',
@@ -22485,7 +22601,7 @@ const EN_TEXT={
   '할 일에 따라 변환·편집·병합 화면으로 이동합니다.':'Switch between Convert, Edit, and Merge for the task at hand.',
   '선택한 글자의 모양을 바꾸거나 문서 요소를 추가합니다.':'Change selected text formatting or insert document elements.',
   '기능 가이드':'Feature guide','기능을 더 쉽게 확인하세요':'Learn features more easily',
-  '다시 볼 가이드 선택':'Choose a guide','확인하고 싶은 화면이나 기능을 선택하세요.':'Select a screen or feature to review.',
+  '다시 볼 가이드 선택':'Choose a guide',
   '서식 등록과 선택한 글에 적용':'Save styles and apply them to selected text','셀 선택과 표 서식 저장':'Select cells and save table styles',
   '홈 화면':'Home','공통 도구와 작업 시작 방법':'Common tools and how to get started',
   '보기 방식, 서식 도구와 편집 영역':'View modes, formatting tools, and editing areas',
@@ -22581,7 +22697,7 @@ const EN_TEXT={
   '표 만들기 방식':'Table creation mode','행·열 직접 입력…':'Enter rows and columns…',
   '스포이드로 화면 색 선택':'Pick a color from the screen','스포이드 · 화면에서 색 선택 (Esc로 취소)':'Eyedropper · Pick a color from the screen (Esc to cancel)',
   '사용자 지정 테마 색상 코드':'Custom theme color code','사용자 지정 테마 색상':'Custom theme color',
-  '커스텀':'Custom','템플릿 업로드':'Upload template','단일 선택':'Single month','기간 선택':'Date range','시작 연도':'Start year','시작 월':'Start month','종료 연도':'End year','종료 월':'End month','새 문서에서 기본으로 선택':'Select by default for new documents','검색':'Search','다시 강조할 내용':'Content to emphasize again',
+  '커스텀':'Custom','템플릿 업로드':'Upload template','단일 선택':'Single month','기간 선택':'Date range','시작 월':'Start month','종료 월':'End month','새 문서에서 기본으로 선택':'Select by default for new documents','검색':'Search','다시 강조할 내용':'Content to emphasize again',
   '업로드할 수 없음':'Upload unavailable','MD 파일만 커스텀 템플릿으로 추가할 수 있습니다.':'Only MD files can be added as custom templates.','파일이 너무 큽니다':'File is too large','커스텀 템플릿은 1MB 이하의 MD 파일을 사용해 주세요.':'Use an MD file no larger than 1 MB for a custom template.','업로드한 MD 템플릿':'Uploaded MD template','MD 파일을 업로드해 나만의 템플릿을 추가하세요.':'Upload an MD file to add your own template.','조건에 맞는 템플릿이 없습니다.':'No templates match these filters.'
   ,'가이드 닫기':'Close guide','입력한 Markdown 문법이 바로 서식으로 바뀝니다.':'Entered Markdown syntax is formatted immediately.','**텍스트**':'**Text**','서식 적용':'Apply formatting',
   '붙여넣은 주소가 클릭 가능한 링크로 바뀝니다.':'A pasted URL becomes a clickable link.','붙여넣기':'Paste',
@@ -22654,7 +22770,7 @@ const EN_TEXT={
   '텍스트를 선택해 주세요':'Select text','프리뷰에서 저장하거나 서식을 적용할 텍스트를 먼저 드래그해 주세요.':'Select text in Preview before saving or applying formatting.','사용자 지정 서식 수정':'Edit custom style','선택한 텍스트에 실제로 적용된 속성만 저장 항목으로 선택했습니다.':'Only properties applied to the selected text are selected for saving.','저장할 항목을 선택해 주세요':'Select properties to save','최소 하나 이상의 서식 항목을 선택해야 합니다.':'Select at least one formatting property.','프리뷰에서 서식을 적용할 텍스트를 먼저 드래그해 주세요.':'Select text in Preview before applying formatting.','새 서식 폴더':'New style folder','폴더명':'Folder name','서식 이름 수정':'Rename style','폴더 이름 수정':'Rename folder',
   '링크 이동':'Open link','열 수 있는 링크 주소가 아닙니다.':'This link cannot be opened.','세미콜론':'Semicolon','변환 미리보기':'Conversion preview','구분자를 확인하면 표 모양을 미리 볼 수 있습니다.':'Check the delimiter to preview the table.','표 만들기':'Create table','구분할 텍스트와 올바른 구분자를 입력해 주세요.':'Enter delimited text and a valid delimiter.',
   '변환 화면':'Convert workspace','변환 화면으로 이동':'Go to Convert','편집 화면':'Editor workspace','편집 화면으로 이동':'Go to Editor','병합 화면':'Merge workspace','문서 병합 화면으로 이동':'Go to Merge','현재 작업 결과 저장':'Save current result','다른 이름으로 저장':'Save as','편집 문서를 새 이름으로 저장':'Save the document with a new name','파일 또는 폴더 불러오기':'Open a file or folder','선택 작업 실행':'Run selected action','변환·병합 화면의 선택 작업 실행':'Run the selected Convert or Merge action','현재 화면에서 내용 찾기':'Find content on this screen','편집 화면에서 내용 바꾸기':'Replace content in the editor','인쇄·PDF 저장':'Print / Save PDF','현재 결과의 인쇄 창 열기':'Open the print dialog for the current result','실행 취소':'Undo','마지막 편집 되돌리기':'Undo the last edit','다시 실행':'Redo','되돌린 편집 다시 적용':'Redo the reverted edit','선택한 글자를 굵게 표시':'Make selected text bold','선택한 글자를 기울임꼴로 표시':'Italicize selected text','선택한 글자에 밑줄 적용':'Underline selected text','링크':'Link','선택한 글자에 링크 추가':'Add a link to selected text','저장한 사용자 서식 열기':'Open saved custom styles','미니 프리뷰 고정':'Pin mini preview','변환·병합 화면의 미니 프리뷰를 고정':'Pin the mini preview in Convert and Merge',
-  '화면 이동':'Navigation','변환·편집·병합 화면 전환':'Switch between Convert, Edit, and Merge','파일·실행':'Files and actions','열기, 저장, 인쇄와 작업 실행':'Open, save, print, and run actions','찾기·편집 기록':'Find and edit history','찾기와 실행 취소·다시 실행':'Find, undo, and redo','글자 서식':'Text formatting','선택한 글자의 모양과 링크 변경':'Change selected text formatting and links','미니 프리뷰':'Mini preview','문서 미리보기 표시와 고정':'Preview display and pinning','팝업·미리보기':'Popups and previews','빠른 편집창과 미니 프리뷰 고정':'Pin quick editing and mini previews','빠른 편집창 고정':'Pin quick editor','문법 빠른 편집창을 열린 위치에 고정':'Pin the quick syntax editor in place','분할 선택 위치 표시':'Show split selection location','반대쪽 편집·보기 영역에서 선택한 내용의 위치 표시':'Show the selected content location in the other Edit or View pane','변경됨':'Changed','키 조합을 누르세요':'Press a key combination','Ctrl·Alt와 함께 입력':'Use with Ctrl or Alt',
+  '화면 이동':'Navigation','변환·편집·병합 화면 전환':'Switch between Convert, Edit, and Merge','파일·실행':'Files and actions','열기, 저장, 인쇄와 작업 실행':'Open, save, print, and run actions','찾기·편집 기록':'Find and edit history','글자 서식':'Text formatting','선택한 글자의 모양과 링크 변경':'Change selected text formatting and links','미니 프리뷰':'Mini preview','문서 미리보기 표시와 고정':'Preview display and pinning','팝업·미리보기':'Popups and previews','빠른 편집창과 미니 프리뷰 고정':'Pin quick editing and mini previews','빠른 편집창 고정':'Pin quick editor','문법 빠른 편집창을 열린 위치에 고정':'Pin the quick syntax editor in place','분할 선택 위치 표시':'Show split selection location','반대쪽 편집·보기 영역에서 선택한 내용의 위치 표시':'Show the selected content location in the other Edit or View pane','변경됨':'Changed','키 조합을 누르세요':'Press a key combination','Ctrl·Alt와 함께 입력':'Use with Ctrl or Alt',
   '삽입할 위치를 다시 선택한 뒤 시도해 주세요.':'Select the insertion point again and retry.','먼저 문서를 업로드하거나 만들어 주세요.':'Upload or create a document first.','미니 문서 삽입':'Insert embedded document','빈 줄':'Blank line','시작 지점을 선택하세요':'Select a starting point','자동 기록':'Automatic history','저장된 버전이 없습니다.':'No saved versions.','#ZZ 전용 블록':'#ZZ-specific blocks','MD에는 원문이 보존되지만 전용 카드·시트·미니 문서 모양은 #ZZ와 PDF에서만 표시됩니다.':'The source is preserved in MD, but custom cards, sheets, and embedded-document layouts appear only in #ZZ and PDF.','Obsidian 확장 문법':'Obsidian extended syntax','지원하지 않는 Markdown 앱에서는 일반 인용문이나 원문으로 보일 수 있습니다.':'Unsupported Markdown apps may display a regular quote or the source text.','MD에는 HTML로 저장됩니다. HTML을 제한하는 앱에서는 입력 개체가 숨겨질 수 있습니다.':'Saved as HTML in MD. Apps that restrict HTML may hide form controls.','문자 서식':'Text formatting','색상·배경색·크기는 HTML 허용 여부에 따라 다르게 보입니다.':'Color, background, and size may vary depending on HTML support.',
   '스프레드시트 삽입':'Insert spreadsheet','스프레드시트 모듈을 불러오지 못했습니다. 인터넷 연결을 확인해 주세요.':'Could not load spreadsheet support. Check your internet connection.','범위 없음':'No range','범위 오류':'Invalid range','A1:F20처럼 올바른 셀 범위를 입력해 주세요.':'Enter a valid cell range such as A1:F20.','편집할 문서를 먼저 열어 주세요.':'Open a document to edit first.','파일명':'File name','저장할 결과 없음':'No result to save','먼저 파일을 병합해 주세요.':'Merge files first.','먼저 변환할 문서를 선택해 주세요.':'Select documents to convert first.','MD → PDF는 Ctrl+Enter로 변환한 뒤 인쇄 창에서 PDF로 저장해 주세요.':'For MD → PDF, convert with Ctrl+Enter and save as PDF from the print dialog.','사이드바 펼치기':'Expand sidebar','테마 열기':'Open theme','테마 닫기':'Close theme','CSV 파일 삽입':'Insert CSV file','원본 그대로':'Keep original','내용을 스크롤 가능한 CSV 개체로 넣습니다.':'Insert the content as a scrollable CSV object.','표로 정리':'Convert to table','행과 열을 나눠 문서 표로 변환합니다.':'Split rows and columns and convert them to a document table.','구분자':'Delimiter','쉼표 (,)':'Comma (,)','공백':'Space','세미콜론 (;)':'Semicolon (;)','파이프 (|)':'Pipe (|)','첫 행을 열 이름으로 사용':'Use the first row as column names','첫 열을 행 이름으로 강조':'Emphasize the first column as row names','표로 변환할 내용 없음':'Nothing to convert to a table','CSV 파일에서 행과 열을 찾지 못했습니다.':'No rows or columns were found in the CSV file.','드래그하거나 Shift와 방향키로 범위를 선택하세요':'Drag or use Shift and the arrow keys to select a range','삽입 크기 미리보기':'Insertion size preview','표시 크기':'Display size','작게':'Small','보통':'Medium','크게':'Large','내용 배율':'Content scale','작게 · 80%':'Small · 80%','보통 · 100%':'Medium · 100%','크게 · 125%':'Large · 125%','아주 크게 · 150%':'Extra large · 150%','미리보기에는 최대 40행 × 20열이 표시됩니다. 선택한 범위의 데이터는 모두 삽입됩니다.':'The preview shows up to 40 rows × 20 columns. All data in the selected range will be inserted.'
   ,'빈 행·열 자동 제외':'Remove empty rows and columns automatically','수식 결과만 가져오기':'Import formula results only','날짜·숫자 표시 형식 유지':'Keep date and number formatting','숨긴 행·열 포함':'Include hidden rows and columns','병합 셀 값을 빈 셀에도 채우기':'Fill merged-cell values into empty cells','첫 행 고정':'Freeze first row','첫 열 고정':'Freeze first column','범위를 선택하세요':'Select a range','전체 화면':'Full screen','셀 크기 초기화':'Reset cell sizes','빈 시작 행·열 표시':'Show empty starting rows and columns','선택 범위 가장자리의 비어 있는 행과 열을 삽입할 때 제거합니다.':'Removes empty rows and columns at the edges of the selected range when inserting.','수식 대신 화면에 계산된 값을 가져옵니다.':'Imports the calculated values shown on screen instead of formulas.','날짜, 통화, 백분율 등 원본 표시 형식을 유지합니다.':'Keeps the original display format for dates, currency, percentages, and more.','원본에서 숨겨진 행과 열도 선택 및 삽입 대상에 포함합니다.':'Includes rows and columns hidden in the source when selecting and inserting.','병합 영역의 값을 영역 안의 각 셀에 반복해 넣습니다.':'Repeats the merged-area value in each cell within that area.','삽입한 표를 세로로 스크롤할 때 첫 행이 상단에 남습니다.':'Keeps the first row at the top while vertically scrolling the inserted table.','삽입한 표를 가로로 스크롤할 때 첫 열이 왼쪽에 남습니다.':'Keeps the first column on the left while horizontally scrolling the inserted table.','저장한 표 서식과 같은 설정을 사용합니다.':'Uses the same settings as your saved table styles.','표로 가져올 내용 없음':'Nothing to import as a table','선택한 범위에 가져올 셀이 없습니다.':'There are no cells to import in the selected range.'
@@ -23107,7 +23223,6 @@ function showGuideReplayPicker(back){
   wrap.innerHTML=`<div class="modal-card guide-replay-card" tabindex="-1" role="dialog" aria-modal="true" aria-labelledby="guide-replay-title">
     <header class="app-settings-head"><h3 id="guide-replay-title">다시 볼 가이드 선택</h3><button type="button" data-guide-picker-close aria-label="닫기">×</button></header>
     <div class="guide-replay-list">
-      <p class="ac-subhead">확인하고 싶은 화면이나 기능을 선택하세요.</p>
       <button class="opt-row" type="button" data-guide-target="home"><span><b>홈 화면</b><small>공통 도구와 작업 시작 방법</small></span><i class="opt-next" aria-hidden="true">›</i></button>
       <button class="opt-row" type="button" data-guide-target="edit"><span><b>편집</b><small>보기 방식, 서식 도구와 편집 영역</small></span><i class="opt-next" aria-hidden="true">›</i></button>
       <button class="opt-row" type="button" data-guide-target="convert"><span><b>변환</b><small>변환 방식, 문서 선택과 결과 확인</small></span><i class="opt-next" aria-hidden="true">›</i></button>
@@ -23431,12 +23546,12 @@ function showShortcutSettings(back){
   const wrap=document.createElement('div');wrap.className='modal-backdrop shortcut-settings-modal';
   let activeShortcutGroup='navigation';
   const shortcutRow=item=>{const changed=shortcutSettings[item.id]!==item.defaultKey;return`<div class="shortcut-setting-row${changed?' is-custom':''}" data-shortcut-id="${item.id}"><div><strong>${htmlEsc(item.name)}</strong><small>${htmlEsc(item.description)}</small></div><button class="shortcut-key-button" type="button" data-shortcut-record="${item.id}">${htmlEsc(shortcutSettings[item.id])}${changed?'<span>변경됨</span>':''}</button><button class="shortcut-reset-one" type="button" data-shortcut-reset="${item.id}" ${changed?'':'disabled'}>기본값</button></div>`};
-  const rows=()=>{const group=SHORTCUT_GROUPS.find(item=>item.id===activeShortcutGroup)||SHORTCUT_GROUPS[0],items=group.items.map(id=>SHORTCUT_DEFINITIONS.find(item=>item.id===id)).filter(Boolean);return`<p class="ac-subhead">변경할 단축키를 선택한 뒤 새 키 조합을 누르세요.</p>${items.map(shortcutRow).join('')}`};
+  const rows=()=>{const group=SHORTCUT_GROUPS.find(item=>item.id===activeShortcutGroup)||SHORTCUT_GROUPS[0],items=group.items.map(id=>SHORTCUT_DEFINITIONS.find(item=>item.id===id)).filter(Boolean);return items.map(shortcutRow).join('')};
   wrap.innerHTML=`<div class="modal-card app-settings-card shortcut-settings-card" tabindex="-1" role="dialog" aria-modal="true" aria-labelledby="shortcut-settings-title">
     <header class="app-settings-head"><h3 id="shortcut-settings-title">단축키 설정</h3><button type="button" data-shortcut-close aria-label="닫기">×</button></header>
     <div class="app-settings-side"><nav class="ac-tabs" aria-label="단축키 분류">${SHORTCUT_GROUPS.map(item=>`<button type="button" class="${item.id===activeShortcutGroup?'active':''}" data-shortcut-group-tab="${item.id}">${htmlEsc(item.name)}</button>`).join('')}</nav></div>
     <div class="app-settings-main shortcut-settings-list">${rows()}</div>
-    <div class="shortcut-settings-footer"><button type="button" data-shortcut-reset-all>전체 초기화</button><button class="is-primary" type="button" data-shortcut-done>완료</button></div>
+    <div class="shortcut-settings-footer"><button type="button" data-shortcut-reset-all>전체 초기화</button><p>변경할 단축키를 선택한 뒤 새 키 조합을 누르세요.</p><button class="is-primary" type="button" data-shortcut-done>완료</button></div>
   </div>`;
   let recordingId='',recordingButton=null;
   const paint=()=>{
@@ -23459,7 +23574,7 @@ function showShortcutSettings(back){
     }
     const value=shortcutFromEvent(event);if(!value)return;
     recordingButton.textContent=value.replaceAll('+',' + ');
-    if(!['previewPin','quickEditPin','splitSelectionLink'].includes(recordingId)&&!event.ctrlKey&&!event.metaKey&&!event.altKey){recordingButton.textContent='Ctrl·Alt와 함께 입력';return}
+    if(!['previewPin','quickEditPin','splitSelectionLink'].includes(recordingId)&&!event.ctrlKey&&!event.metaKey&&!event.altKey&&!(recordingId==='lineBelow'&&value==='Shift+Enter')){recordingButton.textContent='Ctrl·Alt와 함께 입력';return}
     const conflict=shortcutConflict(recordingId,value);
     if(conflict){recordingButton.textContent=`${conflict.name}와 중복`;recordingButton.classList.add('is-error');return}
     shortcutSettings[recordingId]=value;saveShortcutSettings();stopRecording();paint();
@@ -23908,6 +24023,12 @@ function insertObsidianHighlight(){
   const selected=context.text.trim();
   insertMarkdownSyntax(`==${selected||previewUiText('강조할 텍스트','Highlighted text')}==`,context);
 }
+// A question asked from inside a large window belongs above that window.
+function raiseDialogAboveOthers(wrap){
+  const own=Number(getComputedStyle(wrap).zIndex)||0;
+  const top=Math.max(0,...[...document.querySelectorAll('.modal-backdrop:not([hidden])')].filter(item=>item!==wrap).map(item=>Number(getComputedStyle(item).zIndex)||0));
+  if(top>own)wrap.style.zIndex=String(top+1);
+}
 function showInsertDialog(title,body,confirmLabel='삽입',setup){
   return new Promise(resolve=>{
     const wrap=document.createElement('div');
@@ -23917,7 +24038,7 @@ function showInsertDialog(title,body,confirmLabel='삽입',setup){
     const onKey=e=>{if(e.key==='Escape')finish(null);else if(e.key==='Enter'&&!e.target.closest('textarea')&&!wrap.querySelector('[data-action="confirm"]').disabled){e.preventDefault();finish(wrap)}};
     wrap.addEventListener('click',e=>{const action=e.target.closest('[data-action]')?.dataset.action;if(action==='cancel')finish(null);else if(action==='confirm')finish(wrap)});
     document.addEventListener('keydown',onKey);
-    document.body.appendChild(wrap);
+    document.body.appendChild(wrap);raiseDialogAboveOthers(wrap);
     if(typeof setup==='function')setup(wrap);
     wrap.querySelector('input,select,button')?.focus();
   });
@@ -24033,6 +24154,38 @@ function formControlEditorConfig(control){
     :lastFormInsert.options.map(option=>({...option}));
   return{type:['checkbox','radio','select','text','button'].includes(type)?type:'text',label,options:options.length?options:[{label:previewUiText('선택 1','Option 1'),value:'option-1'}],selectedIndex:field?.tagName==='SELECT'?Math.max(0,field.selectedIndex):0};
 }
+// A control gets its own line: a paragraph under the block with the caret, or a
+// place inside the list item or table cell the caret is in.
+function placeFormControl(control,context){
+  if(context.kind!=='preview'){
+    const source=els.editor.value,lineStart=source.lastIndexOf('\n',context.end-1)+1;
+    if(/^\s*\|/.test(source.slice(lineStart,context.end))){
+      const before=source.slice(lineStart,context.end);
+      replaceRange(`${/<\/(?:label|button)>\s*$/.test(before)?'<br>':/[^\s|]$/.test(before)?' ':''}${control}`,context.end,context.end);
+    }
+    else insertBlockAtEditorContext(`<p>${control}</p>`,context);
+    return true;
+  }
+  let range=context.range?.cloneRange();
+  if(!range||!range.commonAncestorContainer.isConnected||!els.preview.contains(range.commonAncestorContainer)){
+    // The document was drawn again since; the block at the same place stands in.
+    const block=els.preview.children[Math.min(context.index,els.preview.children.length-1)];
+    range=document.createRange();range.selectNodeContents(block||els.preview);
+  }
+  range.collapse(false);
+  const origin=range.endContainer.nodeType===Node.ELEMENT_NODE?range.endContainer:range.endContainer.parentElement;
+  const inside=origin.closest('.zz-form-control');
+  if(inside&&els.preview.contains(inside)){range.setStartAfter(inside);range.collapse(true)}
+  const host=origin.closest('li,td,th');
+  if(host&&els.preview.contains(host)){
+    const before=document.createRange();before.selectNodeContents(host);before.setEnd(range.startContainer,range.startOffset);
+    const last=[...before.cloneContents().childNodes].filter(node=>node.nodeType===Node.ELEMENT_NODE?!node.matches('.form-move-handle,.block-move-handle'):node.data?.trim()).at(-1);
+    return insertPreviewHtmlAtContext(`${last?.matches?.('.zz-form-control')?'<br>':last?.data&&!/\s$/.test(last.data)?' ':''}${control}`,{...context,range});
+  }
+  state.lastInsertionSurface='preview';
+  const selection=getSelection();selection.removeAllRanges();selection.addRange(range);state.savedPreviewRange=range.cloneRange();
+  return insertPreviewBlockBelow(`<p>${control}</p>`,{replaceEmpty:true});
+}
 function insertFormControl(controlToEdit=null,kind=''){
   if(!(controlToEdit instanceof Element)||!controlToEdit.matches('.zz-form-control'))controlToEdit=null;
   const existing=document.querySelector('.form-insert-panel');
@@ -24044,7 +24197,14 @@ function insertFormControl(controlToEdit=null,kind=''){
   }
   const editing=Boolean(controlToEdit&&els.preview.contains(controlToEdit));
   const initial=editing?formControlEditorConfig(controlToEdit):{...lastFormInsert,...(kind?{type:kind}:{})};
-  let context=editing?null:captureInsertionContext();
+  const blockIndex=item=>item.kind==='preview'?{...item,index:[...els.preview.children].indexOf(previewTopLevelAnchor(item.range))}:item;
+  let context=editing?null:blockIndex(captureInsertionContext()),caretMoved=false;
+  // The panel stays open, so the next control follows the caret when it is moved in the meantime.
+  const followCaret=()=>{
+    const node=getSelection()?.anchorNode;
+    if([els.editor,els.secondaryEditor].includes(document.activeElement)||node&&[els.preview,els.secondaryPreview].some(pane=>pane.contains(node)))caretMoved=true;
+  };
+  if(!editing)document.addEventListener('selectionchange',followCaret);
   const selected=type=>initial.type===type?' selected':'';
   const optionRow=(option,index)=>{const displayOptionLabel=uiLanguage!=='ko'&&/^선택 \d+$/.test(option.label)?localized(`Option ${index+1}`):option.label;return `<div class="form-option-row">
     <input type="radio" name="zz-form-default" value="${index}"${index===initial.selectedIndex?' checked':''} aria-label="기본 선택">
@@ -24092,31 +24252,20 @@ function insertFormControl(controlToEdit=null,kind=''){
       controller.close();
       return;
     }
-    const html=`<p>${controls[type]}</p>`;
-    const inserted=context.kind==='preview'
-      ?insertPreviewHtmlAtContext(html,context)
-      :insertMarkdownSyntax(html,context);
-    if(!inserted){
-      showInfoNotice('양식 개체','삽입할 위치를 다시 선택한 뒤 시도해 주세요.');
-      return;
-    }
-    if(context.kind==='preview'){
-      const nextRange=previewRange();
-      if(nextRange&&els.preview.contains(nextRange.commonAncestorContainer)){
-        context={
-          kind:'preview',
-          range:nextRange.cloneRange(),
-          anchor:previewTopLevelAnchor(nextRange),
-          text:''
-        };
+    const entered=beginSecondaryFormatContext();
+    try{
+      if(caretMoved){context=blockIndex(captureInsertionContext());caretMoved=false}
+      if(!placeFormControl(controls[type],context)){
+        showInfoNotice('양식 개체','삽입할 위치를 다시 선택한 뒤 시도해 주세요.');
+        return;
       }
-    }else{
-      const start=Math.max(0,Math.min(els.editor.value.length,els.editor.selectionStart));
-      const end=Math.max(start,Math.min(els.editor.value.length,els.editor.selectionEnd));
-      context={kind:'editor',start,end,text:els.editor.value.slice(start,end)};
-    }
+      const nextRange=context.kind==='preview'&&previewRange();
+      if(nextRange)context=blockIndex({kind:'preview',range:nextRange,text:''});
+      else if(context.kind!=='preview')context={kind:'editor',start:els.editor.selectionEnd,end:els.editor.selectionEnd,text:''};
+    }finally{if(entered)endSecondaryFormatContext()}
     state.pendingInsertionContext=null;
   },{title:editing?'양식 개체 수정':'양식 개체',confirmLabel:editing?'수정':'삽입'});
+  if(!editing)controller.promise?.then(()=>document.removeEventListener('selectionchange',followCaret));
   const {panel}=controller;
   const typeField=panel.querySelector('#zz-form-type');
   const optionEditor=panel.querySelector('.form-option-editor');
@@ -26108,6 +26257,7 @@ window.addEventListener('keydown',e=>{
     else if(els.preview.contains(target)){rememberPreviewRange();insertPreviewBlockBelow(pageBreakHtml())}
     return;
   }
+  if(state.mode==='edit'&&command==='lineBelow'){insertLineBelow(e);return}
   if(command==='pageView'){consume();if(!e.repeat&&state.mode==='edit')$('enable-document-page-view').click();return}
   if(command==='pageOrientation'){
     consume();if(e.repeat||state.mode!=='edit')return;

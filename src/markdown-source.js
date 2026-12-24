@@ -14,6 +14,7 @@ const BLOCK_TAG='ul|ol|li|table|thead|tbody|tr|td|th|p|blockquote|h[1-6]|pre|div
 const BEFORE_BLOCK=new RegExp(`\\s*\\n\\s*(?=</?(?:${BLOCK_TAG})\\b)`,'g');
 const AFTER_BLOCK=new RegExp(`(</?(?:${BLOCK_TAG})(?:\\s[^>]*)?>)\\s*\\n\\s*`,'g');
 const PATCH_ATTEMPTS=12;
+const EMPTY_TASK=/(?:^|\n)\s*(?:[-*+]|\d+[.)]) \[[ x]\]$/;
 
 const inert=document.implementation.createHTMLDocument('');
 function normalizedStyles(html){
@@ -34,6 +35,8 @@ function blockKey(html){
   key=key.replace(/(<a class="zz-source-chip" href="[^"]*") title="[^"]*"/g,'$1').replace(/^<(h[1-6]) id="[^"]*"/,'<$1').replace(/\u200b/g,'')
     .replace(/<(\/?)b>/g,'<$1strong>').replace(/<(\/?)i>/g,'<$1em>').replace(/<(\/?)(?:s|strike)>/g,'<$1del>')
     .replace(/([^>\s])(?:<br>|&nbsp;|\s)+(?=<\/(?:p|h[1-6]|li|td|th)>)/g,'$1')
+    // Typing on an empty checklist line replaces the space after the box.
+    .replace(/(<li[^>]*>\s*(?:<p>)?<input [^>]*type="checkbox"[^>]*>)(?:&nbsp;|\s)*/g,'$1 ')
     // An empty item or cell holds a <br> only so that the caret has a place.
     .replace(/<(li|td|th)( [^>]*)?>(?:<br>|&nbsp;|\s)+<\/\1>/g,'<$1$2></$1>');
   return key.startsWith('<pre')
@@ -258,13 +261,18 @@ function markdownList(list,style,hint){
     for(const child of item.childNodes){
       if(child.nodeType===Node.ELEMENT_NODE&&/^(?:ul|ol|p|pre|blockquote|table|h[1-6]|hr)$/.test(child.localName)){
         flush();
+        // In a spaced list the box stands inside the paragraph.
+        const check=child.localName==='p'&&!parts.length&&child.firstElementChild?.matches('input[type="checkbox"]')&&!child.firstChild.data?.trim()&&child.firstElementChild;
+        if(check){[...child.childNodes].forEach(node=>inline.push(node));flush();continue}
         const block=markdownBlock(child,style,hint);
         if(block===null)return null;
         parts.push(block);
       }else inline.push(child);
     }
     flush();
-    lines.push(indentLines(parts.join(loose?'\n\n':'\n'),marker,' '.repeat(marker.length)).trimEnd());
+    const line=indentLines(parts.join(loose?'\n\n':'\n'),marker,' '.repeat(marker.length)).trimEnd();
+    // A checkbox without text is only read as one with a space after it.
+    lines.push(EMPTY_TASK.test(line)?`${line} `:line);
   }
   return lines.join(loose?'\n\n':'\n');
 }
@@ -388,7 +396,7 @@ export function createSourceWriter(options){
     rewrite(live.length);
     joinPieces(pieces,renderKeys);
     const last=pieces[pieces.length-1];
-    if(last&&last.origin===undefined)last.raw=last.raw.trimEnd()+text.match(/\s*$/)[0];
+    if(last&&last.origin===undefined){const raw=last.raw.trimEnd();last.raw=raw+(EMPTY_TASK.test(raw)?' ':'')+text.match(/\s*$/)[0].replace(/^[^\S\n]+/,'')}
     known={text:pieces.map(piece=>piece.raw).join(''),segments:pieces.map(({raw,blocks,keys,fallback})=>({raw,blocks,keys,fallback}))};
     return known.text;
   }
