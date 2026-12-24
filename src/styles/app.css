@@ -2165,8 +2165,6 @@ body:not(.custom-theme) .menu > .tab[data-mode].active { background:var(--accent
   .document-split-layout > #document-extract-resizer { display:block!important; }
   #panel-convert,#panel-merge { min-height:max-content;overflow:visible; }
   #convert-preview,#merge-result { min-height:300px;max-height:62vh;overflow:auto; }
-  .document-split.has-secondary { height:auto;grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(420px,1fr) minmax(420px,1fr);gap:10px; }
-  .document-split-resizer { display:none; }
 }
 @container workspace (max-width: 700px) {
   .home-side-stack { grid-template-columns:minmax(0,1fr); }
@@ -2782,6 +2780,9 @@ body.dark .md-code-content { color: #cbd5e1; }
 .app.mode-edit .workspace { padding:16px 18px 18px;background:var(--bg); }
 .document-split { gap:0; }
 .document-split.has-secondary { grid-template-columns:minmax(320px,calc((100% - 12px) * var(--document-left-ratio,.5))) 12px minmax(320px,1fr); }
+@container workspace (max-width: 700px) {
+  .document-split.has-secondary { grid-template-columns:minmax(0,calc((100% - 12px) * var(--document-left-ratio,.5))) 12px minmax(0,1fr); }
+}
 .document-pane,
 .document-split:not(.has-secondary) .document-pane,
 .document-split.has-secondary .document-pane { row-gap:9px;overflow:visible;border:0;border-radius:0;box-shadow:none; }
@@ -2882,7 +2883,7 @@ textarea {
 body.document-page-view .preview-box .box-body,
 body.document-page-view .secondary-preview-box .box-body { min-height:0;justify-content:stretch;overflow:hidden;padding:0;background:var(--s1); }
 body.document-page-view .preview-box .preview,
-body.document-page-view .secondary-preview-box .preview { --paper:794px;--page-ratio:1.4142;--scale:calc(var(--page-fit,1) * var(--document-zoom,1));--paper-w:calc(var(--paper) * var(--scale));--page-h:calc(var(--paper-w) * var(--page-ratio));--paper-pad:max(var(--paper-edge,24px) + 72px * var(--scale),(var(--pane-width,100%) - var(--paper-w)) / 2 + 72px * var(--scale));display:block;flex:1 1 auto!important;width:100%;height:100%!important;min-height:0!important;max-height:100%!important;padding:calc(var(--paper-edge,24px) + 96px * var(--scale)) var(--paper-pad)!important;overflow:auto!important;box-sizing:border-box;background:linear-gradient(var(--white),var(--white)) max(var(--paper-edge,24px),50%) var(--paper-edge,24px) / var(--paper-w) calc(100% - var(--paper-edge,24px) * 2) no-repeat local; }
+body.document-page-view .secondary-preview-box .preview { --paper:794px;--page-ratio:1.4142;--scale:calc(var(--page-fit,1) * var(--document-zoom,1));--paper-w:calc(var(--paper) * var(--scale));--page-h:calc(var(--paper-w) * var(--page-ratio));--paper-pad:max(var(--paper-edge,24px) + 72px * var(--scale),(var(--pane-width,100%) - var(--paper-w)) / 2 + 72px * var(--scale));display:block;flex:1 1 auto!important;width:100%;height:100%!important;min-height:0!important;max-height:100%!important;padding:calc(var(--glass-under,0px) + var(--paper-edge,24px) + 96px * var(--scale)) var(--paper-pad) calc(var(--paper-edge,24px) + 96px * var(--scale))!important;overflow:auto!important;box-sizing:border-box;background:linear-gradient(var(--white),var(--white)) max(var(--paper-edge,24px),50%) calc(var(--glass-under,0px) + var(--paper-edge,24px)) / var(--paper-w) calc(100% - var(--glass-under,0px) - var(--paper-edge,24px) * 2) no-repeat local; }
 /* Zooming enlarges the sheet with its content, so lines never rewrap. */
 body.document-page-view :is(#primary-document-pane,#secondary-document-pane).page-columns-1 :is(.preview-box,.secondary-preview-box) .preview > :not(img,video,iframe,.zz-page-break) { min-width:calc(var(--paper) - 144px)!important; }
 body.document-page-view :is(#primary-document-pane,#secondary-document-pane):is(.page-columns-2,.page-columns-3,.page-columns-4) :is(.preview-box,.secondary-preview-box) .preview { min-width:calc(var(--paper-w) + var(--paper-edge,24px) * 2); }
@@ -3947,6 +3948,7 @@ body.glass-effect {
   --glass-raised:rgba(255,255,255,.56);
   --glass-pinned:rgba(243,245,246,.74);
   --glass-menu:rgba(249,250,251,.58);
+  --glass-bar:rgba(249,250,251,.5);
   --glass-line:rgba(38,46,54,.13);
   --glass-rim:inset 0 1px 0 rgba(255,255,255,.95),inset 1px 0 0 rgba(255,255,255,.5),inset -1px 0 0 rgba(255,255,255,.3),inset 0 -1px 0 rgba(255,255,255,.4);
   --glass-shadow:0 1px 2px rgba(28,34,40,.08),0 14px 38px rgba(28,34,40,.2);
@@ -3960,6 +3962,7 @@ body.glass-effect.dark {
   --glass-raised:rgba(255,255,255,.07);
   --glass-pinned:rgba(42,42,40,.74);
   --glass-menu:rgba(46,46,44,.6);
+  --glass-bar:rgba(34,34,32,.52);
   --glass-line:rgba(255,255,255,.1);
   --glass-rim:inset 0 1px 0 rgba(255,255,255,.15),inset 1px 0 0 rgba(255,255,255,.06),inset -1px 0 0 rgba(255,255,255,.04),inset 0 -1px 0 rgba(255,255,255,.05);
   --glass-shadow:0 1px 2px rgba(0,0,0,.35),0 18px 44px rgba(0,0,0,.5);
@@ -3973,6 +3976,7 @@ body.glass-effect.custom-theme {
   --glass-raised:color-mix(in srgb,var(--white) 52%,transparent);
   --glass-pinned:color-mix(in srgb,var(--bg) 76%,transparent);
   --glass-menu:color-mix(in srgb,var(--white) 62%,transparent);
+  --glass-bar:color-mix(in srgb,var(--white) 54%,transparent);
   --glass-line:color-mix(in srgb,var(--t1) 15%,transparent);
   --glass-rim:inset 0 1px 0 color-mix(in srgb,var(--white) 60%,rgba(255,255,255,.4)),inset 0 -1px 0 color-mix(in srgb,var(--t1) 5%,transparent);
   --glass-shadow:0 1px 2px rgba(0,0,0,.14),0 16px 40px rgba(0,0,0,.24);
@@ -4018,15 +4022,31 @@ body.glass-effect :is(.tb-menu,#tbl-ctx,.tbl-ctx-submenu)::before { content:'';p
 body.glass-effect :is(.custom-format-panel-head,.ac-panel-head) { background:transparent; }
 body.glass-effect .ac-panel .ac-panel-head { background:var(--glass-pinned);-webkit-backdrop-filter:blur(16px);backdrop-filter:blur(16px); }
 body.glass-effect :is(.modal-card,.new-document-shell,.table-template-card) { border-color:var(--glass-line);border-radius:14px; }
+/* The document runs up behind the toolbar and its title bar, which share one
+   sheet of glass. The script measures the bars and sets how far that is. */
+.main.glass-under > .top { position:relative;z-index:2;background:transparent;border-bottom-color:transparent;box-shadow:none; }
+.main.glass-under > .workspace { position:relative;z-index:1;overflow:visible; }
+.main.glass-under > .workspace::before { content:'';position:absolute;z-index:3;top:calc(-1 * var(--glass-top));left:0;right:0;height:var(--glass-under);border-bottom:1px solid var(--glass-line);background:var(--glass-bar);-webkit-backdrop-filter:blur(12px) saturate(180%);backdrop-filter:blur(12px) saturate(180%);pointer-events:none; }
+.main.glass-under .document-pane-head { position:relative;z-index:4;border-color:transparent;background:transparent; }
+.main.glass-under #document-split :is(#edit-split,#secondary-edit-split) { overflow:visible; }
+/* In a stacked split only the upper panel touches the bars (.glass-clear is the lower one). */
+.main.glass-under #document-split :is(#edit-split,#secondary-edit-split) > :is(.editor-box,.preview-box,.secondary-editor-box,.secondary-preview-box):not(.glass-clear) { position:relative;grid-template-rows:minmax(0,1fr)!important;height:auto;max-height:none;margin-top:calc(-1 * var(--glass-bars));border-top:0;border-top-left-radius:0;border-top-right-radius:0; }
+.main.glass-under #document-split :is(#edit-split,#secondary-edit-split) > :is(.editor-box,.preview-box,.secondary-editor-box,.secondary-preview-box):not(.glass-clear) > .box-head { position:absolute;z-index:4;top:var(--glass-bars);left:0;right:0;border-bottom-color:transparent;background:transparent; }
+/* Raised parts of the document stay below the glass. */
+.main.glass-under #document-split :is(#edit-split,#secondary-edit-split) > :is(.editor-box,.preview-box,.secondary-editor-box,.secondary-preview-box):not(.glass-clear) > .box-body { position:relative;z-index:0;grid-area:1 / 1;height:100%; }
+.main.glass-under .glass-clear { --glass-under:0px; }
+.main.glass-under :is(.preview,textarea,.markdown-highlight) { scroll-padding-top:var(--glass-under); }
+.main.glass-under #document-split :is(.preview-box,.secondary-preview-box) > .box-body > .preview,
+.main.glass-under #document-split :is(.editor-box,.secondary-editor-box) :is(textarea,.markdown-highlight,.line-gutter) { padding-top:calc(14px + var(--glass-under)); }
 /* On narrow screens the sidebar is a drawer over the document. */
 @media(max-width:860px){
   body.glass-effect .sidebar { background:var(--glass-pinned);-webkit-backdrop-filter:blur(22px) saturate(170%);backdrop-filter:blur(22px) saturate(170%); }
 }
 @supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))) {
-  body.glass-effect { --glass-pinned:var(--sb2)!important;--glass-menu:var(--white)!important; }
+  body.glass-effect { --glass-bar:var(--white)!important;--glass-pinned:var(--sb2)!important;--glass-menu:var(--white)!important; }
 }
 @media (prefers-reduced-transparency:reduce) {
-  body.glass-effect { --glass-chrome:var(--sb)!important;--glass-raised:var(--white)!important;--glass-pinned:var(--sb2)!important;--glass-menu:var(--white)!important; }
+  body.glass-effect { --glass-chrome:var(--sb)!important;--glass-raised:var(--white)!important;--glass-bar:var(--white)!important;--glass-pinned:var(--sb2)!important;--glass-menu:var(--white)!important; }
 }
 .modal-card h3 { margin: 0 0 8px; font-size: 18px; }
 .modal-card p { margin: 0; color: var(--t2); line-height: 1.6; font-size: 13px; }

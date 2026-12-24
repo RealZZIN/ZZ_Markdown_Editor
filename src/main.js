@@ -35,7 +35,7 @@ function revealInterface(){document.documentElement.style.removeProperty('visibi
 function uiLocale(){return uiLanguage==='ko'?'ko-KR':uiLanguage==='en'?'en-US':uiLanguage}
 const GLASS_EFFECT_KEY='zz-glass-effect-enabled-v1';
 let glassEffectEnabled=localStorage.getItem(GLASS_EFFECT_KEY)==='1';
-function applyGlassEffect(){document.body.classList.toggle('glass-effect',glassEffectEnabled)}
+function applyGlassEffect(){document.body.classList.toggle('glass-effect',glassEffectEnabled);updateGlassUnder()}
 const DOCUMENT_DEFAULT_FONT_SIZE_KEY='md-document-default-font-size-v1',DOCUMENT_DEFAULT_LINE_HEIGHT_KEY='md-document-default-line-height-v1';
 const BASE_DOCUMENT_FONT_SIZE=14,BASE_DOCUMENT_LINE_HEIGHT=1.8;
 const boundedDocumentFontSize=value=>Math.round(Math.max(6,Math.min(96,Number(value)||BASE_DOCUMENT_FONT_SIZE)));
@@ -560,7 +560,7 @@ function applyTheme(theme){
     button.setAttribute('aria-pressed',String(active));
   });
   localStorage.setItem('md-theme',theme);
-  applyGlassEffect();
+  watchGlassUnder();applyGlassEffect();
   // Reading the colours here would style the old content once more before it is replaced.
   requestAnimationFrame(updateThemeFavicon);
   rerenderForTheme();
@@ -1604,6 +1604,37 @@ function releasePagedRows(node){
   preview.scrollTop+=node.getBoundingClientRect().top-top;
   schedulePagination(preview);
 }
+// In glass mode the document scrolls beneath the toolbar and its title bar.
+// This is how far the scrolling areas reach under them; 0 everywhere else.
+// `glassUnder` is that of the source editor, which can be the lower panel.
+let glassUnder=0,glassUnderKey='',glassUnderFrame=0;
+function updateGlassUnder(){
+  glassUnderFrame=0;
+  const main=document.querySelector('.main'),split=$('document-split'),head=els.primaryDocumentPane?.querySelector('.document-pane-head');
+  if(!main||!split||!head)return;
+  const active=glassEffectEnabled&&!matchMedia('(max-width: 860px)').matches&&head.offsetHeight>0&&!split.matches('.has-no-document,.has-empty-document')&&!split.querySelector('.document-pane:not([hidden]).is-empty-document');
+  const zoom=main.offsetHeight?main.getBoundingClientRect().height/main.offsetHeight:1;
+  const bars=active?Math.round((head.getBoundingClientRect().bottom-main.getBoundingClientRect().top)/zoom+(parseFloat(getComputedStyle(els.primaryDocumentPane).rowGap)||0)):0;
+  const labels=active?Math.max(0,...[...split.querySelectorAll('.document-pane:not([hidden]) .box-head')].map(label=>label.offsetHeight)):0;
+  const under=bars+labels;
+  const panels=[...split.querySelectorAll('.editor-box,.preview-box,.secondary-editor-box,.secondary-preview-box')];
+  const lower=panels.map(panel=>active&&panel.offsetHeight>0&&panel.getBoundingClientRect().top>panel.parentElement.getBoundingClientRect().top+20);
+  panels.forEach((panel,index)=>panel.classList.toggle('glass-clear',lower[index]));
+  main.classList.toggle('glass-under',active);
+  main.style.setProperty('--glass-top',`${document.querySelector('.top')?.offsetHeight||0}px`);
+  if(main.style.getPropertyValue('--glass-bars')!==`${bars}px`)main.style.setProperty('--glass-bars',`${bars}px`);
+  const key=`${under}:${lower}`;
+  if(key===glassUnderKey)return;
+  glassUnderKey=key;glassUnder=els.editor.closest('.glass-clear')?0:under;main.style.setProperty('--glass-under',`${under}px`);
+  schedulePagination(els.preview);schedulePagination(els.secondaryPreview);
+  renderSourceLineNumberWindow(true);schedulePreviewLineNumbers();
+}
+function scheduleGlassUnder(){if(!glassUnderFrame)glassUnderFrame=requestAnimationFrame(updateGlassUnder)}
+function watchGlassUnder(){
+  const split=$('document-split'),sizes=new ResizeObserver(scheduleGlassUnder),states=new MutationObserver(scheduleGlassUnder);
+  [document.querySelector('.top'),split,...split.querySelectorAll('.document-pane-head,.box-head,.box')].forEach(node=>node&&sizes.observe(node));
+  [split,els.primaryDocumentPane,els.secondaryDocumentPane].forEach(node=>node&&states.observe(node,{attributes:true,attributeFilter:['class','hidden']}));
+}
 function paginatePreview(preview){
   if(!preview)return;
   const paged=previewIsPaged(preview),pane=preview.closest('.document-pane');
@@ -1615,7 +1646,7 @@ function paginatePreview(preview){
   clearPagedStyle(preview);
   const computed=getComputedStyle(preview),number=(name,fallback)=>Number.parseFloat(computed.getPropertyValue(name))||fallback;
   const landscape=pane.classList.contains('page-landscape');
-  const scale=number('--page-fit',1)*number('--document-zoom',1),edge=number('--paper-edge',24);
+  const scale=number('--page-fit',1)*number('--document-zoom',1),under=number('--glass-under',0),edge=number('--paper-edge',24)+under;
   const height=(landscape?1123*.7071:794*1.4142)*scale,margin=PAGE_MARGIN_Y*scale;
   const box=preview.getBoundingClientRect(),offset=preview.scrollTop-box.top-preview.clientTop;
   const measure=element=>{const rect=element.getBoundingClientRect();return{top:rect.top+offset,bottom:rect.bottom+offset}};
@@ -1716,7 +1747,7 @@ function paginatePreview(preview){
   breaks.forEach(item=>{const error=now(item.check||item.element)-item.target-drift;if(Math.abs(error)>.6){item.extra-=error;drift+=error;adjusted=true}});
   if(adjusted)write(0);
   const end=lastBlock?now(lastBlock)+(Number.parseFloat(getComputedStyle(lastBlock).marginBottom)||0)*scale:edge+margin;
-  write(last.top+last.height-end+edge);
+  write(last.top+last.height-end+edge-under);
   if(preview.scrollTop!==scrollTop)preview.scrollTop=scrollTop;
   pagedLayouts.set(preview,{pages,scale,landscape});
   schedulePreviewLineNumbers();
@@ -7736,7 +7767,7 @@ function revealSplitSelectionLink(){
       :Math.max(sourceOffset+1,els.editor.value.indexOf('\n',sourceOffset)<0?els.editor.value.length:els.editor.value.indexOf('\n',sourceOffset));
     const line=(els.editor.value.slice(0,sourceOffset).match(/\n/g)||[]).length;
     const lineHeight=parseFloat(getComputedStyle(els.editor).lineHeight)||24;
-    els.editor.scrollTop=Math.max(0,line*lineHeight-(els.editor.clientHeight-lineHeight)/2);
+    els.editor.scrollTop=Math.max(0,line*lineHeight-(els.editor.clientHeight-glassUnder-lineHeight)/2);
     els.editor.focus({preventScroll:true});
     els.editor.setSelectionRange(sourceOffset,sourceEnd);
     state.lastEditorSelection={start:sourceOffset,end:sourceEnd};
@@ -7808,7 +7839,7 @@ function scrollMarkdownToSource(sourceOffset){
   if(!Number.isFinite(sourceOffset)||sourceOffset<0)return;
   const line=(els.editor.value.slice(0,sourceOffset).match(/\n/g)||[]).length;
   const lineHeight=parseFloat(getComputedStyle(els.editor).lineHeight)||24;
-  const top=Math.max(0,line*lineHeight-(els.editor.clientHeight-lineHeight)/2);
+  const top=Math.max(0,line*lineHeight-(els.editor.clientHeight-glassUnder-lineHeight)/2);
   els.editor.scrollTo({top,behavior:'smooth'});
 }
 function flashPreviewArrival(element,matchText='',sourceOffset=-1){
@@ -9006,12 +9037,12 @@ function renderSourceLineNumberWindow(force=false){
     return;
   }
   const lineHeight=parseFloat(getComputedStyle(els.editor).lineHeight)||24;
-  const overscan=12,first=Math.max(0,Math.floor(els.editor.scrollTop/lineHeight)-overscan);
+  const overscan=12,first=Math.max(0,Math.floor((els.editor.scrollTop-glassUnder)/lineHeight)-overscan);
   const visible=Math.ceil(els.editor.clientHeight/lineHeight)+overscan*2;
   const end=Math.min(count,first+visible),signature=`${first}:${end}:${count}`;
   if(force||signature!==lastSourceLineWindow){
     els.lineGutter.textContent=Array.from({length:end-first},(_,i)=>first+i+1).join('\n');
-    els.lineGutter.style.paddingTop=`${14+first*lineHeight}px`;
+    els.lineGutter.style.paddingTop=`${14+glassUnder+first*lineHeight}px`;
     els.lineGutter.style.paddingBottom=`${14+Math.max(0,count-end)*lineHeight}px`;
     lastSourceLineWindow=signature;
   }
@@ -14459,7 +14490,7 @@ function splitScrollAnchors(){
 function splitScrollPoints(){
   const anchors=splitScrollAnchors();if(anchors.length<2)return[];
   const lineHeight=parseFloat(getComputedStyle(els.editor).lineHeight)||24;
-  const editorStart=els.editor.clientHeight/(2*lineHeight),editorEnd=Math.max(editorStart,(els.editor.scrollHeight-els.editor.clientHeight/2)/lineHeight);
+  const editorStart=(els.editor.clientHeight/2-glassUnder)/lineHeight,editorEnd=Math.max(editorStart,(els.editor.scrollHeight-els.editor.clientHeight/2-glassUnder)/lineHeight);
   const previewStart=els.preview.clientHeight/2,previewEnd=Math.max(previewStart,els.preview.scrollHeight-els.preview.clientHeight/2);
   const points=[{line:editorStart,top:previewStart}];
   for(const anchor of anchors){
@@ -14486,7 +14517,7 @@ function interpolateScrollPoint(points,value,inputKey,outputKey){
 function syncPreviewToEditorAnchor(){
   const points=splitScrollPoints();if(points.length<2)return false;
   const lineHeight=parseFloat(getComputedStyle(els.editor).lineHeight)||24;
-  const center=(els.editor.scrollTop+els.editor.clientHeight/2)/lineHeight;
+  const center=(els.editor.scrollTop+els.editor.clientHeight/2-glassUnder)/lineHeight;
   const mapped=interpolateScrollPoint(points,center,'line','top');if(mapped===null)return false;
   const top=mapped-els.preview.clientHeight/2;
   els.preview.scrollTop=Math.max(0,top);return true;
@@ -14496,7 +14527,7 @@ function syncEditorToPreviewAnchor(){
   const center=els.preview.scrollTop+els.preview.clientHeight/2;
   const line=interpolateScrollPoint(points,center,'top','line');if(line===null)return false;
   const lineHeight=parseFloat(getComputedStyle(els.editor).lineHeight)||24;
-  els.editor.scrollTop=Math.max(0,line*lineHeight-els.editor.clientHeight/2);return true;
+  els.editor.scrollTop=Math.max(0,line*lineHeight+glassUnder-els.editor.clientHeight/2);return true;
 }
 let expectedEditorScrollTop=null,expectedPreviewScrollTop=null;
 let innerSyncFrame=0,innerSyncSource=null,innerSyncSettleTimer=0;
