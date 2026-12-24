@@ -3943,7 +3943,7 @@ body.dark .file-item.active,body.custom-theme .file-item.active { background:var
    A backdrop filter becomes the containing block of fixed children, so it goes
    only on surfaces that hold no viewport-positioned menu of their own. */
 body.glass-effect {
-  --glass-desk:radial-gradient(46vw 58vh at 0% 0%,color-mix(in srgb,color-mix(in srgb,var(--accent) 48%,#e3f0c8) 50%,transparent),transparent 74%),radial-gradient(50vw 66vh at 0% 104%,rgba(104,140,176,.58),transparent 76%),radial-gradient(58vw 62vh at 104% 0%,rgba(122,154,184,.5),transparent 74%),radial-gradient(46vw 60vh at 104% 104%,color-mix(in srgb,color-mix(in srgb,var(--accent) 48%,#e3f0c8) 66%,transparent),transparent 74%),linear-gradient(160deg,#e3e7e6,#e9ebea 50%,#e0e4e2);
+  --glass-desk:radial-gradient(46vw 58vh at 0% 0%,color-mix(in srgb,var(--accent) 24%,transparent),transparent 74%),radial-gradient(50vw 66vh at 0% 104%,color-mix(in srgb,var(--accent) 16%,transparent),transparent 74%),radial-gradient(58vw 62vh at 104% 0%,color-mix(in srgb,var(--accent) 14%,transparent),transparent 74%),radial-gradient(46vw 60vh at 104% 104%,color-mix(in srgb,var(--accent) 24%,transparent),transparent 74%),linear-gradient(160deg,#e8e9e8,#ededec 50%,#e6e7e6);
   --glass-chrome:rgba(255,255,255,.46);
   --glass-raised:rgba(255,255,255,.56);
   --glass-pinned:rgba(243,245,246,.74);
@@ -3958,7 +3958,7 @@ body.glass-effect {
   --glass-blur:blur(26px) saturate(185%);
 }
 body.glass-effect.dark {
-  --glass-desk:radial-gradient(46vw 58vh at 0% 0%,color-mix(in srgb,var(--accent) 30%,transparent),transparent 74%),radial-gradient(50vw 66vh at 0% 104%,rgba(92,122,152,.34),transparent 76%),radial-gradient(58vw 62vh at 104% 0%,rgba(92,122,152,.32),transparent 74%),radial-gradient(46vw 60vh at 104% 104%,color-mix(in srgb,var(--accent) 24%,transparent),transparent 74%),linear-gradient(160deg,#272726,#1b1b1a 62%);
+  --glass-desk:radial-gradient(46vw 58vh at 0% 0%,color-mix(in srgb,var(--accent) 18%,transparent),transparent 74%),radial-gradient(50vw 66vh at 0% 104%,color-mix(in srgb,var(--accent) 12%,transparent),transparent 74%),radial-gradient(58vw 62vh at 104% 0%,color-mix(in srgb,var(--accent) 12%,transparent),transparent 74%),radial-gradient(46vw 60vh at 104% 104%,color-mix(in srgb,var(--accent) 16%,transparent),transparent 74%),linear-gradient(160deg,#272726,#1b1b1a 62%);
   --glass-chrome:rgba(18,18,17,.34);
   --glass-raised:rgba(255,255,255,.07);
   --glass-pinned:rgba(42,42,40,.74);
@@ -3971,9 +3971,10 @@ body.glass-effect.dark {
   --glass-hover:rgba(255,255,255,.09);
   --glass-quiet:color-mix(in srgb,var(--t2) 55%,var(--t1));
 }
-/* Custom themes derive every glass surface from the chosen background. */
+/* Custom themes derive every glass surface from the chosen background and
+   tint the desk with the text colour. */
 body.glass-effect.custom-theme {
-  --glass-desk:radial-gradient(46vw 58vh at 0% 0%,color-mix(in srgb,var(--accent) 14%,transparent),transparent 74%),radial-gradient(58vw 62vh at 104% 0%,color-mix(in srgb,var(--accent) 9%,transparent),transparent 74%),radial-gradient(46vw 60vh at 104% 104%,color-mix(in srgb,var(--accent) 14%,transparent),transparent 74%),linear-gradient(160deg,color-mix(in srgb,var(--bg) 92%,var(--t1) 8%),color-mix(in srgb,var(--bg) 97%,var(--t1) 3%) 62%);
+  --glass-desk:radial-gradient(46vw 58vh at 0% 0%,color-mix(in srgb,var(--t1) 13%,transparent),transparent 74%),radial-gradient(50vw 66vh at 0% 104%,color-mix(in srgb,var(--t1) 8%,transparent),transparent 74%),radial-gradient(58vw 62vh at 104% 0%,color-mix(in srgb,var(--t1) 7%,transparent),transparent 74%),radial-gradient(46vw 60vh at 104% 104%,color-mix(in srgb,var(--t1) 13%,transparent),transparent 74%),linear-gradient(160deg,color-mix(in srgb,var(--bg) 95%,var(--t1) 5%),color-mix(in srgb,var(--bg) 98%,var(--t1) 2%) 62%);
   --glass-chrome:color-mix(in srgb,var(--bg) 48%,transparent);
   --glass-raised:color-mix(in srgb,var(--white) 52%,transparent);
   --glass-pinned:color-mix(in srgb,var(--bg) 76%,transparent);
