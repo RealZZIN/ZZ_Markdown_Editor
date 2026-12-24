@@ -9620,6 +9620,7 @@ function setMode(mode,showHome=false){
     hideMergePreview(true);
   }
   els.app.classList.toggle('mode-merge',!showHome&&mode==='merge');
+  els.app.classList.toggle('mode-edit',!showHome&&mode==='edit');
   document.querySelectorAll('.tab').forEach(b=>{
     const active=!showHome&&b.dataset.mode===mode;
     b.classList.toggle('active',active);
@@ -10058,6 +10059,7 @@ const newSourceWriter=()=>createSourceWriter({lex:text=>parser.lexer(text),rende
 // The source of a preview after editing it there. Everything that was not
 // edited keeps the Markdown it was written in.
 function previewSource(preview,source){
+  hideTableSizeGhost();
   const clone=preview.cloneNode(true);
   dropScreenTableSize(clone);restoreImagePaths(clone);
   writeContainerSources(preview,clone);
@@ -21239,27 +21241,28 @@ function renderTableSizeLooks(){
   }));
   tableSizeLook=current;
 }
-// Stands where the table will go, so its size is judged in the document itself.
-function hideTableSizeGhost(){$('table-size-ghost')?.remove();$('table-size-room')?.remove()}
+// The size is judged in the document itself: a sample stands in the text where the
+// table will go, so everything after it moves down as it will for the table.
+function hideTableSizeGhost(){
+  document.querySelectorAll('.table-size-ghost').forEach(ghost=>{const parent=ghost.parentNode;ghost.remove();if(ghost.classList.contains('at-caret'))parent.normalize()});
+}
 function showTableSizeGhost(rows,cols){
-  hideTableSizeGhost();
-  const range=tableInsertionContext?.kind==='preview'&&tableInsertionContext.range,node=range?.startContainer,element=node?.nodeType===1?node:node?.parentElement,preview=element?.closest('#preview,#secondary-preview');
-  let block=element;while(preview&&block&&block.parentElement!==preview)block=block.parentElement;
-  if(!preview||!block?.isConnected)return;
-  const page=preview.getBoundingClientRect(),view=(preview.closest('.panel')||preview).getBoundingClientRect(),at=block.getBoundingClientRect(),style=getComputedStyle(preview);
-  const left=Math.max(page.left+parseFloat(style.paddingLeft),view.left),right=Math.min(page.right-parseFloat(style.paddingRight),view.right),top=Math.max(at.bottom+8,view.top),bottom=Math.min(view.bottom,page.bottom,innerHeight);
-  if(right-left<80||bottom-top<30)return;
-  const ghost=document.createElement('div');ghost.id='table-size-ghost';ghost.className='table-size-ghost preview';ghost.inert=true;ghost.setAttribute('aria-hidden','true');
-  Object.assign(ghost.style,{left:`${left}px`,top:`${top}px`,width:`${right-left}px`,maxHeight:`${bottom-top}px`});
-  ghost.append(sizedTable(rows,cols));document.body.append(ghost);
-  if(top>at.bottom+8)return;
-  // The text below moves down for it. A style rule does this, as anything set
-  // on the block itself would be saved with the document.
-  const room=document.createElement('style'),need=ghost.offsetHeight+24,next=block.nextElementSibling;
-  const open=margin=>room.textContent=`#${preview.id} > :nth-child(${[...preview.children].indexOf(block)+1}){margin-bottom:${margin}px!important}`;
-  room.id='table-size-room';open(need);document.head.append(room);
-  const got=next?next.getBoundingClientRect().top-block.getBoundingClientRect().bottom:0;
-  if(got>0&&Math.abs(got-need)>1)open(need*need/got);
+  const range=tableInsertionContext?.kind==='preview'&&tableInsertionContext.range,node=range?.startContainer;
+  let block=node?.nodeType===1?node:node?.parentElement;
+  const preview=block?.closest('#preview,#secondary-preview');
+  if(preview&&block===preview)block=preview.children[Math.max(0,Math.min(range.startOffset,preview.children.length)-1)];
+  while(preview&&block&&block.parentElement!==preview&&!block.parentElement.matches('.document-fold-body'))block=block.parentElement;
+  if(!preview||!block?.isConnected){hideTableSizeGhost();return}
+  // A plain table divides the paragraph at the caret; a styled one goes below it.
+  const atCaret=!tableSizeLook&&node!==preview&&!node.parentElement?.closest('[contenteditable="false"]');
+  let ghost=preview.querySelector('.table-size-ghost');
+  if(!ghost||ghost.classList.contains('at-caret')!==atCaret){
+    hideTableSizeGhost();
+    ghost=document.createElement('div');ghost.className='table-size-ghost';ghost.contentEditable='false';ghost.setAttribute('aria-hidden','true');
+    if(atCaret){ghost.classList.add('at-caret');const caret=range.cloneRange();caret.collapse(false);caret.insertNode(ghost)}
+    else block.after(ghost);
+  }
+  ghost.replaceChildren(sizedTable(rows,cols));
 }
 function insertRequestedTable(rows,cols){
   const safeRows=Math.max(1,Math.min(100,Number(rows)||2));
@@ -21346,6 +21349,9 @@ function restoreTableInsertScroll(snapshot){
   restore();requestAnimationFrame(()=>{restore();requestAnimationFrame(restore)});
 }
 
+// In glass mode the bars form a layer of their own, and a palette left inside them
+// would open behind the table window.
+document.body.append($('text-color-panel'),$('bg-color-panel'));
 const PANELS=['text-color-panel','bg-color-panel','custom-theme-panel','ins-menu','table-size-panel'];
 const TOGGLES=['text-color-toggle','bg-color-toggle','fmt-insert-toggle','fmt-table-toggle'];
 let quoteColorTarget=null;
