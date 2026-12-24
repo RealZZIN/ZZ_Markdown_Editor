@@ -408,7 +408,7 @@ async function insertDelimitedFile(file){
   rows.forEach((values,rowIndex)=>{const row=body.insertRow();values.forEach((value,columnIndex)=>{const cell=document.createElement(useHeaders&&rowIndex===0?'th':'td');cell.textContent=String(value??'');if(rowNames&&columnIndex===0&&rowIndex>0)cell.style.fontWeight='700';row.appendChild(cell)})});
   styleTableFromTemplate(table,chosenCsvTemplate);insertBlockHere(table.outerHTML);return true;
 }
-const CUSTOM_THEME_VARS=['--bg','--white','--s1','--s2','--s3','--b1','--b2','--t1','--t2','--t3','--ink','--on-ink','--ink-soft','--check-off','--check-mark','--accent','--on-accent','--code-bg','--code-head','--code-text','--code-head-text','--code-border','--sb','--sb2','--sb3','--sbb','--sbt','--sbt2','--sbt3'];
+const CUSTOM_THEME_VARS=['--bg','--white','--s1','--s2','--s3','--b1','--b2','--t1','--t2','--t3','--ink','--on-ink','--ink-soft','--check-off','--check-mark','--brand','--on-brand','--code-bg','--code-head','--code-text','--code-head-text','--code-border','--sb','--sb2','--sb3','--sbb','--sbt','--sbt2','--sbt3'];
 function mixThemeColor(from,to,amount){
   const a=hexToRgb(from),b=hexToRgb(to),ratio=Math.max(0,Math.min(1,amount));
   if(!a||!b)return from;
@@ -514,8 +514,8 @@ function applyCustomThemeVars(){
     '--ink-soft':mixThemeColor(effectiveText,background,.18),
     '--check-off':checkboxOff,
     '--check-mark':background,
-    '--accent':accent,
-    '--on-accent':themeColorLuminance(accent)<.45?'#ffffff':'#111110',
+    '--brand':accent,
+    '--on-brand':themeColorLuminance(accent)<.45?'#ffffff':'#111110',
     '--code-bg':codeBackground,
     '--code-head':codeHead,
     '--code-text':effectiveCodeText,
@@ -551,7 +551,7 @@ function rerenderForTheme(){
 function updateThemeFavicon(){
   const themeStyles=getComputedStyle(document.body);
   const background=themeStyles.getPropertyValue('--bg').trim()||(state.theme==='dark'?'#212120':'#f7f7f5');
-  const foreground=themeStyles.getPropertyValue('--accent').trim()||'#a7b09d';
+  const foreground=themeStyles.getPropertyValue('--brand').trim()||'#a7b09d';
   const svg=`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="7" fill="${background}"/><path d="M11 5 8.5 27M22.5 5 20 27M5 12.5h22M4 20h22" fill="none" stroke="${foreground}" stroke-width="3" stroke-linecap="round"/></svg>`;
   $('app-favicon').href=`data:image/svg+xml,${encodeURIComponent(svg)}`;
 }
@@ -559,8 +559,8 @@ function builtinThemeAccentKey(theme){return `md-${theme}-theme-accent`}
 function applyBuiltinThemeAccent(theme){
   const accent=normalizeColorValue(localStorage.getItem(builtinThemeAccentKey(theme))||'');
   if(!accent)return;
-  document.body.style.setProperty('--accent',accent);
-  document.body.style.setProperty('--on-accent',themeColorLuminance(accent)<.48?'#ffffff':'#111110');
+  document.body.style.setProperty('--brand',accent);
+  document.body.style.setProperty('--on-brand',themeColorLuminance(accent)<.48?'#ffffff':'#111110');
 }
 function chooseBuiltinThemeAccent(theme){
   builtinThemeAccentTarget=theme;
@@ -6258,7 +6258,7 @@ function normalizedTableTemplate(source={}){
   const color=(value,fallback)=>/^#[0-9a-f]{6}$/i.test(value||'')?value:fallback;
   const number=(value,min,max,fallback)=>{const parsed=Number(value),numeric=value===''||value===null||value===undefined||!Number.isFinite(parsed)?fallback:parsed;return Math.max(min,Math.min(max,numeric))};
   const themeValue=(name,fallback)=>{const raw=getComputedStyle(document.body).getPropertyValue(name).trim();return normalizeColorValue(raw)||cssColorSample(raw)?.hex||fallback};
-  const themed=source.themeAware?{background:themeValue('--bg',tableTemplateBase.background),headerBackground:themeValue(source.themeVariant==='accent'?'--accent':'--s2',tableTemplateBase.headerBackground),stripeBackground:themeValue('--s1',tableTemplateBase.stripeBackground),textColor:themeValue('--t1',tableTemplateBase.textColor),headerTextColor:themeValue(source.themeVariant==='accent'?'--on-accent':'--t1',tableTemplateBase.headerTextColor),borderColor:themeValue('--b2',tableTemplateBase.borderColor)}:{};
+  const themed=source.themeAware?{background:themeValue('--bg',tableTemplateBase.background),headerBackground:themeValue(source.themeVariant==='accent'?'--brand':'--s2',tableTemplateBase.headerBackground),stripeBackground:themeValue('--s1',tableTemplateBase.stripeBackground),textColor:themeValue('--t1',tableTemplateBase.textColor),headerTextColor:themeValue(source.themeVariant==='accent'?'--on-brand':'--t1',tableTemplateBase.headerTextColor),borderColor:themeValue('--b2',tableTemplateBase.borderColor)}:{};
   source={...source,...themed};
   const legacyPreserve=source.preserveCellColors===true;
   const borderWidth=number(source.borderWidth,0,6,1);
@@ -7508,8 +7508,8 @@ function renderSidebarNode(parent,node,pathKey,isRoot=false,depth=0){
   wrap.className='folder-group'+(isRoot?' sidebar-root-group':'')+(collapsed?' collapsed':'');
   wrap.style.setProperty('--sidebar-sticky-top',`${depth?36+(depth-1)*30:-1}px`);
   wrap.style.setProperty('--sidebar-depth',String(depth));
-  wrap.style.setProperty('--sidebar-indent-offset',`${depth*18}px`);
-  wrap.style.setProperty('--sidebar-label-indent',`${9+Math.max(0,depth-1)*14}px`);
+  wrap.style.setProperty('--sidebar-indent-offset',`${depth>1?33+(depth-2)*18:0}px`);
+  wrap.style.setProperty('--sidebar-label-indent',`${22+Math.max(0,depth-1)*14}px`);
   wrap.dataset.uploadFolder=pathKey;
   wrap.dataset.sidebarKey=pathKey;
   wrap.innerHTML=`${isRoot?'<div class="folder-title" role="button" tabindex="0"':'<button class="folder-title" type="button"'} title="${htmlEsc(node.name)}"><span class="sidebar-root-chevron" aria-hidden="true"></span><span class="folder-label">${htmlEsc(node.name)}${isRoot?'':' <span class="folder-slash">/</span>'}<span class="folder-count">[${node._filterActive?`${count}/${total}`:count}]</span></span>${isRoot?'</div>':'</button>'}<div class="folder-files"></div>`;
@@ -25816,6 +25816,7 @@ async function showVersionHistory(){
     buttons.forEach((button,at)=>{button.setAttribute('aria-selected',String(at===selected));button.tabIndex=at===selected?0:-1});
     buttons[selected].scrollIntoView({block:'nearest'});
     if(wrap.contains(document.activeElement))buttons[selected].focus({preventScroll:true});
+    wrap.querySelector('.version-paper').dataset.older=Math.min(2,items.length-1-selected);
     describe();
     const restoreButton=wrap.querySelector('[data-restore-version]');if(restoreButton)restoreButton.disabled=!!item.current;
     // Lines break where they do in the document, as far as they stay readable.
