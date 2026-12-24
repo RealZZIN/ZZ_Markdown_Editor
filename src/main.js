@@ -21692,7 +21692,7 @@ function showPageMarginDialog(){
   document.querySelector('.page-margin-dialog')?.remove();
   const{orientation,margin}=documentPageSettings(file),wrap=document.createElement('div');
   wrap.className='modal-backdrop page-margin-dialog';
-  wrap.innerHTML=`<div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="page-margin-title"><header><h3 id="page-margin-title">여백 직접 입력</h3><small>mm</small><button type="button" data-page-margin-close aria-label="닫기">×</button></header><div class="page-margin-sheet">${PAGE_MARGIN_SIDES.map(side=>`<label data-side="${side}"><span>${PAGE_MARGIN_NAMES[side]}</span><input type="number" inputmode="decimal" min="0" max="${PAGE_MARGIN_MAX}" step="1" value="${pageMarginText(margin[side])}" data-page-margin="${side}"></label>`).join('')}<div class="page-margin-paper${orientation==='landscape'?' landscape':''}" aria-hidden="true"><span></span></div></div><label class="page-margin-link"><input type="checkbox"${pageMarginsLinked?' checked':''}><span>네 여백을 같은 비율로 조절</span></label></div>`;
+  wrap.innerHTML=`<div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="page-margin-title"><header><h3 id="page-margin-title">여백 직접 입력</h3><small>mm</small><button type="button" data-page-margin-close aria-label="닫기">×</button></header><div class="page-margin-sheet">${PAGE_MARGIN_SIDES.map(side=>`<label data-side="${side}"><span>${PAGE_MARGIN_NAMES[side]}</span><input type="number" inputmode="decimal" min="0" max="${PAGE_MARGIN_MAX}" step="1" value="${pageMarginText(margin[side])}" data-page-margin="${side}"></label>`).join('')}<div class="page-margin-paper${orientation==='landscape'?' landscape':''}" aria-hidden="true"><span></span></div></div><div class="page-margin-foot"><button type="button" data-page-margin-reset>초기화</button><label><input type="checkbox"${pageMarginsLinked?' checked':''}><span>네 여백을 같은 비율로 조절</span></label></div></div>`;
   const inputs=[...wrap.querySelectorAll('[data-page-margin]')],paper=wrap.querySelector('.page-margin-paper');
   const typed=input=>input.value.trim()===''||!Number.isFinite(Number(input.value))?null:Math.max(0,Math.min(PAGE_MARGIN_MAX,Number(input.value)));
   // Ratios are taken from the margins before the change, so typing through 0 or
@@ -21713,15 +21713,21 @@ function showPageMarginDialog(){
     if(applied===JSON.stringify(margin))return;
     applied=JSON.stringify(margin);file.pageMargin={preset:'custom',...margin};applyDocumentPageLayout();scheduleWorkspaceSave();
   };
+  // Back to the "기본" preset, which also takes the margins out of the saved file.
+  const reset=()=>{
+    Object.assign(margin,PAGE_MARGIN_PRESETS.default);ratios={...margin};applied=JSON.stringify(margin);
+    inputs.forEach(input=>input.value=pageMarginText(margin[input.dataset.pageMargin]));
+    draw();file.pageMargin=undefined;applyDocumentPageLayout();scheduleWorkspaceSave();
+  };
   let restorePanel=()=>{};
-  const close=()=>{apply();wrap.remove();restorePanel();document.querySelector('.page-margin-custom button')?.focus()};
+  const close=()=>{apply();wrap.remove();restorePanel();(file.pageMargin?document.querySelector('.page-margin-custom button'):$('document-page-margin'))?.focus()};
   wrap.addEventListener('input',event=>{if(inputs.includes(event.target))change(event.target)});
   wrap.addEventListener('change',event=>{
     if(inputs.includes(event.target))return apply();
     pageMarginsLinked=event.target.checked;ratios={...margin};
   });
   // The page settings behind stay open.
-  wrap.addEventListener('click',event=>{event.stopPropagation();if(event.target===wrap||event.target.closest('[data-page-margin-close]'))close()});
+  wrap.addEventListener('click',event=>{event.stopPropagation();if(event.target.closest('[data-page-margin-reset]'))reset();else if(event.target===wrap||event.target.closest('[data-page-margin-close]'))close()});
   wrap.addEventListener('keydown',event=>{if(event.key==='Escape'){event.preventDefault();event.stopPropagation();close()}else if(event.key==='Enter'&&inputs.includes(event.target))apply()});
   draw();document.body.appendChild(wrap);
   // To the right of the page settings, which move aside while this is open if
