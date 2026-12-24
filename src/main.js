@@ -599,7 +599,7 @@ function storeImageAsset(file){
   addImage(file);
   return path;
 }
-async function addMd(f){const path=pathOf(f);if(openDocumentWithName(f.name))return null;const text=await readText(f);if(openDocumentWithName(f.name))return null;const item={name:f.name,path,dir:dirOf(path),text,savedText:text,source:'uploaded'};state.files.push(item);state.lastInput={type:'md',name:f.name};return item}
+async function addMd(f){const path=pathOf(f);if(openDocumentWithName(f.name))return null;const{text,...pageSettings}=takePageSyntax(await readText(f));if(openDocumentWithName(f.name))return null;const item={name:f.name,path,dir:dirOf(path),text,savedText:text,source:'uploaded',...pageSettings};state.files.push(item);state.lastInput={type:'md',name:f.name};return item}
 function imageKeysFor(src,file){
   const clean=(()=>{try{return decodeURIComponent(src)}catch{return src}})().trim().replace(/^<|>$/g,'').replace(/^\.?\//,'').split(/[?#]/)[0];
   const local=normalizeSidebarPath(file&&file.dir?`${file.dir}/${clean}`:clean);
@@ -1559,6 +1559,7 @@ const PAGE_MARGIN_NAMES={top:'상단',bottom:'하단',left:'왼쪽',right:'오�
 const pageMarginText=value=>String(Math.round(value*10)/10);
 const PAGE_MARGIN_PRESETS={
   default:{top:25.4,bottom:25.4,left:19.05,right:19.05},
+  'very-narrow':{top:5,bottom:5,left:5,right:5},
   narrow:{top:12,bottom:12,left:12,right:12},
   wide:{top:35,bottom:35,left:40,right:40}
 };
@@ -1571,6 +1572,31 @@ function documentPageSettings(file){
     margin[side]=Number.isFinite(value)?Math.max(0,Math.min(PAGE_MARGIN_MAX,value)):PAGE_MARGIN_PRESETS.default[side];
   });
   return{orientation:file?.pageOrientation||'portrait',columns:Number(file?.pageColumns)||1,margin,marginPreset:preset?chosen.preset:chosen?'custom':'default'};
+}
+// A saved .md keeps its page settings in a comment on the last line, which other
+// Markdown apps do not display. Opening the file takes it out of the text again.
+const PAGE_SYNTAX_END=/\r?\n?<!--[ \t]*zz:page\b([^>]*?)-->[ \t]*(?:\r?\n)?$/i;
+function withPageSyntax(file,text=file?.text||''){
+  const{orientation,columns,margin,marginPreset}=documentPageSettings(file),attrs=[];
+  if(orientation==='landscape')attrs.push('orientation="landscape"');
+  // Four numbers are millimetres in the order top, right, bottom, left.
+  if(marginPreset!=='default')attrs.push(`margin="${marginPreset==='custom'?['top','right','bottom','left'].map(side=>+margin[side].toFixed(2)).join(' '):marginPreset}"`);
+  if(columns>1)attrs.push(`columns="${columns}"`);
+  return attrs.length?`${text.replace(PAGE_SYNTAX_END,'')}\n<!-- zz:page ${attrs.join(' ')} -->\n`:text;
+}
+function takePageSyntax(text){
+  const found=PAGE_SYNTAX_END.exec(text);
+  if(!found)return{text};
+  const{orientation,columns,margin=''}=parseZzAttributes(found[1]),settings={};
+  if(orientation==='landscape')settings.pageOrientation='landscape';
+  if(/^[2-4]$/.test(columns))settings.pageColumns=Number(columns);
+  if(margin!=='default'&&Object.hasOwn(PAGE_MARGIN_PRESETS,margin))settings.pageMargin={preset:margin};
+  else if(/^\d+(?:\.\d+)?(?: \d+(?:\.\d+)?){3}$/.test(margin)){
+    const[top,right,bottom,left]=margin.split(' ').map(Number);
+    settings.pageMargin={preset:'custom',top,right,bottom,left};
+  }
+  // A comment without a usable setting stays as the author wrote it.
+  return Object.keys(settings).length?{text:text.slice(0,found.index),...settings}:{text};
 }
 function previewPageSettings(preview){
   return documentPageSettings(preview?.closest('#secondary-document-pane')?documentSplitState.secondaryFile:state.files[state.active]);
@@ -8367,7 +8393,7 @@ function showFileSaveDialog(index){
   wrap.querySelector('[data-action="cancel"]').onclick=close;
   wrap.querySelector('[data-format="md"]').onclick=()=>{
     const name=mdExt.test(file.name||'')?file.name:`${file.name||'document'}.md`;
-    download(name,file.text||'');
+    download(name,withPageSyntax(file));
     file.savedText=file.text||'';
     if(index===state.active){state.savedText=file.savedText;state.dirty=false}
     close();
@@ -10521,7 +10547,7 @@ async function saveCurrent(){
   const proceed=await confirmExportCompatibility(editor.value,'md');
   if(!proceed)return;
   if(file){file.text=editor.value;file.savedText=file.text}
-  download(name,editor.value);
+  download(name,withPageSyntax(file,editor.value));
   if(!secondary){state.savedText=editor.value;state.dirty=false}
   await saveVersionSnapshotForFile(file,'MD 저장');
 }
@@ -10648,7 +10674,7 @@ async function saveMarkdownFiles(files){
   let savedCount=0;
   for(const file of files){
     if(!await confirmExportCompatibility(file.text||'','md'))continue;
-    download(file.name||'document.md',file.text||'');file.savedText=file.text||'';savedCount++;
+    download(file.name||'document.md',withPageSyntax(file));file.savedText=file.text||'';savedCount++;
   }
   const primary=state.files[state.active];
   if(primary&&files.includes(primary)&&primary.savedText===primary.text){state.savedText=primary.text;state.dirty=false;await saveVersionSnapshot('MD 저장')}
@@ -11341,7 +11367,7 @@ async function exportMarkdownZip(files,name,includeImages=zipIncludeImages){
       const markdownPaths=new Set(files.map(file=>safeZipPath(file.path||file.name,'document.md')));
       state.assets.forEach((asset,path)=>{const safe=safeZipPath(path,asset.name||'file');if(!markdownPaths.has(safe))zip.file(safe,asset)});
     }
-    files.forEach(file=>zip.file(zipEntryPath(file,used),file.text||''));
+    files.forEach(file=>zip.file(zipEntryPath(file,used),withPageSyntax(file)));
     const blob=await zip.generateAsync({type:'blob',compression:'DEFLATE',compressionOptions:{level:6}});
     if(!blob.size)throw new Error('Generated ZIP is empty.');
     downloadBlob(name,blob);
@@ -12987,7 +13013,7 @@ async function exportConvertedZip(files,format,base){
   for(const [index,file] of files.entries()){
     setStatus(`${index+1}/${files.length} · ${file.name||'문서'} 변환 중…`);
     let name=(file.name||`document-${index+1}.md`).replace(/\.(?:pdf|md|markdown|docx|hwpx)$/i,`.${format}`),content;
-    if(format==='md')content=file.text||'';
+    if(format==='md')content=withPageSyntax(file);
     else if(format==='docx'||format==='hwpx')content=await createOfficeDocumentBlob(file,format);
     else continue;
     while(used.has(name))name=name.replace(/(\.[^.]+)$/,`-${index+1}$1`);used.add(name);zip.file(name,content);
@@ -12997,7 +13023,7 @@ async function exportConvertedZip(files,format,base){
 }
 async function convertFilesToFormat(files,format,base,outputMode='individual'){
   if(outputMode==='zip'&&format!=='pdf'){await exportConvertedZip(files,format,base);return true}
-  if(format==='md'){files.forEach((file,index)=>download(`${files.length===1?base:(file.name||`document-${index+1}`).replace(/\.[^.]+$/,'')}.md`,file.text||''));return true}
+  if(format==='md'){files.forEach((file,index)=>download(`${files.length===1?base:(file.name||`document-${index+1}`).replace(/\.[^.]+$/,'')}.md`,withPageSyntax(file)));return true}
   if(format==='docx'||format==='hwpx')return saveOfficeDocuments(files,format);
   for(const file of files){
     state.active=state.files.indexOf(file);els.editor.value=file.text||'';renderMarkdown(els.editor.value);
@@ -21104,7 +21130,7 @@ const pageLayoutPanelHtml=`
   <div class="page-layout-panel-head"><small id="page-layout-target"></small></div>
   <label title="문서 내용을 종이 크기의 페이지로 보여줍니다."><span><b>페이지 보기</b><small>종이 크기와 여백을 표시합니다.</small></span><input type="checkbox" id="enable-document-page-view"></label>
   <label><span><b>용지 방향</b><small>가로에서는 분할 화면을 위아래로 배치합니다.</small></span><select id="document-page-orientation" aria-label="용지 방향"><option value="portrait">세로</option><option value="landscape">가로</option></select></label>
-  <label><span><b>여백</b><small>종이 네 면의 간격입니다. (mm)</small></span><select id="document-page-margin" aria-label="여백"><option value="default">기본</option><option value="narrow">좁게</option><option value="wide">넓게</option><option value="custom">직접 입력</option></select></label>
+  <label><span><b>여백</b><small>종이 네 면의 간격입니다. (mm)</small></span><select id="document-page-margin" aria-label="여백"><option value="default">기본</option><option value="very-narrow">매우 좁게</option><option value="narrow">좁게</option><option value="wide">넓게</option><option value="custom">직접 입력</option></select></label>
   <div class="page-margin-custom" hidden><p>${PAGE_MARGIN_SIDES.map(side=>`<span>${PAGE_MARGIN_NAMES[side]}</span> <b data-side="${side}"></b>`).join('<i> · </i>')}</p><button type="button">수정</button></div>
   <div class="page-layout-panel-sep"></div>
   <label><span><b>장 단위로 나누기</b><small>넘치는 내용을 다음 장으로 옮깁니다. PDF도 같게 나뉩니다. 1단에서 사용할 수 있습니다.</small></span><input type="checkbox" id="enable-document-page-guides"></label>
@@ -21177,7 +21203,7 @@ function filterOptions(query=''){
 }
 optionSearch.addEventListener('input',()=>filterOptions(optionSearch.value));
 const optionPreviewExamples={
-  'enable-document-page-view':{title:'페이지 보기',body:'<div class="option-live-demo"><small>편집 내용은 그대로 두고 미리보기만 종이 문서처럼 표시합니다. MD로 저장하면 방향·여백·단 설정은 포함되지 않습니다.</small><div class="option-page-layout-demo"><i></i><section><b>문서 제목</b><span></span><span></span><span></span></section></div></div>'},
+  'enable-document-page-view':{title:'페이지 보기',body:'<div class="option-live-demo"><small>편집 내용은 그대로 두고 미리보기만 종이 문서처럼 표시합니다. 용지 방향·여백·단은 MD 파일에도 저장되며, 다른 Markdown 앱에서는 표시되지 않습니다.</small><div class="option-page-layout-demo"><i></i><section><b>문서 제목</b><span></span><span></span><span></span></section></div></div>'},
   'enable-document-page-guides':{title:'장 단위로 나누기',body:'<div class="option-live-demo"><small>한 장에 다 들어가지 않는 문단, 이미지, 표의 행을 다음 장으로 옮깁니다.</small><div class="option-paged-demo"><section><span></span><span></span><span></span><b></b></section><section><b></b><span></span><span></span></section></div></div>'},
   'enable-page-break-hover':{title:'문단 사이 장 나누기',body:'<div class="option-live-demo"><small>버튼을 누르면 그 아래 내용이 새 장에서 시작합니다. 나눈 자리에 다시 마우스를 올리면 해제할 수 있습니다.</small><div class="option-break-demo"><span></span><span></span><i>장 나누기</i><span></span><span></span></div></div>'},
   'document-page-orientation':{title:'용지 방향',body:'<div class="option-live-demo"><small>세로는 일반 문서, 가로는 표와 넓은 내용에 적합합니다. 가로 방향에서 분할 보기는 편집과 보기를 위아래로 놓습니다.</small><div class="option-orientation-demo"><section><span></span><span></span><span></span></section><div><b>세로</b><b>가로</b></div></div></div>'},
@@ -21445,6 +21471,7 @@ $('enable-divider-fold').checked=dividerFoldEnabled;
 $('enable-document-page-view').onchange=e=>{documentPageViewEnabled=e.target.checked;if(documentPageViewEnabled)[els.secondaryPreview,els.preview].forEach(preview=>fitDocumentPaper(preview,true));applyDocumentPageView();paginateAllPreviews()};
 $('document-page-orientation').onchange=e=>setActiveDocumentPageSetting('pageOrientation',e.target.value==='landscape'?'landscape':'portrait');
 // The four sides around a small sheet that shows them. A changed side applies at once.
+let pageMarginsLinked=false;
 function showPageMarginDialog(){
   const file=activePageSettingsFile();
   if(!file)return;
@@ -21452,26 +21479,36 @@ function showPageMarginDialog(){
   document.querySelector('.page-margin-dialog')?.remove();
   const{orientation,margin}=documentPageSettings(file),wrap=document.createElement('div');
   wrap.className='modal-backdrop page-margin-dialog';
-  wrap.innerHTML=`<div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="page-margin-title"><header><h3 id="page-margin-title">여백 직접 입력</h3><small>mm</small><button type="button" data-page-margin-close aria-label="닫기">×</button></header><div class="page-margin-sheet">${PAGE_MARGIN_SIDES.map(side=>`<label data-side="${side}"><span>${PAGE_MARGIN_NAMES[side]}</span><input type="number" inputmode="decimal" min="0" max="${PAGE_MARGIN_MAX}" step="1" value="${pageMarginText(margin[side])}" data-page-margin="${side}"></label>`).join('')}<div class="page-margin-paper${orientation==='landscape'?' landscape':''}" aria-hidden="true"><span></span></div></div></div>`;
+  wrap.innerHTML=`<div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="page-margin-title"><header><h3 id="page-margin-title">여백 직접 입력</h3><small>mm</small><button type="button" data-page-margin-close aria-label="닫기">×</button></header><div class="page-margin-sheet">${PAGE_MARGIN_SIDES.map(side=>`<label data-side="${side}"><span>${PAGE_MARGIN_NAMES[side]}</span><input type="number" inputmode="decimal" min="0" max="${PAGE_MARGIN_MAX}" step="1" value="${pageMarginText(margin[side])}" data-page-margin="${side}"></label>`).join('')}<div class="page-margin-paper${orientation==='landscape'?' landscape':''}" aria-hidden="true"><span></span></div></div><label class="page-margin-link"><input type="checkbox"${pageMarginsLinked?' checked':''}><span>네 여백을 같은 비율로 조절</span></label></div>`;
   const inputs=[...wrap.querySelectorAll('[data-page-margin]')],paper=wrap.querySelector('.page-margin-paper');
   const typed=input=>input.value.trim()===''||!Number.isFinite(Number(input.value))?null:Math.max(0,Math.min(PAGE_MARGIN_MAX,Number(input.value)));
-  const draw=()=>inputs.forEach(input=>paper.style.setProperty(`--${input.dataset.pageMargin}`,String(typed(input)??margin[input.dataset.pageMargin])));
-  const apply=()=>{
-    let changed=false;
-    inputs.forEach(input=>{
-      const side=input.dataset.pageMargin,value=typed(input);
-      // An untouched side keeps its exact value, not the rounded one shown.
-      if(value!==null&&value!==Number(pageMarginText(margin[side]))){margin[side]=value;changed=true}
-      input.value=pageMarginText(margin[side]);
-    });
+  // Ratios are taken from the margins before the change, so typing through 0 or
+  // past the limit does not lose them.
+  let ratios={...margin},applied=JSON.stringify(margin);
+  const draw=()=>PAGE_MARGIN_SIDES.forEach(side=>paper.style.setProperty(`--${side}`,String(margin[side])));
+  const change=input=>{
+    const side=input.dataset.pageMargin,value=typed(input);
+    if(value===null)return;
+    if(pageMarginsLinked&&ratios[side])PAGE_MARGIN_SIDES.forEach(other=>margin[other]=Math.min(PAGE_MARGIN_MAX,Math.round(ratios[other]*value/ratios[side]*10)/10));
+    margin[side]=value;
+    if(!pageMarginsLinked)ratios={...margin};
+    inputs.forEach(other=>{if(other!==input)other.value=pageMarginText(margin[other.dataset.pageMargin])});
     draw();
-    if(changed){file.pageMargin={preset:'custom',...margin};applyDocumentPageLayout();scheduleWorkspaceSave()}
+  };
+  const apply=()=>{
+    inputs.forEach(input=>input.value=pageMarginText(margin[input.dataset.pageMargin]));
+    if(applied===JSON.stringify(margin))return;
+    applied=JSON.stringify(margin);file.pageMargin={preset:'custom',...margin};applyDocumentPageLayout();scheduleWorkspaceSave();
   };
   const close=()=>{apply();wrap.remove();document.querySelector('.page-margin-custom button')?.focus()};
-  wrap.addEventListener('input',draw);wrap.addEventListener('change',apply);
+  wrap.addEventListener('input',event=>{if(inputs.includes(event.target))change(event.target)});
+  wrap.addEventListener('change',event=>{
+    if(inputs.includes(event.target))return apply();
+    pageMarginsLinked=event.target.checked;ratios={...margin};
+  });
   // The page settings behind stay open.
   wrap.addEventListener('click',event=>{event.stopPropagation();if(event.target===wrap||event.target.closest('[data-page-margin-close]'))close()});
-  wrap.addEventListener('keydown',event=>{if(event.key==='Escape'){event.preventDefault();event.stopPropagation();close()}else if(event.key==='Enter'&&event.target.matches('input'))apply()});
+  wrap.addEventListener('keydown',event=>{if(event.key==='Escape'){event.preventDefault();event.stopPropagation();close()}else if(event.key==='Enter'&&inputs.includes(event.target))apply()});
   draw();document.body.appendChild(wrap);
   // Beside the page settings when there is room, so neither covers the other.
   const card=wrap.firstElementChild,panel=$('page-layout-panel').getBoundingClientRect(),width=card.offsetWidth;
@@ -22031,6 +22068,7 @@ const EN_TEXT={
   '여백':'Margins','종이 네 면의 간격입니다. (mm)':'Space on each side of the paper (mm).','좁게':'Narrow','넓게':'Wide','종이 가장자리와 내용 사이의 간격을 정합니다. PDF에도 같게 적용됩니다.':'Sets the space between the paper edge and the content. The PDF uses the same margins.',
   '페이지 보기를 켠 뒤 사용해 주세요.':'Turn on page view first.',
   '여백 직접 입력':'Custom margins',
+  '매우 좁게':'Very narrow','네 여백을 같은 비율로 조절':'Scale all margins together',
   '동기화 블록':'Synchronized block','같은 ID의 내용 연결':'Link content with the same ID',
   '서식':'Style','크기':'Size','양식':'Form','구분':'Separator','문법':'Syntax',
   'Enter를 누르면 다음 줄이 바로 만들어집니다.':'Press Enter to create the next line immediately.','첫 번째 줄':'First line','두 번째 줄':'Second line',
@@ -22165,7 +22203,7 @@ const EN_TEXT={
   '셀 덮어쓰기':'Overwrite cells','셀 안에 표':'Nested table','셀을 드래그해 표시 범위를 선택하세요':'Drag across cells to choose the display range.','스크롤 허용':'Allow scrolling','시간 순서':'Timeline','시간 순서의 항목을 작성해 주세요.':'Enter timeline items.','시트':'Sheet','시트당 페이지':'Pages per sheet','PDF 세부설정':'PDF settings','쪽 표시':'Page numbers','세부설정':'Details','위치':'Position','상단':'Top','하단':'Bottom','1/8 페이지':'1/8 page','아래에 새 표':'New table below','연결된 위키 링크나 해시태그가 없습니다.':'No linked wiki links or hashtags.','요약할 문장이 없습니다.':'There are no sentences to summarize.','용도':'Purpose','원문':'Source','이동':'Move','이동…':'Move…','이미지 확인':'Check image',
   '일반 참고문헌':'Standard bibliography','읽기 전용':'Read only','저장될 MD 원문을 일반 Markdown 기준으로 표시합니다. 실제 모양은 파일을 여는 앱의 Markdown·HTML 지원 범위에 따라 달라질 수 있습니다.':'Shows the MD source that will be saved using standard Markdown. Its appearance may vary depending on the app’s Markdown and HTML support.','저장하고 닫기':'Save and close','질문과 답':'Questions and answers','참고문헌만':'Bibliography only','초기 크기':'Initial size','출처 정보':'Source details','출처 키':'Citation key','표 붙여넣기':'Paste table','표시 범위':'Display range','표시 위치':'Display position','한 번 작성한 내용을 원문, 요약, 관련 항목으로 전환해 볼 수 있습니다.':'Switch the same content between source, summary, and related-item views.','항목 비교':'Compare items','핵심 요약':'Key summary','행·열 머리글':'Row and column headers','형식':'Format','호환성 확인':'Compatibility check',
   '쪽 나누기':'Page break','문서 보기':'Document view','페이지 ▾':'Page ▾','페이지 설정':'Page settings','화면 표시 전용 · Markdown 저장 제외':'Display only · excluded from Markdown saves','용지 방향과 단, 내용 접기를 설정합니다':'Set page orientation, columns, and content folding','페이지 보기':'Page view','문서 내용을 종이 크기의 페이지로 보여줍니다.':'Show the document as paper-sized pages.','종이 크기와 여백을 표시합니다.':'Show paper size and margins.','한글 문서처럼 종이 크기와 여백 표시 · MD 저장 제외':'Show paper size and margins like a word processor · excluded from MD saves','용지 방향':'Page orientation','가로에서는 분할 화면을 위아래로 배치합니다.':'In landscape mode, Split stacks Edit and Preview vertically.','가로 모드의 분할 화면은 세로로 두 칸 배치':'In landscape mode, Split stacks Edit and Preview vertically','본문 단':'Text columns','페이지 안의 본문을 한 단 또는 두 단으로 나눕니다.':'Arrange page content in one or two columns.','페이지 안의 본문을 최대 네 단으로 나눕니다.':'Arrange page content in up to four columns.','페이지 안에서 내용을 1단 또는 2단으로 배치':'Arrange page content in one or two columns','1단':'One column','2단':'Two columns','3단':'Three columns','4단':'Four columns','제목별 내용 접기':'Fold by heading','제목 1~6을 기준으로 아래 내용을 접거나 펼칩니다.':'Fold or expand content under Headings 1–6.','제목 1~6을 기준으로 다음 같은 단계 제목 전까지를 접거나 펼칩니다.':'Fold or expand until the next heading of the same level.','제목 아래 내용을 다음 같은 단계 제목까지 접기':'Fold heading content until the next heading of the same level','본문 문단은 접기 기준에서 제외합니다.':'Body paragraphs are not used as fold boundaries.','제목 1~6을 기준으로 아래 내용 접기·펼치기':'Fold or expand content under Headings 1–6','구분선별 내용 접기':'Fold by divider','구분선 다음부터 다음 구분선 또는 제목 전까지 접거나 펼칩니다.':'Fold from a divider to the next divider or heading.','구분선부터 다음 구분선 또는 문서 끝까지를 접거나 펼칩니다.':'Fold from a divider to the next divider or the end of the document.','구분선부터 다음 구분선·문서 끝까지 접기':'Fold from a divider to the next divider or document end','구분선(---) 다음 영역을 접거나 펼칩니다.':'Fold or expand the area after a divider (---).','구분선 다음 영역을 접기·펼치기':'Fold or expand the area after a divider','페이지 본문을 1~4개의 세로 단으로 나눕니다.':'Split page content into one to four columns.','구분선 A부터 다음 구분선 B 직전까지 접습니다. 다음 구분선이 없으면 문서 끝까지 접습니다.':'Fold from divider A to just before divider B, or to the document end.','A와 B 사이의 내용':'Content between A and B','데이터':'Data','빈 시작 칸':'Empty starting cell',
-  '편집 내용은 그대로 두고 미리보기만 종이 문서처럼 표시합니다. MD로 저장하면 방향·여백·단 설정은 포함되지 않습니다.':'Keeps editing content unchanged and presents Preview like a paper document. Orientation, margins, and columns are not included in MD saves.','세로는 일반 문서, 가로는 표와 넓은 내용에 적합합니다. 가로 방향에서 분할 보기는 편집과 보기를 위아래로 놓습니다.':'Portrait suits regular documents; landscape suits tables and wide content. In landscape, Split stacks Edit and Preview vertically.','한 페이지 안의 본문 흐름을 1단 또는 2단으로 나눕니다. 쪽 나누기(***)는 다음 페이지를 시작합니다.':'Flows the page body through one or two columns. A page break (***) starts the next page.','제목 1~6 앞에 화살표가 생기며, 누르면 다음 같은 단계 제목 전까지의 내용이 접힙니다. 본문 문단은 접기 기준이 아닙니다.':'Adds an arrow before Headings 1–6. Selecting it folds content until the next heading of the same level. Body paragraphs are not fold boundaries.','⌄ 제목 1':'⌄ Heading 1','제목 아래 내용':'Content under the heading','› 제목 2':'› Heading 2','구분선(---)부터 다음 구분선이나 제목 전까지를 하나의 영역으로 접고 펼칩니다. 쪽 나누기(***)와는 별개입니다.':'Folds the area after a divider (---) until the next divider or heading. This is separate from a page break (***).','구분선 다음 내용':'Content after the divider','날짜':'Date','금액':'Amount','서울':'Seoul','B2부터 보기':'Show from B2','A1부터 보기':'Show from A1',
+  '편집 내용은 그대로 두고 미리보기만 종이 문서처럼 표시합니다. 용지 방향·여백·단은 MD 파일에도 저장되며, 다른 Markdown 앱에서는 표시되지 않습니다.':'Keeps editing content unchanged and presents Preview like a paper document. Orientation, margins, and columns are saved in the MD file but not displayed in other Markdown apps.','세로는 일반 문서, 가로는 표와 넓은 내용에 적합합니다. 가로 방향에서 분할 보기는 편집과 보기를 위아래로 놓습니다.':'Portrait suits regular documents; landscape suits tables and wide content. In landscape, Split stacks Edit and Preview vertically.','한 페이지 안의 본문 흐름을 1단 또는 2단으로 나눕니다. 쪽 나누기(***)는 다음 페이지를 시작합니다.':'Flows the page body through one or two columns. A page break (***) starts the next page.','제목 1~6 앞에 화살표가 생기며, 누르면 다음 같은 단계 제목 전까지의 내용이 접힙니다. 본문 문단은 접기 기준이 아닙니다.':'Adds an arrow before Headings 1–6. Selecting it folds content until the next heading of the same level. Body paragraphs are not fold boundaries.','⌄ 제목 1':'⌄ Heading 1','제목 아래 내용':'Content under the heading','› 제목 2':'› Heading 2','구분선(---)부터 다음 구분선이나 제목 전까지를 하나의 영역으로 접고 펼칩니다. 쪽 나누기(***)와는 별개입니다.':'Folds the area after a divider (---) until the next divider or heading. This is separate from a page break (***).','구분선 다음 내용':'Content after the divider','날짜':'Date','금액':'Amount','서울':'Seoul','B2부터 보기':'Show from B2','A1부터 보기':'Show from A1',
   '문서 내용을 종이 크기의 페이지로 보여줍니다. 화면 표시만 바뀌며 Markdown 파일에는 저장되지 않습니다.':'Shows document content on a paper-sized page. Only the display changes; this is not saved in Markdown.','세로는 일반 문서, 가로는 넓은 문서에 적합합니다. 가로에서 분할 보기를 사용하면 편집과 보기를 위아래로 배치합니다.':'Portrait suits regular documents and landscape suits wide documents. In landscape Split view, Edit and Preview are stacked vertically.','한 페이지 안의 본문을 한 단 또는 두 단으로 나눕니다. Markdown 원문은 바뀌지 않습니다.':'Divides the page body into one or two columns without changing the Markdown source.','본문 단 수':'Number of text columns','제목 1~6 앞의 화살표로 해당 제목 아래 내용을 접거나 펼칩니다. 본문 문단은 접기 기준에서 제외됩니다.':'Use the arrow before Headings 1–6 to fold or expand their content. Body paragraphs are excluded as fold boundaries.','구분선(---) 옆의 화살표로 다음 구분선 또는 제목 전까지의 내용을 접거나 펼칩니다.':'Use the arrow beside a divider (---) to fold or expand content until the next divider or heading.','읽기':'Read','수정을 잠그고 문서를 읽기만 합니다':'Lock editing and read the document only',
   '기타 파일':'Other files','파이프':'Pipe','지원하지 않는 파일':'Unsupported files','숫자':'Number','다른 언어':'Other languages','언어 또는 나라 검색':'Search by language or country','일치하는 언어가 없습니다.':'No matching languages.','언어 변경':'Change language','언어 파일을 불러오지 못했습니다. 인터넷 연결을 확인해 주세요.':'Could not load the language file. Check your internet connection.','이름, 점수\n민지, 95\n서준, 88':'Name, Score\nJamie, 95\nAlex, 88','읽기 종료':'Exit reading','읽기 모드를 종료하고 편집으로 돌아갑니다':'Exit reading mode and return to editing','읽기 모드: 문서 수정이 잠겼습니다.':'Reading mode: editing is locked.',
   '읽기 모드를 종료했습니다.':'Reading mode is off.','얇은 테두리와 단정한 머리글':'Thin borders and a simple header','줄무늬':'Striped','행을 번갈아 구분합니다.':'Alternates the row background.','가로선':'Horizontal lines','세로선 없이 행만 구분합니다.':'Separates rows without vertical lines.',
@@ -25379,7 +25417,7 @@ async function shortcutSaveAs(){
   if(!dialog)return;
   const name=dialog.querySelector('input').value.trim().replace(/[\\/:*?"<>|]/g,'_');
   if(!name)return;
-  if(await confirmExportCompatibility(active.editor.value,'md'))download(/\.md$/i.test(name)?name:name+'.md',active.editor.value);
+  if(await confirmExportCompatibility(active.editor.value,'md'))download(/\.md$/i.test(name)?name:name+'.md',withPageSyntax(active.file,active.editor.value));
 }
 const SHORTCUT_SAVE_FORMAT_KEY='md-shortcut-save-format';
 function showShortcutSaveFormatDialog(){
@@ -25475,8 +25513,8 @@ window.addEventListener('keydown',e=>{
     closeAllPanels();clearPreviewTransientState();hideMergePreview(true);closeSourceSyntaxPopover();
     setMode({modeConvert:'convert',modeEdit:'edit',modeMerge:'merge'}[command]);return;
   }
-  // The page settings stay open while they are used, so their shortcuts work there too.
-  const pageCommand=(command==='pageView'||command==='pageOrientation')&&!modal&&target.closest?.('#page-layout-panel');
+  // The page settings stay open while they are used, so changing, saving and printing the page work there too.
+  const pageCommand=['pageView','pageOrientation','save','saveAs','print'].includes(command)&&!modal&&target.closest?.('#page-layout-panel');
   if((dialog||auxiliary||modal)&&!pageCommand){
     if(command){e.stopImmediatePropagation();e.preventDefault()}
     return;
