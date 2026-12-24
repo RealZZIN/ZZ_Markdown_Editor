@@ -21330,6 +21330,29 @@ const pageLayoutPanelHtml=`
 </div>`;
 document.body.insertAdjacentHTML('beforeend',pageLayoutPanelHtml);
 PANELS.push('ac-panel','page-layout-panel');TOGGLES.push('autocorrect-toggle','page-layout-toggle');
+// A section label folds what follows it, up to the next label. Kept per section.
+const FOLDED_SECTIONS_KEY='zz-folded-sections-v1';
+function makeSectionsFoldable(container,scope){
+  let stored=[];
+  try{stored=JSON.parse(localStorage.getItem(FOLDED_SECTIONS_KEY)||'[]')}catch{}
+  const folded=new Set(Array.isArray(stored)?stored:[]);
+  container.querySelectorAll('.ac-subhead').forEach(head=>{
+    const key=`${scope}:${head.textContent}`,toggle=document.createElement('button'),body=document.createElement('div'),inner=document.createElement('div');
+    toggle.type='button';toggle.className='ac-fold-toggle';toggle.append(...head.childNodes);head.append(toggle);
+    body.className='ac-fold';body.append(inner);
+    while(head.nextSibling&&!head.nextSibling.matches?.('.ac-subhead'))inner.append(head.nextSibling);
+    head.after(body);
+    const paint=()=>{head.classList.toggle('is-folded',folded.has(key));toggle.setAttribute('aria-expanded',String(!folded.has(key)))};
+    toggle.onclick=()=>{
+      let latest=[];try{latest=JSON.parse(localStorage.getItem(FOLDED_SECTIONS_KEY)||'[]')}catch{}
+      const next=new Set(latest);
+      if(folded.has(key)){folded.delete(key);next.delete(key)}else{folded.add(key);next.add(key)}
+      localStorage.setItem(FOLDED_SECTIONS_KEY,JSON.stringify([...next]));paint();
+    };
+    paint();
+  });
+}
+$('ac-panel').querySelectorAll('[data-option-group]').forEach(group=>makeSectionsFoldable(group,group.dataset.optionGroup));
 const optionSearch=$('option-search'),optionGroups=[...$('ac-panel').querySelectorAll('[data-option-group]')],optionTabs=[...$('ac-panel').querySelectorAll('[data-option-tab]')];
 const OPTION_TAB_KEY='md-options-tab';
 let optionTab=optionTabs.some(tab=>tab.dataset.optionTab===localStorage.getItem(OPTION_TAB_KEY))?localStorage.getItem(OPTION_TAB_KEY):'write';
@@ -21410,12 +21433,7 @@ function filterOptions(query=''){
     group.querySelectorAll('.ac-option-block').forEach(block=>block.hidden=block.querySelector('.opt-row').hidden);
     // A section label stays only while one of its options is listed.
     group.querySelectorAll('.ac-subhead').forEach(head=>{
-      let row=head.nextElementSibling,shown=false;
-      while(row&&!row.matches('.ac-subhead')){
-        const options=row.matches('.ac-dependent-options')?[...row.children]:[row];
-        shown=shown||options.some(option=>!option.hidden);row=row.nextElementSibling;
-      }
-      head.hidden=!shown;
+      head.hidden=![...head.nextElementSibling.querySelectorAll('.opt-row')].some(row=>!row.hidden);
     });
     group.hidden=normalized?visibleInGroup===0:group.dataset.optionGroup!==optionTab;
     visibleTotal+=visibleInGroup;
@@ -21490,7 +21508,7 @@ function showOptionStage(id,force=false){
 }
 function showFirstOptionOnStage(){
   if($('ac-panel').classList.contains('hidden'))return;
-  const row=[...$('ac-panel').querySelectorAll('.opt-row')].find(row=>!row.closest('[hidden]'));
+  const row=[...$('ac-panel').querySelectorAll('.opt-row')].find(row=>!row.closest('[hidden]')&&!row.closest('.ac-fold')?.previousElementSibling.matches('.is-folded'));
   const id=row&&Object.keys(optionPreviewExamples).find(id=>optionExampleRow(id)===row);
   if(id)showOptionStage(id,true);
 }
@@ -23113,6 +23131,8 @@ async function showAppSettings(initialCategory='general'){
     <div class="app-settings-search-empty" data-settings-search-empty hidden>일치하는 설정이 없습니다.</div>
     </div>
   </div>`;
+  // A category with a single section has nothing to fold.
+  ['general','document'].forEach(category=>wrap.querySelectorAll(`[data-settings-panel="${category}"]`).forEach(section=>makeSectionsFoldable(section,`settings-${category}`)));
   const settingsSearch=wrap.querySelector('[data-settings-search]'),settingsSearchEmpty=wrap.querySelector('[data-settings-search-empty]');
   const activeSettingsCategory=()=>wrap.querySelector('[data-settings-category].active')?.dataset.settingsCategory||'general';
   const filterSettings=()=>{
@@ -23123,7 +23143,7 @@ async function showAppSettings(initialCategory='general'){
       panel.hidden=!visible;
       if(visible)matches++;
     });
-    wrap.querySelector('.app-settings-categories').classList.toggle('is-searching',Boolean(query));
+    wrap.querySelectorAll('.app-settings-categories,.app-settings-main').forEach(part=>part.classList.toggle('is-searching',Boolean(query)));
     settingsSearchEmpty.hidden=!query||matches>0;
   };
   settingsSearch.addEventListener('input',filterSettings);
