@@ -3943,43 +3943,46 @@ body.dark .file-item.active,body.custom-theme .file-item.active { background:var
    A backdrop filter becomes the containing block of fixed children, so it goes
    only on surfaces that hold no viewport-positioned menu of their own. */
 body.glass-effect {
-  --glass-desk:radial-gradient(56vw 52vh at 4% -6%,rgba(255,255,255,.9),transparent 70%),radial-gradient(48vw 60vh at 0% 104%,rgba(150,174,196,.42),transparent 72%),radial-gradient(52vw 46vh at 104% 0%,rgba(196,206,190,.5),transparent 72%),linear-gradient(160deg,#dfe4e8,#e7e9e9 48%,#dcdfdb);
+  --glass-desk:radial-gradient(46vw 58vh at 0% 0%,color-mix(in srgb,color-mix(in srgb,var(--accent) 48%,#e3f0c8) 50%,transparent),transparent 74%),radial-gradient(50vw 66vh at 0% 104%,rgba(104,140,176,.58),transparent 76%),radial-gradient(58vw 62vh at 104% 0%,rgba(122,154,184,.5),transparent 74%),radial-gradient(46vw 60vh at 104% 104%,color-mix(in srgb,color-mix(in srgb,var(--accent) 48%,#e3f0c8) 66%,transparent),transparent 74%),linear-gradient(160deg,#e3e7e6,#e9ebea 50%,#e0e4e2);
   --glass-chrome:rgba(255,255,255,.46);
   --glass-raised:rgba(255,255,255,.56);
   --glass-pinned:rgba(243,245,246,.74);
-  --glass-veil:rgba(232,236,237,.42);
+  --glass-veil:rgba(236,240,240,.28);
   --glass-menu:rgba(249,250,251,.58);
   --glass-line:rgba(38,46,54,.13);
   --glass-rim:inset 0 1px 0 rgba(255,255,255,.95),inset 1px 0 0 rgba(255,255,255,.5),inset -1px 0 0 rgba(255,255,255,.3),inset 0 -1px 0 rgba(255,255,255,.4);
   --glass-shadow:0 1px 2px rgba(28,34,40,.08),0 14px 38px rgba(28,34,40,.2);
+  --glass-lift:0 1px 2px rgba(28,40,44,.1),0 3px 8px -2px rgba(28,40,44,.16);
   --glass-hover:rgba(24,30,36,.075);
   --glass-quiet:color-mix(in srgb,var(--t2) 88%,transparent);
   --glass-blur:blur(26px) saturate(185%);
 }
 body.glass-effect.dark {
-  --glass-desk:radial-gradient(60vw 56vh at 2% -8%,rgba(255,255,255,.13),transparent 70%),radial-gradient(50vw 60vh at 100% 100%,rgba(255,255,255,.05),transparent 72%),linear-gradient(160deg,#2d2d2b,#1b1b1a 62%);
+  --glass-desk:radial-gradient(46vw 58vh at 0% 0%,color-mix(in srgb,var(--accent) 30%,transparent),transparent 74%),radial-gradient(50vw 66vh at 0% 104%,rgba(92,122,152,.34),transparent 76%),radial-gradient(58vw 62vh at 104% 0%,rgba(92,122,152,.32),transparent 74%),radial-gradient(46vw 60vh at 104% 104%,color-mix(in srgb,var(--accent) 24%,transparent),transparent 74%),linear-gradient(160deg,#272726,#1b1b1a 62%);
   --glass-chrome:rgba(18,18,17,.34);
   --glass-raised:rgba(255,255,255,.07);
   --glass-pinned:rgba(42,42,40,.74);
-  --glass-veil:rgba(34,34,33,.45);
+  --glass-veil:rgba(30,30,29,.3);
   --glass-menu:rgba(46,46,44,.6);
   --glass-line:rgba(255,255,255,.1);
   --glass-rim:inset 0 1px 0 rgba(255,255,255,.15),inset 1px 0 0 rgba(255,255,255,.06),inset -1px 0 0 rgba(255,255,255,.04),inset 0 -1px 0 rgba(255,255,255,.05);
   --glass-shadow:0 1px 2px rgba(0,0,0,.35),0 18px 44px rgba(0,0,0,.5);
+  --glass-lift:0 1px 2px rgba(0,0,0,.4),0 3px 8px -2px rgba(0,0,0,.45);
   --glass-hover:rgba(255,255,255,.09);
   --glass-quiet:color-mix(in srgb,var(--t2) 55%,var(--t1));
 }
 /* Custom themes derive every glass surface from the chosen background. */
 body.glass-effect.custom-theme {
-  --glass-desk:radial-gradient(60vw 56vh at 2% -8%,color-mix(in srgb,var(--t1) 11%,transparent),transparent 70%),linear-gradient(160deg,color-mix(in srgb,var(--bg) 90%,var(--t1) 10%),color-mix(in srgb,var(--bg) 96%,var(--t1) 4%) 62%);
+  --glass-desk:radial-gradient(46vw 58vh at 0% 0%,color-mix(in srgb,var(--accent) 14%,transparent),transparent 74%),radial-gradient(58vw 62vh at 104% 0%,color-mix(in srgb,var(--accent) 9%,transparent),transparent 74%),radial-gradient(46vw 60vh at 104% 104%,color-mix(in srgb,var(--accent) 14%,transparent),transparent 74%),linear-gradient(160deg,color-mix(in srgb,var(--bg) 92%,var(--t1) 8%),color-mix(in srgb,var(--bg) 97%,var(--t1) 3%) 62%);
   --glass-chrome:color-mix(in srgb,var(--bg) 48%,transparent);
   --glass-raised:color-mix(in srgb,var(--white) 52%,transparent);
   --glass-pinned:color-mix(in srgb,var(--bg) 76%,transparent);
-  --glass-veil:color-mix(in srgb,var(--bg) 46%,transparent);
+  --glass-veil:color-mix(in srgb,var(--bg) 32%,transparent);
   --glass-menu:color-mix(in srgb,var(--white) 62%,transparent);
   --glass-line:color-mix(in srgb,var(--t1) 15%,transparent);
   --glass-rim:inset 0 1px 0 color-mix(in srgb,var(--white) 60%,rgba(255,255,255,.4)),inset 0 -1px 0 color-mix(in srgb,var(--t1) 5%,transparent);
   --glass-shadow:0 1px 2px rgba(0,0,0,.14),0 16px 40px rgba(0,0,0,.24);
+  --glass-lift:0 1px 2px rgba(0,0,0,.14),0 3px 8px -2px rgba(0,0,0,.2);
   --glass-hover:color-mix(in srgb,var(--t1) 9%,transparent);
 }
 body.glass-effect .app { background:var(--glass-desk); }
@@ -3994,7 +3997,7 @@ body.glass-effect .file-item { min-height:34px; }
 body.glass-effect .folder-group:not(.sidebar-root-group) > .folder-title { min-height:34px;padding-block:5px;border:0;border-radius:var(--r2);background:transparent;box-shadow:none; }
 body.glass-effect .sidebar .folder-files > .file-item { border-radius:var(--r2); }
 body.glass-effect :is(.folder-group:not(.sidebar-root-group) > .folder-title,.sidebar .folder-files > .file-item):hover { background:var(--glass-hover)!important; }
-body.glass-effect .sidebar .folder-files > :is(.file-item.active,.file-item.secondary-active) { background:var(--glass-raised)!important;box-shadow:var(--glass-rim)!important; }
+body.glass-effect .sidebar .folder-files > :is(.file-item.active,.file-item.secondary-active) { background:var(--glass-raised)!important;box-shadow:var(--glass-rim),var(--glass-lift)!important; }
 /* Pinned rows blur the list that scrolls beneath them. */
 body.glass-effect .sidebar-root-group > .folder-title,
 body.glass-effect .outline-section-toggle,
@@ -4038,6 +4041,15 @@ body.glass-effect :is(.modal-card,.new-document-shell,.table-template-card) { bo
 .main.glass-under #document-split :is(#edit-split,#secondary-edit-split) > :is(.editor-box,.preview-box,.secondary-editor-box,.secondary-preview-box):not(.glass-clear) > .box-body { position:relative;z-index:0;grid-area:1 / 1;height:auto;margin:0 1px 1px;border-radius:0 0 calc(var(--r) - 1px) calc(var(--r) - 1px);background:transparent; }
 body.document-page-view .main.glass-under #document-split :is(#edit-split,#secondary-edit-split) > :is(.preview-box,.secondary-preview-box):not(.glass-clear)::before { background:var(--s1); }
 .main.glass-under #document-split :is(.editor-box,.preview-box,.secondary-editor-box,.secondary-preview-box):not(.glass-clear) :is(.preview,textarea,.markdown-editor-layer) { background-color:transparent; }
+/* The scrollbar keeps to the visible part of the panel. A standard scrollbar
+   colour would switch these rules off, so it is reset for these areas. */
+.main.glass-under #document-split .box :is(.box-body,.preview,textarea) { scrollbar-width:auto!important;scrollbar-color:auto; }
+.main.glass-under #document-split .box :is(.box-body,.preview,textarea)::-webkit-scrollbar { width:15px!important;height:15px!important; }
+.main.glass-under #document-split .box :is(.box-body,.preview,textarea)::-webkit-scrollbar-track:vertical { margin-top:var(--glass-under); }
+.main.glass-under #document-split .box textarea::-webkit-scrollbar-track { background:var(--white); }
+.main.glass-under #document-split .box :is(.box-body,.preview,textarea)::-webkit-scrollbar-thumb { min-width:36px;min-height:36px;border:4px solid transparent;border-radius:99px;background:color-mix(in srgb,var(--t1) 20%,transparent) padding-box; }
+.main.glass-under #document-split .box :is(.box-body,.preview,textarea)::-webkit-scrollbar-thumb:hover { background-color:color-mix(in srgb,var(--t1) 34%,transparent); }
+.main.glass-under #document-split .document-pane.is-empty-document .box :is(.preview,textarea) { scrollbar-width:none!important; }
 .main.glass-under .glass-clear { --glass-under:0px; }
 .main.glass-under :is(.preview,textarea,.markdown-highlight) { scroll-padding-top:var(--glass-under); }
 .main.glass-under #document-split :is(.preview-box,.secondary-preview-box) > .box-body > .preview,
@@ -7865,7 +7877,8 @@ body.glass-effect #secondary-document-pane { background:transparent!important;bo
 body.document-page-view :is(#primary-document-pane,#secondary-document-pane):is(.page-columns-2,.page-columns-3,.page-columns-4) :is(.preview-box,.secondary-preview-box) .preview { overflow:visible!important;scrollbar-gutter:auto!important; }
 /* Stacked and side-by-side panels sit a few pixels apart, so the large glass
    shadow would tint the gap between them. */
-body.glass-effect .document-split :is(.document-pane-head,.editor-box,.preview-box,.secondary-editor-box,.secondary-preview-box) { box-shadow:none!important; }
+body.glass-effect .document-split .document-pane-head { box-shadow:var(--glass-rim),var(--glass-lift); }
+body.glass-effect .document-split :is(.editor-box,.preview-box,.secondary-editor-box,.secondary-preview-box) { box-shadow:none!important; }
 body.document-page-view :is(#primary-document-pane,#secondary-document-pane).page-columns-1:not(.is-paged) :is(.preview-box,.secondary-preview-box) .preview > .zz-page-break { min-width:var(--paper); }
 .page-break-hover { position:fixed;z-index:60;display:flex;justify-content:center;height:0; }
 .page-break-hover[hidden] { display:none; }
