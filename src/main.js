@@ -21411,35 +21411,41 @@ pageBreakHover.innerHTML='<button type="button"></button>';
 document.body.appendChild(pageBreakHover);
 let pageBreakHoverTarget=null,pageBreakHoverFrame=0;
 function hidePageBreakHover(){pageBreakHover.hidden=true;pageBreakHoverTarget=null}
-function findPageBreakBoundary(preview,y){
+function findPageBreakBoundary(preview,y,mark=null){
   const blocks=pagedBlocks(preview).filter(block=>block.matches('.zz-page-break')||block.getBoundingClientRect().height>.5);
+  if(mark){
+    const block=blocks[blocks.indexOf(mark)-1];
+    return block?{preview,block,mark}:null;
+  }
   let low=0,high=blocks.length;
   while(low<high){const middle=(low+high)>>1;if(blocks[middle].getBoundingClientRect().bottom<y)low=middle+1;else high=middle}
-  for(const index of [low,low+1]){
-    let before=index-1,after=index;
-    const mark=[blocks[after],blocks[before]].find(block=>block?.matches('.zz-page-break'));
-    if(mark){before=blocks.indexOf(mark)-1;after=before+2}
-    if(before<0||(!mark&&after>=blocks.length))continue;
-    const top=blocks[before].getBoundingClientRect().bottom,bottom=blocks[after]?.getBoundingClientRect().top??mark.getBoundingClientRect().bottom+40;
+  for(const after of [low,low+1]){
+    const pair=[blocks[after-1],blocks[after]];
+    // An existing break has its own label to point at.
+    if(!pair[0]||!pair[1]||pair.some(block=>block.matches('.zz-page-break')))continue;
+    const top=pair[0].getBoundingClientRect().bottom,bottom=pair[1].getBoundingClientRect().top;
     if(y<top-5||y>bottom+5)continue;
-    return{preview,block:blocks[before],mark,y:(mark&&!preview.closest('.is-paged'))||bottom-top<60?(top+bottom)/2:Math.min(bottom-14,Math.max(top+14,y))};
+    return{preview,block:pair[0],mark:null,y:bottom-top<60?(top+bottom)/2:Math.min(bottom-14,Math.max(top+14,y))};
   }
   return null;
 }
+// Pointing at the label of a break covers it with the button that removes the
+// break. Between two paragraphs a new break is offered, only in the mode.
 function showPageBreakHover(event){
-  // Outside the mode, only an existing break offers its button, and never over text.
-  if((!pageBreakHoverEnabled&&event.target!==event.currentTarget&&!event.target.closest?.('.zz-page-break'))||readingModeEnabled||event.buttons||event.pointerType==='touch'&&event.type!=='click'||!document.body.classList.contains('document-page-view')||tblResizeDrag)return hidePageBreakHover();
+  const label=event.target.closest?.('.zz-page-break > span');
+  if(readingModeEnabled||event.buttons||event.pointerType==='touch'&&event.type!=='click'||tblResizeDrag||!label&&(!pageBreakHoverEnabled||!document.body.classList.contains('document-page-view')))return hidePageBreakHover();
   const preview=event.currentTarget,{clientY}=event;
   if(pageBreakHoverFrame)return;
   pageBreakHoverFrame=requestAnimationFrame(()=>{
     pageBreakHoverFrame=0;
-    const found=findPageBreakBoundary(preview,clientY);
-    if(!found||(!pageBreakHoverEnabled&&!found.mark))return hidePageBreakHover();
-    const area=found.block.getBoundingClientRect(),view=preview.getBoundingClientRect();
-    const left=Math.max(view.left,area.left),right=Math.min(view.right,area.right);
+    const found=findPageBreakBoundary(preview,clientY,label?.parentElement);
+    if(!found)return hidePageBreakHover();
+    const area=(label||found.block).getBoundingClientRect(),view=preview.getBoundingClientRect();
+    const left=label?area.left:Math.max(view.left,area.left),right=label?area.right:Math.min(view.right,area.right);
     pageBreakHoverTarget=found;
+    pageBreakHover.classList.toggle('is-remove',!!found.mark);
     pageBreakHover.firstElementChild.textContent=uiLanguage!=='ko'?(localized(found.mark?'Remove break':'Page break')):(found.mark?'나누기 해제':'장 나누기');
-    Object.assign(pageBreakHover.style,{left:`${left}px`,top:`${found.y}px`,width:`${Math.max(0,right-left)}px`});
+    Object.assign(pageBreakHover.style,{left:`${left}px`,top:`${label?(area.top+area.bottom)/2:found.y}px`,width:`${Math.max(0,right-left)}px`});
     pageBreakHover.hidden=false;
   });
 }

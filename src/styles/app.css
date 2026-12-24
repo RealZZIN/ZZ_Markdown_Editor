@@ -2906,7 +2906,8 @@ body.document-page-view .document-pane.page-columns-4 { --document-columns:4; }
 body.document-page-view .preview :is(h1,h2,h3,h4,h5,h6,blockquote,pre,.code-block,img) { break-inside:avoid; }
 /* A page break shows as the desk between two sheets. */
 body.document-page-view .preview > .zz-page-break { height:24px;margin:calc(var(--margin-bottom,96px) * .75) calc(var(--margin-right,72px) * -1) calc(var(--margin-top,96px) * .75) calc(var(--margin-left,72px) * -1);border:0;background:var(--s1); }
-body.document-page-view .preview > .zz-page-break > span { top:50%; }
+/* Centred on the text, not the sheet, so it lines up with the button that divides. */
+body.document-page-view .preview > .zz-page-break > span { top:50%;left:calc(50% + (var(--margin-left,72px) - var(--margin-right,72px)) / 2); }
 /* Paged: the mark sits right below the last content of the sheet, so the empty rest is explained. It takes no room. */
 body.document-page-view .document-pane.is-paged .preview .zz-page-break { height:0;margin:0!important;background:none; }
 body.document-page-view .document-pane.is-paged .preview .zz-page-break > span { inset:4px 0 auto;display:flex;align-items:center;gap:10px;transform:none;padding:0;border:0;border-radius:0;background:none;color:var(--t2);font-size:11px;line-height:16px; }
@@ -7949,7 +7950,8 @@ body.document-page-view :is(#primary-document-pane,#secondary-document-pane).pag
 .page-break-hover { position:fixed;z-index:60;display:flex;justify-content:center;height:0; }
 .page-break-hover[hidden] { display:none; }
 .page-break-hover::before { content:'';position:absolute;inset:-.5px 0 auto;height:1px;background:var(--b2);pointer-events:none; }
-.page-break-hover > button { position:relative;height:24px;padding:0 10px;transform:translateY(-12px);border:1px solid var(--b2);border-radius:4px;background:var(--white);color:var(--t1);font:600 12px/1 var(--font);white-space:nowrap;cursor:pointer; }
+.page-break-hover.is-remove::before { display:none; }
+.page-break-hover > button { flex:none;position:relative;height:24px;padding:0 10px;transform:translateY(-12px);border:1px solid var(--b2);border-radius:4px;background:var(--white);color:var(--t1);font:600 12px/1 var(--font);white-space:nowrap;cursor:pointer; }
 .page-break-hover > button:hover { background:var(--s2); }
 .print-screen-page[data-orientation="landscape"] { width:297mm;height:210mm; }
 .print-screen-area { position:absolute;left:calc(var(--margin-left,72px) / var(--print-factor,1));top:calc(var(--margin-top,96px) / var(--print-factor,1));zoom:var(--print-factor,1); }
