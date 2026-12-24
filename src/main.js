@@ -22231,10 +22231,10 @@ const EN_TEXT={
   '달력 설정':'Calendar','장 단위로 나누기':'Split into pages','넘치는 내용을 다음 장으로 옮깁니다. PDF도 같게 나뉩니다. 1단에서 사용할 수 있습니다.':'Moves overflowing content to the next page. The PDF breaks at the same places. Works with one column.','한 장에 다 들어가지 않는 문단, 이미지, 표의 행을 다음 장으로 옮깁니다.':'Moves paragraphs, images and table rows that do not fit to the next page.','장 나누기 버튼 표시':'Show page break button','장 나누기 모드 사용 중':'Page break mode is on','종료':'Turn off','나눌 문단 사이에 마우스를 올리세요.':'Point between the paragraphs to split.','나눌 문단 사이를 누르세요.':'Tap between the paragraphs to split.','보기나 분할 화면에서 나눌 수 있습니다.':'Pages can be split in Preview or Split view.','문단 사이에 마우스를 올리면 버튼이 나타납니다.':'Shows a button when you point between paragraphs.','문단 사이를 누르면 버튼이 나타납니다.':'Shows a button when you tap between paragraphs.','버튼을 누르면 그 아래 내용이 새 장에서 시작합니다. 나눈 자리에 다시 마우스를 올리면 해제할 수 있습니다.':'Click the button to start a new page there. Point at the break again to remove it.','나누기 해제':'Remove break','페이지 보기 전환':'Toggle page view','종이 모양 페이지 보기를 켜거나 끄기':'Turn paper page view on or off','용지 방향 전환':'Toggle orientation','선택한 문서의 세로·가로 방향 바꾸기':'Switch the selected document between portrait and landscape','장 나누기':'Page break','편집 화면에서 현재 위치 아래에 장 나누기 삽입':'Insert a page break below the current line','페이지':'Page','페이지 보기와 장 나누기':'Page view and page breaks','구분선':'Dividers','한 문서':'Single document','두 문서':'Two documents',
   '데이터 앞의 빈 행·열까지 A1부터 보여줍니다. 삽입할 범위는 바뀌지 않습니다.':'Show empty rows and columns before the data, starting at A1. The inserted range does not change.','끔':'Off','켬':'On',
   '분할 및 병합':'Split & merge','분할 및 병합 작업':'Split and merge tasks','문서 분할':'Split document','문서 병합':'Merge documents','원본 문서':'Source document','분할할 문서':'Document to split','분할할 파일':'Files to split','분할 결과':'Split results','분할 지점을 추가하세요.':'Add split points.','분할 위치':'Split points','텍스트나 개체를 누르면 그 뒤에서 나뉩니다.':'Click text or an object to split after it.','이 개체 뒤에서 분할':'Split after this object','저장할 문서':'Documents to save','파일 형식':'File format','ZIP으로 묶어서 저장':'Save in a ZIP','끄면 문서를 각각 저장합니다.':'Turn off to save each document separately.','분할 문서 저장':'Save split documents','분할 저장':'Save split files','분할할 문서를 먼저 열어 주세요.':'Open a document to split first.','분할할 MD 파일이 없습니다.':'No Markdown files to split.','일치하는 문서가 없습니다.':'No matching documents.','분할 문서명 검색':'Search documents to split','분할 영역 너비 조절':'Resize split panels','열린 문서가 없습니다.':'No document is open.','분할할 문서의 내용을 확인해 주세요.':'Check the contents of the document to split.','분할 저장 설정':'Split export settings','잘린 문서의 파일 형식과 저장 방식을 정합니다.':'Choose the file format and save method for split documents.','편집 가능한 MD 파일로 저장합니다.':'Save as editable Markdown files.','같은 PDF 설정으로 문서마다 인쇄 창을 엽니다.':'Open a print dialog for each document using the same PDF settings.','PDF 저장 안내':'PDF export notice','브라우저 인쇄로 만드는 PDF는 ZIP에 바로 담을 수 없습니다. ZIP 선택을 끄고 PDF를 각각 저장해 주세요.':'PDFs created through browser printing cannot be placed directly in a ZIP. Turn off ZIP and save each PDF separately.',
-  '설정 백업 파일 도움말':'Settings backup file help',
+  
   '``[표시 문구](링크) 형식으로 입력해 주세요.':'Use the ``[label](link) format.',
   '스프레드시트 모듈을 불러오지 못했습니다. 다시 시도해 주세요.':'Could not load spreadsheet support. Please try again.',
-  '홈으로 이동':'Home','설정 열기':'Settings','설정':'Settings','설정 검색':'Search settings','일치하는 설정이 없습니다.':'No matching settings.','문서와 편집 환경을 원하는 방식으로 조정합니다.':'Adjust document and editing preferences.','설정 분류':'Settings categories','일반':'General','변환':'Convert','편집':'Edit','병합':'Merge',
+  '홈으로 이동':'Home','설정 열기':'Settings','설정':'Settings','설정 검색':'Search settings','일치하는 설정이 없습니다.':'No matching settings.','설정 분류':'Settings categories','일반':'General','변환':'Convert','편집':'Edit','병합':'Merge',
   '파일 [0]':'Files [0]','파일':'Files','문서':'Document','로컬':'Local','로컬 [0]':'Local [0]','업로드된 파일':'Uploaded files','업로드된 파일 [0]':'Uploaded files [0]',
   '문서 작업':'Document workspace','파일 업로드':'Upload files','작업할 파일':'Files to work with','작업할 파일을 여기에 놓으세요':'Drop files here','파일을 놓거나 클릭해서 선택':'Drop files or click to browse',
   '선택한 문서':'Selected document','업로드된 문서 없음':'No document uploaded','저장할 이름':'Save as',
@@ -22245,7 +22245,7 @@ const EN_TEXT={
   '변환할 문서':'Documents to convert','변환 결과':'Conversion result','병합할 파일':'Files to merge','병합 결과':'Merge result',
   '여러 문서 저장':'Save multiple documents','ZIP으로 저장':'Save as ZIP','변환한 문서를 한 파일로 묶습니다.':'Bundle converted documents into one file.','각각 저장':'Save separately','문서별 파일로 저장합니다.':'Save one file per document.','계속':'Continue','출력 형식':'Output format','병합 순서 변경':'Change merge order',
   '사용자 지정 서식 백업':'Custom style backup','저장한 사용자 지정 서식과 폴더를 전용 파일로 보관하거나 다른 브라우저에서 이어서 사용할 수 있습니다.':'Keep saved custom styles and folders in a dedicated file or continue using them in another browser.','서식 파일 내보내기':'Export style file','서식 파일 불러오기':'Import style file','전용 확장자: .zzstyles · 실행 코드 없이 서식 정보만 저장합니다.':'Dedicated extension: .zzstyles · Stores style data only, without executable code.','사용자 지정 서식 불러오기':'Import custom styles','가져온 서식을 현재 목록에 추가하거나, 현재 목록을 가져온 파일의 내용으로 바꿀 수 있습니다.':'Add imported styles to the current list or replace the current list with the imported file.','목록에 추가':'Add to list','현재 목록 바꾸기':'Replace current list','현재 저장된 사용자 지정 서식이 가져온 파일의 내용으로 바뀝니다. 계속할까요?':'Your currently saved custom styles will be replaced by the imported file. Continue?','바꾸기':'Replace','서식 파일을 확인하는 중...':'Checking the style file…','불러오기를 취소했습니다.':'Import canceled.',
-  '백업':'Backup','사용자 설정 백업':'User settings backup','설정과 사용자 지정 서식을 선택해 파일로 보관하거나 다른 브라우저에서 이어서 사용할 수 있습니다.':'Choose settings and custom styles to keep in a file or continue using them in another browser.','보관할 항목을 골라 전용 설정 파일로 내보내거나 다른 브라우저에서 복원할 수 있습니다.':'Choose what to keep, export it to a dedicated settings file, or restore it in another browser.','설정':'Settings','테마, 편집, 문서 및 화면 설정':'Theme, editing, document, and display settings','저장한 서식과 서식 폴더':'Saved styles and style folders','문서 내용과 업로드 파일은 포함되지 않습니다.':'Documents and uploaded files are not included.','내보내기':'Export','불러오기':'Import','설정 파일 내보내기':'Export settings file','설정 파일 불러오기':'Import settings file','전용 확장자: .zzsettings · 문서 내용과 실행 코드는 저장하지 않습니다.':'Dedicated extension: .zzsettings · Document content and executable code are not stored.','현재 사용자 설정 바꾸기':'Replace current user settings','현재 설정 덮어쓰기':'Overwrite current settings','테마·편집·문서 및 화면 설정을 백업 파일의 내용으로 바꿉니다.':'Replace theme, editing, document, and display settings with the backup file.','문서 내용과 업로드한 파일은 변경되지 않습니다.':'Documents and uploaded files will not be changed.','현재 저장된 사용자 지정 서식과 폴더를 백업 파일의 내용으로 바꿉니다.':'Replace saved custom styles and folders with the backup file.','변경 사항을 적용하기 위해 화면을 다시 엽니다.':'The page will reload to apply the changes.','불러오기 완료':'Import complete','불러오기 실패':'Import failed','선택한 백업 항목을 내보냈습니다.':'Exported the selected backup items.','설정 파일을 확인하는 중...':'Checking the settings file…','내보낼 항목을 하나 이상 선택해 주세요.':'Select at least one item to export.','불러올 항목을 하나 이상 선택해 주세요.':'Select at least one item to import.','백업할 항목':'Backup items',
+  '백업':'Backup','사용자 설정 백업':'User settings backup','설정과 사용자 지정 서식을 선택해 파일로 보관하거나 다른 브라우저에서 이어서 사용할 수 있습니다.':'Choose settings and custom styles to keep in a file or continue using them in another browser.','보관할 항목을 골라 전용 설정 파일로 내보내거나 다른 브라우저에서 복원할 수 있습니다.':'Choose what to keep, export it to a dedicated settings file, or restore it in another browser.','설정':'Settings','테마, 편집, 문서 및 화면 설정':'Theme, editing, document, and display settings','저장한 서식과 서식 폴더':'Saved styles and style folders','문서 내용과 업로드 파일은 포함되지 않습니다.':'Documents and uploaded files are not included.','내보내기':'Export','불러오기':'Import','설정 파일 내보내기':'Export settings file','설정 파일 불러오기':'Import settings file','전용 확장자: .zzsettings · 문서 내용과 실행 코드는 저장하지 않습니다.':'Dedicated extension: .zzsettings · Document content and executable code are not stored.','현재 사용자 설정 바꾸기':'Replace current user settings','현재 설정 덮어쓰기':'Overwrite current settings','테마·편집·문서 및 화면 설정을 백업 파일의 내용으로 바꿉니다.':'Replace theme, editing, document, and display settings with the backup file.','문서 내용과 업로드한 파일은 변경되지 않습니다.':'Documents and uploaded files will not be changed.','현재 저장된 사용자 지정 서식과 폴더를 백업 파일의 내용으로 바꿉니다.':'Replace saved custom styles and folders with the backup file.','변경 사항을 적용하기 위해 화면을 다시 엽니다.':'The page will reload to apply the changes.','불러오기 완료':'Import complete','불러오기 실패':'Import failed','선택한 백업 항목을 내보냈습니다.':'Exported the selected backup items.','설정 파일을 확인하는 중...':'Checking the settings file…','내보낼 항목을 하나 이상 선택해 주세요.':'Select at least one item to export.','불러올 항목을 하나 이상 선택해 주세요.':'Select at least one item to import.',
   '1. 원하는 서식을 이름으로 저장':'1. Save a style by name','노란 배경과 굵은 텍스트를 적용한 뒤':'After applying a yellow background and bold text, save the style as','라는 이름으로 서식을 저장합니다.':'.','서식을 저장합니다.':'Save the style.','서식 저장':'Save style','사용자가 설정한 서식':'Style set by the user','2. 다른 텍스트에도 한 번에 적용':'2. Apply to other text at once','텍스트를 드래그한 다음 저장된':'Drag over text, then click the saved','를 딸깍 누르면 같은 서식으로 바뀝니다.':' to apply the same style.','드래그 한 텍스트':'Dragged text','텍스트 색상·배경·크기·정렬을 직접 정합니다.':'Set text color, background, size, and alignment.','드래그 한 텍스트의 서식 가져오기':'Capture formatting from dragged text','현재 드래그한 텍스트의 서식을 저장합니다.':'Save the formatting of the currently dragged text.','현재 서식 목록 바꾸기':'Replace current style list',
   '표 서식 편집 안내':'Table style editing guide','1. 상세 미리보기 열기':'1. Open detailed preview','템플릿 미리보기를 더블클릭하면 크게 열립니다.':'Double-click a template preview to enlarge it.','미리보기 더블클릭':'Double-click preview','미리보기를 더블클릭':'Double-click the preview','2. 셀 선택':'2. Select cells','드래그로 범위를 선택합니다.':'Drag to select a range.','드래그하여 선택':'Drag to select','드래그하여 셀 선택':'Drag to select cells','로 여러 셀을 따로 선택하거나,':' selects separate cells, and','로 열 단위로 선택할 수 있습니다.':' selects by column.','3. 선택한 셀 편집':'3. Edit selected cells','정렬·글자색·배경색·테두리를 바꾸면 선택한 셀에만 적용됩니다.':'Alignment, text color, background, and borders apply only to selected cells.','선택한 셀만 변경':'Change selected cells only','선택한 셀에만 적용':'Apply to selected cells only','내용':'Content','4. 저장 및 적용':'4. Save and apply','이름을 지정해 저장합니다. 행·열 수까지 맞추기를 켜면 표 구조도 함께 적용됩니다.':'Name and save the style. Enable matching rows and columns to apply the table structure too.','보고서 표':'Report table',
   '다시 보지 않기':'Do not show again','표시할 데이터가 없습니다.':'No data to preview.','의 내용이 변경되었습니다. 기존 분할 위치를 초기화할까요?':' has changed. Reset the existing split points?','분할 결과가 없습니다.':'No split results.','폴더를 제거할까요? 안의 서식은 개별 서식으로 이동합니다.':'Remove this folder? Its styles will move to individual styles.','설정 파일 다운로드를 시작했습니다.':'The settings file download has started.','표 표시':'Table display','표 안에서 스크롤':'Scroll inside table','큰 표를 문서 폭과 높이 안에 두고, 표 영역에 별도 스크롤바를 표시합니다.':'Keep large tables within the document area and show separate scrollbars inside the table.','저장한 표 서식과 사용자 지정 서식을 불러옵니다.':'Use saved and custom table styles.','표가 문서 폭보다 넓을 때 표 안에서 가로·세로로 스크롤합니다.':'Scroll inside the table when it is wider than the document.','문서 위에 마우스를 올리면 열기 전에 내용을 미리 보여줍니다.':'Hover over a document to preview it before opening.','문서 위에 마우스를 올리면 선택하기 전에 내용을 미리 보여줍니다.':'Hover over a document to preview it before selecting.','분할 상태 초기화':'Reset split state','서식 폴더 제거':'Remove style folder','내보내기 완료':'Export complete','표 서식 선택':'Choose table style','PDF 파일 삽입':'Insert PDF file','PDF는 문서 본문에 직접 삽입할 수 없습니다. 파일 목록에는 보관되며, 변환 화면에서 Markdown으로 변환한 뒤 삽입할 수 있습니다.':'PDF files cannot be inserted directly into the document. They remain in the file list and can be converted to Markdown first.','이 파일은 본문에 직접 삽입할 수 없습니다. 파일 목록에만 보관했습니다.':'This file cannot be inserted directly and was kept in the file list.','`).join(\'\');const picker=await showInsertDialog(\'표 서식 선택\',`':'Choose table style',
@@ -22267,8 +22267,8 @@ const EN_TEXT={
   '가이드 다시 보기':'View guides again','목록에서 다시 볼 가이드를 선택합니다.':'Choose a guide to view again.',
   '단축키':'Shortcuts','단축키 설정':'Shortcut settings','17개 명령의 단축키를 확인하고 변경합니다.':'Review and change shortcuts for 17 commands.',
   '편집 설정':'Editor settings','작성·보기·분할 옵션':'Writing, view, and split options','작성 보정, 화면 표시와 분할 편집 기능을 설정합니다.':'Configure writing assistance, editor display, and split editing.',
-  '테마':'Theme','화면 테마':'Display theme','라이트·다크 테마를 선택하거나 사용자 지정 색상을 편집합니다.':'Choose a light or dark theme, or edit custom colors.','유리 글라스 효과':'Glass effect','창과 메뉴에 반투명 블러와 은은한 테두리를 적용합니다.':'Apply translucent blur and subtle borders to windows and menus.',
-  '라이트':'Light','다크':'Dark','사용자 지정':'Custom','테마 설정':'Theme settings','화면에 사용할 테마를 선택하세요.':'Choose a theme for the interface.',
+  '테마':'Theme','화면 테마':'Display theme','유리 글라스 효과':'Glass effect','창과 메뉴에 반투명 블러와 은은한 테두리를 적용합니다.':'Apply translucent blur and subtle borders to windows and menus.',
+  '라이트':'Light','다크':'Dark','사용자 지정':'Custom','화면에 사용할 테마를 선택하세요.':'Choose a theme for the interface.',
   '사용자 지정 테마 편집':'Edit custom theme','배경색과 글자색을 직접 설정합니다.':'Set the background and text colors manually.',
   '언어':'Language','화면에 표시할 언어를 선택합니다.':'Choose the language used in the interface.','한국어':'한국어','영어':'English','프로그램 정보':'About','Markdown 작업을 더 빠르고 간결하게.':'A faster, simpler way to work with Markdown.','작성·미리보기부터 변환·병합까지 한곳에서 처리하세요.':'Write, preview, convert, and merge—all in one place.','GitHub 저장소로 이동':'Open GitHub repository',
   '기본 서식':'Default formatting','기본 글자 크기':'Default font size','기본 줄 간격':'Default line spacing','설정 미리보기':'Settings preview','문서의 기본 글자 크기와 줄 간격을 확인합니다.':'Preview the document’s default font size and line spacing.','개별 서식이 있는 글은 기존 모양을 유지합니다.':'Text with explicit formatting keeps its existing appearance.',
@@ -22949,29 +22949,6 @@ function showGuideReplayPicker(){
   document.body.appendChild(wrap);
   wrap.querySelector('[data-guide-target]').focus();
 }
-const APP_SETTINGS_COLLAPSED_KEY='zz-app-settings-collapsed-v1';
-function bindAppSettingsCollapsibles(wrap){
-  let stored=[];
-  try{stored=JSON.parse(localStorage.getItem(APP_SETTINGS_COLLAPSED_KEY)||'[]')}catch{}
-  const collapsed=new Set(Array.isArray(stored)?stored:[]);
-  wrap.querySelectorAll('.app-settings-group[data-settings-section]').forEach(group=>{
-    const heading=group.querySelector(':scope > h4'),section=group.dataset.settingsSection;
-    if(!heading||!section)return;
-    const toggle=document.createElement('button'),body=document.createElement('div'),label=document.createElement('span'),chevron=document.createElement('i');
-    toggle.type='button';toggle.className='app-settings-group-toggle';
-    label.textContent=heading.textContent;chevron.setAttribute('aria-hidden','true');toggle.append(chevron,label);
-    body.className='app-settings-group-body';
-    while(heading.nextSibling)body.appendChild(heading.nextSibling);
-    heading.replaceWith(toggle);group.appendChild(body);
-    const setCollapsed=value=>{
-      group.classList.toggle('is-collapsed',value);body.hidden=value;toggle.setAttribute('aria-expanded',String(!value));
-      if(value)collapsed.add(section);else collapsed.delete(section);
-      localStorage.setItem(APP_SETTINGS_COLLAPSED_KEY,JSON.stringify([...collapsed]));
-    };
-    setCollapsed(collapsed.has(section));
-    toggle.onclick=()=>setCollapsed(!group.classList.contains('is-collapsed'));
-  });
-}
 function languageSearchText(language){
   const locales=['ko','en',language.code,uiLanguage],names=[language.name];
   locales.forEach(locale=>{
@@ -23031,9 +23008,11 @@ async function showAppSettings(initialCategory='general'){
   const wrap=document.createElement('div');wrap.className='modal-backdrop app-settings-modal';
   const guideInteractionCopy=usesMobileObjectGesture()?'설명이 필요한 기능을 길게 누르면 사용법과 예시를 보여줍니다.':'설명이 필요한 기능에 마우스를 올리면 사용법과 예시를 보여줍니다.';
   wrap.innerHTML=`<div class="modal-card app-settings-card" role="dialog" aria-modal="true" aria-labelledby="app-settings-title">
-    <header class="app-settings-head"><div><h3 id="app-settings-title">설정</h3><p>문서와 편집 환경을 원하는 방식으로 조정합니다.</p></div><button type="button" data-settings-close aria-label="닫기">×</button><label class="app-settings-search"><input type="search" placeholder="설정 검색" aria-label="설정 검색" data-settings-search><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"></circle><path d="m16 16 4 4"></path></svg></label></header>
-    <nav class="app-settings-categories" aria-label="설정 분류"><button type="button" class="${settingsCategory==='general'?'active':''}" data-settings-category="general">일반</button><button type="button" class="${settingsCategory==='document'?'active':''}" data-settings-category="document">문서</button><button type="button" class="${settingsCategory==='backup'?'active':''}" data-settings-category="backup">백업</button><button type="button" class="${settingsCategory==='language'?'active':''}" data-settings-category="language">Language</button><button type="button" class="${settingsCategory==='about'?'active':''}" data-settings-category="about">프로그램 정보</button></nav>
-    <section class="app-settings-group" data-settings-panel="language" data-settings-section="language" ${settingsCategory==='language'?'':'hidden'}><h4>Language</h4>
+    <header class="app-settings-head"><h3 id="app-settings-title">설정</h3><button type="button" data-settings-close aria-label="닫기">×</button></header>
+    <div class="app-settings-side"><nav class="ac-tabs app-settings-categories" aria-label="설정 분류">${[['general','일반'],['document','문서'],['backup','백업'],['language','Language'],['about','프로그램 정보']].map(([id,name])=>`<button type="button" class="${settingsCategory===id?'active':''}" data-settings-category="${id}">${name}</button>`).join('')}</nav>
+    <label class="ac-search"><input type="search" placeholder="설정 검색" aria-label="설정 검색" data-settings-search></label></div>
+    <div class="app-settings-main">
+    <section class="app-settings-group" data-settings-panel="language" ${settingsCategory==='language'?'':'hidden'}><h4 class="ac-subhead">Language</h4>
       <p class="app-settings-language-copy">화면에 표시할 언어를 선택합니다.</p>
       <div class="app-settings-language" role="group" aria-label="Language">
         <button type="button" data-ui-language="ko" class="${uiLanguage==='ko'?'active':''}">한국어</button>
@@ -23047,16 +23026,14 @@ async function showAppSettings(initialCategory='general'){
         </div>
       </div>
     </section>
-    <section class="app-settings-group" data-settings-panel="document" data-settings-section="document-defaults" ${settingsCategory==='document'?'':'hidden'}><h4>기본 서식</h4>
-      <div class="app-settings-document-defaults">
-        <label><span>기본 글자 크기</span><span class="app-settings-number-field"><input type="number" min="6" max="96" step="1" value="${defaultDocumentFontSize}" data-document-default-size><b>px</b></span></label>
-        <label><span>기본 줄 간격</span><span class="app-settings-number-field"><input type="number" min="0.8" max="4" step="0.1" value="${defaultDocumentLineHeight}" data-document-default-line-height><b>배</b></span></label>
-      </div>
+    <section class="app-settings-group" data-settings-panel="document" ${settingsCategory==='document'?'':'hidden'}><h4 class="ac-subhead">기본 서식</h4>
+        <label class="opt-row"><span><b>기본 글자 크기</b></span><span class="app-settings-number-field"><input type="number" min="6" max="96" step="1" value="${defaultDocumentFontSize}" data-document-default-size><i>px</i></span></label>
+        <label class="opt-row"><span><b>기본 줄 간격</b></span><span class="app-settings-number-field"><input type="number" min="0.8" max="4" step="0.1" value="${defaultDocumentLineHeight}" data-document-default-line-height><i>배</i></span></label>
       <div class="app-settings-document-preview" data-document-default-preview style="--settings-preview-size:${defaultDocumentFontSize}px;--settings-preview-line-height:${defaultDocumentLineHeight}"><p>문서의 기본 글자 크기와 줄 간격을 확인합니다.<br>개별 서식이 있는 글은 기존 모양을 유지합니다.</p></div>
       <div class="app-settings-document-default-actions"><button type="button" data-document-default-reset>초기화</button></div>
     </section>
-    <section class="app-settings-group" data-settings-panel="document" data-settings-section="document-font" ${settingsCategory==='document'?'':'hidden'}><h4>문서 폰트</h4>
-      <div class="app-settings-section"><div><strong>업로드 폰트 사용</strong><p>선택한 폰트를 미리보기와 PDF 문서에 적용합니다.</p></div><label class="app-settings-switch"><input type="checkbox" data-custom-font-enabled ${customFontEnabled&&customFonts.length?'checked':''} ${customFonts.length?'':'disabled'}><span></span></label></div>
+    <section class="app-settings-group" data-settings-panel="document" ${settingsCategory==='document'?'':'hidden'}><h4 class="ac-subhead">문서 폰트</h4>
+      <label class="opt-row"><span><b>업로드 폰트 사용</b><small>선택한 폰트를 미리보기와 PDF 문서에 적용합니다.</small></span><input type="checkbox" data-custom-font-enabled ${customFontEnabled&&customFonts.length?'checked':''} ${customFonts.length?'':'disabled'}></label>
       <input type="file" data-custom-font-input accept=".ttf,.otf,.woff,.woff2,font/ttf,font/otf,font/woff,font/woff2" multiple hidden>
       <div class="app-settings-font-controls">
         <select data-custom-font-select aria-label="문서 폰트 선택" ${customFonts.length?'':'disabled'}>${customFonts.length?customFonts.map(font=>`<option value="${htmlEsc(font.id)}" ${activeCustomFont()?.id===font.id?'selected':''}>${htmlEsc(font.name)}</option>`).join(''):'<option>업로드한 폰트 없음</option>'}</select>
@@ -23065,32 +23042,35 @@ async function showAppSettings(initialCategory='general'){
       </div>
       <div class="app-settings-font-status" data-custom-font-status>${customFonts.length?`${customFonts.length}개 저장됨 · TTF, OTF, WOFF, WOFF2 지원`:'TTF, OTF, WOFF, WOFF2 파일을 업로드할 수 있습니다.'}</div>
     </section>
-    <section class="app-settings-group app-settings-group-compact" data-settings-panel="document" data-settings-section="image-check" ${settingsCategory==='document'?'':'hidden'}><h4>파일 상태 알림</h4>
-      <div class="app-settings-section"><div><strong>누락 이미지 경고</strong><p>MD에서 참조하지만 업로드되지 않은 이미지가 있으면 파일 목록에 경고를 표시합니다.</p></div><label class="app-settings-switch"><input type="checkbox" data-missing-image-warning ${missingImageWarningEnabled?'checked':''}><span></span></label></div>
-      <div class="app-settings-section"><div><strong>PDF 변환 문서 표시</strong><p>PDF에서 Markdown으로 변환된 문서에 상태 아이콘을 표시합니다.</p></div><label class="app-settings-switch"><input type="checkbox" data-pdf-conversion-notice ${pdfConversionNoticeEnabled?'checked':''}><span></span></label></div>
+    <section class="app-settings-group app-settings-group-compact" data-settings-panel="document" ${settingsCategory==='document'?'':'hidden'}><h4 class="ac-subhead">파일 상태 알림</h4>
+      <label class="opt-row"><span><b>누락 이미지 경고</b><small>MD에서 참조하지만 업로드되지 않은 이미지가 있으면 파일 목록에 경고를 표시합니다.</small></span><input type="checkbox" data-missing-image-warning ${missingImageWarningEnabled?'checked':''}></label>
+      <label class="opt-row"><span><b>PDF 변환 문서 표시</b><small>PDF에서 Markdown으로 변환된 문서에 상태 아이콘을 표시합니다.</small></span><input type="checkbox" data-pdf-conversion-notice ${pdfConversionNoticeEnabled?'checked':''}></label>
     </section>
-    <section class="app-settings-group app-settings-group-compact" data-settings-panel="document" data-settings-section="file-list" ${settingsCategory==='document'?'':'hidden'}><h4>파일 목록</h4>
-      <div class="app-settings-section"><div><strong>스크롤 시 하위 폴더 고정</strong><p>파일 목록을 스크롤할 때 현재 하위 폴더 이름을 위쪽에 표시합니다.</p></div><label class="app-settings-switch"><input type="checkbox" data-sticky-subfolders ${stickySubfolderEnabled?'checked':''}><span></span></label></div>
+    <section class="app-settings-group app-settings-group-compact" data-settings-panel="document" ${settingsCategory==='document'?'':'hidden'}><h4 class="ac-subhead">파일 목록</h4>
+      <label class="opt-row"><span><b>스크롤 시 하위 폴더 고정</b><small>파일 목록을 스크롤할 때 현재 하위 폴더 이름을 위쪽에 표시합니다.</small></span><input type="checkbox" data-sticky-subfolders ${stickySubfolderEnabled?'checked':''}></label>
     </section>
-    <section class="app-settings-group settings-backup-panel" data-settings-panel="backup" data-settings-section="custom-format-transfer" ${settingsCategory==='backup'?'':'hidden'}><h4>사용자 설정 백업</h4>
-      <p class="settings-backup-intro">보관할 항목을 골라 전용 설정 파일로 내보내거나 다른 브라우저에서 복원할 수 있습니다.<span class="settings-backup-help"><button type="button" aria-label="설정 백업 파일 도움말">?</button><span role="tooltip"><b>.zzsettings</b><span>문서 내용과 업로드 파일은 포함되지 않습니다.</span></span></span></p>
-      <div class="settings-backup-options" role="group" aria-label="백업할 항목"><label><input type="checkbox" data-backup-section="settings" checked><span><b>설정</b><small>테마, 편집, 문서 및 화면 설정</small></span></label><label><input type="checkbox" data-backup-section="customFormats" checked><span><b>사용자 지정 서식</b><small>저장한 서식과 서식 폴더</small></span></label></div>
+    <section class="app-settings-group settings-backup-panel" data-settings-panel="backup" ${settingsCategory==='backup'?'':'hidden'}><h4 class="ac-subhead">사용자 설정 백업</h4>
+      <p class="settings-backup-intro">보관할 항목을 골라 전용 설정 파일로 내보내거나 다른 브라우저에서 복원할 수 있습니다.</p>
+      <p class="settings-backup-intro"><b>.zzsettings</b> <span>문서 내용과 업로드 파일은 포함되지 않습니다.</span></p>
+      <label class="opt-row"><span><b>설정</b><small>테마, 편집, 문서 및 화면 설정</small></span><input type="checkbox" data-backup-section="settings" checked></label>
+      <label class="opt-row"><span><b>사용자 지정 서식</b><small>저장한 서식과 서식 폴더</small></span><input type="checkbox" data-backup-section="customFormats" checked></label>
       <input type="file" data-custom-format-import-input accept=".zzsettings,application/json" hidden>
-      <div class="settings-backup-file-actions"><div class="custom-format-transfer"><button type="button" data-custom-format-import>불러오기</button><button type="button" data-custom-format-export>내보내기</button></div></div>
+      <div class="settings-backup-file-actions"><button type="button" data-custom-format-import>불러오기</button><button type="button" data-custom-format-export>내보내기</button></div>
     </section>
-    <section class="app-settings-group" data-settings-panel="general" data-settings-section="guide" ${settingsCategory==='general'?'':'hidden'}><h4>가이드</h4>
-      <div class="app-settings-section"><div><strong>기능 가이드 표시</strong><p>${guideInteractionCopy}</p></div><label class="app-settings-switch"><input type="checkbox" data-guide-enabled ${featureGuideEnabled?'checked':''}><span></span></label></div>
-      <button class="app-settings-replay" type="button" data-guide-picker><span>가이드 다시 보기</span><small>목록에서 다시 볼 가이드를 선택합니다.</small></button>
+    <section class="app-settings-group" data-settings-panel="general" ${settingsCategory==='general'?'':'hidden'}><h4 class="ac-subhead">가이드</h4>
+      <label class="opt-row"><span><b>기능 가이드 표시</b><small>${guideInteractionCopy}</small></span><input type="checkbox" data-guide-enabled ${featureGuideEnabled?'checked':''}></label>
+      <button class="opt-row" type="button" data-guide-picker><span><b>가이드 다시 보기</b><small>목록에서 다시 볼 가이드를 선택합니다.</small></span><i class="opt-next" aria-hidden="true">›</i></button>
     </section>
-    <section class="app-settings-group app-settings-shortcuts" data-settings-panel="general" data-settings-section="shortcuts" ${settingsCategory==='general'?'':'hidden'}><h4>단축키</h4>
-      <button class="app-settings-replay" type="button" data-shortcut-settings><span>단축키 설정</span><small>${SHORTCUT_DEFINITIONS.length}개 명령의 단축키를 확인하고 변경합니다.</small></button>
+    <section class="app-settings-group app-settings-shortcuts" data-settings-panel="general" ${settingsCategory==='general'?'':'hidden'}><h4 class="ac-subhead">단축키</h4>
+      <button class="opt-row" type="button" data-shortcut-settings><span><b>단축키 설정</b><small>${SHORTCUT_DEFINITIONS.length}개 명령의 단축키를 확인하고 변경합니다.</small></span><i class="opt-next" aria-hidden="true">›</i></button>
     </section>
-    <section class="app-settings-group mobile-settings-only" data-settings-panel="general" data-settings-section="edit-settings" ${settingsCategory==='general'?'':'hidden'}><h4>편집 설정</h4>
-      <button class="app-settings-replay mobile-settings-entry" type="button" data-edit-settings><span><b>작성·보기·분할 옵션</b><small>작성 보정, 화면 표시와 분할 편집 기능을 설정합니다.</small></span><i>설정</i></button>
+    <section class="app-settings-group mobile-settings-only" data-settings-panel="general" ${settingsCategory==='general'?'':'hidden'}><h4 class="ac-subhead">편집 설정</h4>
+      <button class="opt-row" type="button" data-edit-settings><span><b>작성·보기·분할 옵션</b><small>작성 보정, 화면 표시와 분할 편집 기능을 설정합니다.</small></span><i class="opt-next" aria-hidden="true">›</i></button>
     </section>
-    <section class="app-settings-group" data-settings-panel="general" data-settings-section="theme" ${settingsCategory==='general'?'':'hidden'}><h4>테마</h4>
-      <button class="app-settings-replay mobile-settings-entry" type="button" data-theme-settings><span><b>화면 테마</b><small>라이트·다크 테마를 선택하거나 사용자 지정 색상을 편집합니다.</small></span><i>설정</i></button>
-      <div class="app-settings-section"><div><strong>유리 글라스 효과</strong><p>창과 메뉴에 반투명 블러와 은은한 테두리를 적용합니다.</p></div><label class="app-settings-switch"><input type="checkbox" data-glass-effect ${glassEffectEnabled?'checked':''}><span></span></label></div>
+    <section class="app-settings-group" data-settings-panel="general" ${settingsCategory==='general'?'':'hidden'}><h4 class="ac-subhead">테마</h4>
+      <div class="opt-row app-settings-theme"><span><b>화면 테마</b><small>화면에 사용할 테마를 선택하세요.</small></span><div class="opt-pick" role="radiogroup" aria-label="화면 테마"><button type="button" role="radio" data-settings-theme="light"><i class="opt-theme"></i>라이트</button><button type="button" role="radio" data-settings-theme="dark"><i class="opt-theme is-dark"></i>다크</button><button type="button" role="radio" data-settings-theme="custom"><i class="opt-theme" style="background:${htmlEsc(customTheme.background)};color:${htmlEsc(customTheme.text)}"></i>사용자 지정</button></div></div>
+      <button class="opt-row" type="button" data-custom-theme-settings><span><b>사용자 지정 테마 편집</b><small>배경색과 글자색을 직접 설정합니다.</small></span><i class="opt-next" aria-hidden="true">›</i></button>
+      <label class="opt-row"><span><b>유리 글라스 효과</b><small>창과 메뉴에 반투명 블러와 은은한 테두리를 적용합니다.</small></span><input type="checkbox" data-glass-effect ${glassEffectEnabled?'checked':''}></label>
     </section>
     <section class="app-settings-group app-about" data-settings-panel="about" ${settingsCategory==='about'?'':'hidden'}>
       <div class="app-about-icon" aria-hidden="true"><svg viewBox="0 0 64 64"><rect x="3" y="3" width="58" height="58" rx="14"></rect><path d="M23 13 18 51M45 13 40 51M11 26h42M9 40h43"></path></svg></div>
@@ -23098,8 +23078,8 @@ async function showAppSettings(initialCategory='general'){
       <a class="app-about-github" href="https://github.com/RealZZIN/ZZ_Markdown_Editor" target="_blank" rel="noopener noreferrer" aria-label="GitHub 저장소로 이동" title="GitHub 저장소로 이동"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 18 0 9 9 0 0 0-18 0Zm3.5 7.4V10.5L12 6l5.5 4.5v8.9M9.5 21v-6h5v6"></path></svg><span>GitHub</span></a>
     </section>
     <div class="app-settings-search-empty" data-settings-search-empty hidden>일치하는 설정이 없습니다.</div>
+    </div>
   </div>`;
-  bindAppSettingsCollapsibles(wrap);
   const settingsSearch=wrap.querySelector('[data-settings-search]'),settingsSearchEmpty=wrap.querySelector('[data-settings-search-empty]');
   const activeSettingsCategory=()=>wrap.querySelector('[data-settings-category].active')?.dataset.settingsCategory||'general';
   const filterSettings=()=>{
@@ -23118,7 +23098,7 @@ async function showAppSettings(initialCategory='general'){
     wrap.querySelectorAll('[data-settings-category]').forEach(item=>item.classList.toggle('active',item===button));
     settingsSearch.value='';
     filterSettings();
-    wrap.querySelector('.app-settings-card').scrollTop=0;
+    wrap.querySelector('.app-settings-main').scrollTop=0;
   });
   wrap.querySelector('[data-guide-enabled]').onchange=event=>setFeatureGuideEnabled(event.target.checked);
   wrap.querySelector('[data-missing-image-warning]').onchange=event=>{
@@ -23218,7 +23198,20 @@ async function showAppSettings(initialCategory='general'){
   wrap.querySelector('[data-guide-picker]').onclick=()=>{closeGuideModal(wrap);showGuideReplayPicker()};
   wrap.querySelector('[data-shortcut-settings]').onclick=()=>{closeGuideModal(wrap);showShortcutSettings()};
   wrap.querySelector('[data-edit-settings]').onclick=event=>{event.stopPropagation();closeGuideModal(wrap);showMobileEditOptions()};
-  wrap.querySelector('[data-theme-settings]').onclick=event=>{event.stopPropagation();closeGuideModal(wrap);showMobileThemeSettings()};
+  const themeButtons=[...wrap.querySelectorAll('[data-settings-theme]')];
+  const paintThemes=()=>themeButtons.forEach(button=>{const chosen=button.dataset.settingsTheme===state.theme;button.setAttribute('aria-checked',String(chosen));button.tabIndex=chosen?0:-1});
+  themeButtons.forEach((button,index)=>{
+    button.onclick=()=>{if(button.dataset.settingsTheme!==state.theme)applyTheme(button.dataset.settingsTheme);paintThemes()};
+    button.onkeydown=event=>{
+      const step={ArrowRight:1,ArrowDown:1,ArrowLeft:-1,ArrowUp:-1}[event.key];if(!step)return;
+      event.preventDefault();const next=themeButtons[(index+step+themeButtons.length)%themeButtons.length];next.focus();next.click();
+    };
+  });
+  paintThemes();
+  wrap.querySelector('[data-custom-theme-settings]').onclick=event=>{
+    event.stopPropagation();closeGuideModal(wrap);if(state.theme!=='custom')applyTheme('custom');
+    els.app.classList.remove('mobile-theme-collapsed');openPanel('custom-theme-panel',$('theme-custom').getClientRects().length?'theme-custom':'mobile-settings');
+  };
   wrap.querySelector('[data-glass-effect]').onchange=event=>{glassEffectEnabled=event.target.checked;localStorage.setItem(GLASS_EFFECT_KEY,glassEffectEnabled?'1':'0');applyGlassEffect()};
   wrap.querySelector('[data-settings-close]').onclick=()=>closeGuideModal(wrap);
   const onKey=event=>{
@@ -23240,27 +23233,6 @@ function showMobileEditOptions(){
   wrap.innerHTML='<div class="modal-card mobile-options-card" role="dialog" aria-modal="true" aria-labelledby="mobile-options-title"><div class="mobile-options-head"><h3 id="mobile-options-title">편집 설정</h3><button type="button" aria-label="닫기">×</button></div><div class="mobile-options-body"></div></div>';
   wrap.querySelector('.mobile-options-body').appendChild(panel);
   panel.classList.remove('hidden');syncOptionPicks();
-  wrap.querySelector('.mobile-options-head button').onclick=()=>closeGuideModal(wrap);
-  wrap.addEventListener('click',event=>{if(event.target===wrap)closeGuideModal(wrap)});
-  document.body.appendChild(wrap);
-}
-function showMobileThemeSettings(){
-  const wrap=document.createElement('div');
-  wrap.className='modal-backdrop mobile-theme-settings-modal';
-  wrap.innerHTML=`<div class="modal-card mobile-options-card" role="dialog" aria-modal="true" aria-labelledby="mobile-theme-title"><div class="mobile-options-head"><h3 id="mobile-theme-title">테마 설정</h3><button type="button" aria-label="닫기">×</button></div><div class="mobile-options-body"><p class="mobile-theme-description">화면에 사용할 테마를 선택하세요.</p><div class="mobile-settings-theme" role="group" aria-label="화면 테마"><button type="button" data-settings-theme="light" class="${state.theme==='light'?'active':''}">라이트</button><button type="button" data-settings-theme="dark" class="${state.theme==='dark'?'active':''}">다크</button><button type="button" data-settings-theme="custom" class="${state.theme==='custom'?'active':''}">사용자 지정</button></div><button class="app-settings-replay mobile-settings-entry" type="button" data-custom-theme-settings><span><b>사용자 지정 테마 편집</b><small>배경색과 글자색을 직접 설정합니다.</small></span><i>설정</i></button></div></div>`;
-  wrap.querySelectorAll('[data-settings-theme]').forEach(button=>button.onclick=event=>{
-    event.stopPropagation();
-    const theme=button.dataset.settingsTheme;
-    applyTheme(theme);
-    if(theme==='custom'){
-      closeGuideModal(wrap);
-      els.app.classList.remove('mobile-theme-collapsed');
-      openPanel('custom-theme-panel','mobile-settings');
-      return;
-    }
-    wrap.querySelectorAll('[data-settings-theme]').forEach(item=>item.classList.toggle('active',item===button));
-  });
-  wrap.querySelector('[data-custom-theme-settings]').onclick=event=>{event.stopPropagation();closeGuideModal(wrap);els.app.classList.remove('mobile-theme-collapsed');openPanel('custom-theme-panel','mobile-settings')};
   wrap.querySelector('.mobile-options-head button').onclick=()=>closeGuideModal(wrap);
   wrap.addEventListener('click',event=>{if(event.target===wrap)closeGuideModal(wrap)});
   document.body.appendChild(wrap);
