@@ -2885,6 +2885,10 @@ textarea {
 /* Stands after its divider, which is 25px high with 1.5em - 12px below it. A
    float that takes up no room scrolls with the text and moves nothing. */
 .document-divider-fold-toggle { position:relative;left:auto;top:auto;float:left;height:20px;margin:calc(-1.5em - 10.5px) 3px calc(1.5em - 9.5px) -23px; }
+/* Beside the sheet, no larger than at 100% as the space there does not grow. */
+body.document-page-view .fold-arrows-outside .document-fold-toggle { --size:calc(20px / max(1,var(--scale,1)));--beside:calc(var(--margin-left,72px) / var(--print-factor,1) + 2px / max(1,var(--scale,1)));left:calc(-1 * var(--beside) - var(--size));width:var(--size); }
+body.document-page-view .fold-arrows-outside .document-fold-toggle > svg { width:calc(var(--size) * .8);height:calc(var(--size) * .8); }
+body.document-page-view .fold-arrows-outside .document-divider-fold-toggle { left:auto;margin-right:var(--beside);margin-left:calc(-1 * var(--beside) - var(--size)); }
 /* Room for the arrows beside the text. */
 body:not(.document-page-view) .preview:has(.document-fold-toggle) { padding-left:32px; }
 @media (hover:none) { .document-fold-toggle { opacity:.7; } .document-fold-toggle::after { content:'';position:absolute;inset:-8px; } }

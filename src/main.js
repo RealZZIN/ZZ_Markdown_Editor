@@ -1549,7 +1549,9 @@ function fitDocumentPaper(preview,turningOn=false){
   const width=preview.clientWidth;
   const paper=(preview.closest('.document-pane.page-landscape')?1123:794)/paperPrintFactor(preview);
   // Narrow (split) panes give less room to the gray margin around the paper.
-  const edge=width<900?10:24;
+  // Fold arrows beside the sheet need room there in proportion to its size.
+  const arrows=(headingFoldEnabled||dividerFoldEnabled)&&preview.closest('.document-pane.fold-arrows-outside');
+  const edge=width<900?Math.max(10,arrows?Math.ceil(24*Math.min(1,(width-20)/paper)):0):24;
   const fit=Math.min(1,Math.max(.2,(width-edge*2)/paper));
   preview.style.setProperty('--paper-edge',`${edge}px`);
   // CSS percentages would include the scrollbar; the sheet is centred in the visible width.
@@ -1843,6 +1845,8 @@ function applyDocumentPageLayout(){
     pane.classList.toggle('page-landscape',orientation==='landscape');
     PAGE_MARGIN_SIDES.forEach(side=>pane.style.setProperty(`--margin-${side}`,`${(margin[side]*96/25.4).toFixed(2)}px`));
     for(let count=1;count<=4;count++)pane.classList.toggle(`page-columns-${count}`,columns===count);
+    // Below 9 mm the fold arrows would be squeezed between the text and the edge.
+    pane.classList.toggle('fold-arrows-outside',columns===1&&margin.left<9);
     fitDocumentPaper(preview);
   });
   const file=documentSplitState.activePane==='secondary'&&secondaryFile?secondaryFile:primaryFile;
@@ -21799,8 +21803,8 @@ $('document-page-margin').onchange=e=>{
 };
 document.querySelector('.page-margin-custom button').onclick=showPageMarginDialog;
 $('document-page-columns').onchange=e=>setActiveDocumentPageSetting('pageColumns',Math.max(1,Math.min(4,Number(e.target.value)||1)));
-$('enable-heading-fold').onchange=e=>{headingFoldEnabled=e.target.checked;if(!headingFoldEnabled){documentFoldState.primaryHeading.clear();documentFoldState.secondaryHeading.clear()}localStorage.setItem('md-option-heading-fold',headingFoldEnabled?'1':'0');renderMarkdown(els.editor.value);if(documentSplitState.secondaryFile){els.secondaryPreview._zzRenderText=null;renderSecondaryPreview({defer:true})}};
-$('enable-divider-fold').onchange=e=>{dividerFoldEnabled=e.target.checked;if(!dividerFoldEnabled){documentFoldState.primaryDivider.clear();documentFoldState.secondaryDivider.clear()}localStorage.setItem('md-option-divider-fold',dividerFoldEnabled?'1':'0');renderMarkdown(els.editor.value);if(documentSplitState.secondaryFile){els.secondaryPreview._zzRenderText=null;renderSecondaryPreview({defer:true})}};
+$('enable-heading-fold').onchange=e=>{headingFoldEnabled=e.target.checked;if(!headingFoldEnabled){documentFoldState.primaryHeading.clear();documentFoldState.secondaryHeading.clear()}localStorage.setItem('md-option-heading-fold',headingFoldEnabled?'1':'0');[els.preview,els.secondaryPreview].forEach(preview=>fitDocumentPaper(preview));renderMarkdown(els.editor.value);if(documentSplitState.secondaryFile){els.secondaryPreview._zzRenderText=null;renderSecondaryPreview({defer:true})}};
+$('enable-divider-fold').onchange=e=>{dividerFoldEnabled=e.target.checked;if(!dividerFoldEnabled){documentFoldState.primaryDivider.clear();documentFoldState.secondaryDivider.clear()}localStorage.setItem('md-option-divider-fold',dividerFoldEnabled?'1':'0');[els.preview,els.secondaryPreview].forEach(preview=>fitDocumentPaper(preview));renderMarkdown(els.editor.value);if(documentSplitState.secondaryFile){els.secondaryPreview._zzRenderText=null;renderSecondaryPreview({defer:true})}};
 
 const insMenuHtml=`
 <div id="ins-menu" class="ins-menu hidden">
