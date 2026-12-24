@@ -6263,7 +6263,7 @@ function openTableTemplateStudio(options={}){
   wrap.querySelector('.table-template-head > div').after(tableTabsShell);wrap.querySelector('.table-template-stage').append(wrap.querySelector('.table-template-head p'));installScrollStepButtons(wrap.querySelector('[data-table-template-grid]'),'horizontal','table-template-strip');
   const detailTitle=detailHead.querySelector('[data-table-detail-title]');
   const tableTemplateGuideButton=detailHead.querySelector('[data-table-template-guide]');
-  tableTemplateGuideButton.onclick=event=>{event.preventDefault();event.stopPropagation();showFeatureGuide(tableTemplateGuideButton,'tableTemplate',{force:true,persistent:true})};
+  tableTemplateGuideButton.onclick=event=>{event.preventDefault();event.stopPropagation();if(featureGuidePopover?.dataset.guideKey==='tableTemplate'&&!featureGuidePopover.hidden){hideFeatureGuide(true);return}showFeatureGuide(tableTemplateGuideButton,'tableTemplate',{force:true,persistent:true})};
   const renameTableTemplate=()=>{
     const savedItem=custom.find(item=>item.id===selectedId),draftInput=wrap.querySelector('[data-table-custom-name]');
     if(!savedItem){if(selectedId==='__draft__')draftInput.focus();return}
@@ -7300,8 +7300,7 @@ function installScrollStepButtons(scroller,axis='vertical',className=''){
     const current=effectiveAxis(),horizontal=current==='horizontal',position=horizontal?scroller.scrollLeft:scroller.scrollTop,client=horizontal?scroller.clientWidth:scroller.clientHeight,size=horizontal?scroller.scrollWidth:scroller.scrollHeight;
     const controlsAffectLayout=!shell.classList.contains('custom-format-folder-scroll')&&!shell.classList.contains('table-template-folder-scroll')&&!shell.classList.contains('new-document-folder-scroll');
     const controlsSpace=previous.hidden||!controlsAffectLayout?0:(horizontal?previous.offsetWidth+next.offsetWidth:previous.offsetHeight+next.offsetHeight);
-    const reservedOverlaySpace=shell.classList.contains('custom-format-folder-scroll')&&shell.classList.contains('has-scroll-steps')?58:0;
-    const availableWithoutControls=client+controlsSpace,overflow=size-reservedOverlaySpace>availableWithoutControls+2,shouldHide=!overflow;
+    const availableWithoutControls=client+controlsSpace,overflow=size>availableWithoutControls+2,shouldHide=!overflow;
     shell.dataset.scrollAxis=current;previous.textContent=horizontal?'‹':'⌃';next.textContent=horizontal?'›':'⌄';previous.setAttribute('aria-label',previewUiText(horizontal?'왼쪽으로 이동':'위로 이동'));next.setAttribute('aria-label',previewUiText(horizontal?'오른쪽으로 이동':'아래로 이동'));
     shell.classList.toggle('has-scroll-steps',overflow);
     if(previous.hidden!==shouldHide)previous.hidden=next.hidden=shouldHide;
@@ -10122,6 +10121,8 @@ function restoreSecondaryHistoryEntry(file,value){
   const location=file.editHistoryLocations.get(value)||{};
   const start=Math.max(0,Math.min(value.length,Number(location.editorStart)||0)),end=Math.max(start,Math.min(value.length,Number(location.editorEnd)||start));
   els.secondaryEditor.setSelectionRange(start,end);els.secondaryEditor.scrollTop=Math.max(0,Number(location.editorTop)||0);
+  // Typing in the preview changes it without a render, so what was rendered last says nothing.
+  els.secondaryPreview._zzRenderText=null;
   if(documentSplitState.secondaryView!=='md')renderSecondaryPreview({defer:true});
   updateUndoRedoButtons();scheduleWorkspaceSave();
 }
@@ -10737,11 +10738,7 @@ async function saveCurrent(){
   if(!requireSavableDocument())return false;
   const secondary=documentSplitState.activePane==='secondary'&&documentSplitState.secondaryFile;
   if(!secondary)refreshEditorTocBlocks();
-  else if(documentSplitState.secondaryView!=='md'&&documentSplitState.secondaryTimer){
-    clearTimeout(documentSplitState.secondaryTimer);documentSplitState.secondaryTimer=0;
-    const source=previewSource(els.secondaryPreview,els.secondaryEditor.value);
-    secondary.text=source;els.secondaryEditor.value=source;commitSecondaryHistory(secondary);
-  }
+  else flushPreviewEdits(secondary);
   const file=secondary||state.files[state.active];
   const editor=secondary?els.secondaryEditor:els.editor;
   const name=file?.name||'document.md';
@@ -20089,20 +20086,12 @@ function showLinkDialog(initialText='',initialUrl='https://',editing=false,initi
     let style=initialStyle==='chip'?'chip':'standard';
     const wrap=document.createElement('div');
     wrap.className='modal-backdrop';
-    wrap.innerHTML=`<div class="modal-card link-dialog-card" role="dialog" aria-modal="true" aria-labelledby="link-dialog-title">
+    wrap.innerHTML=`<div class="modal-card link-dialog-card link-editor" role="dialog" aria-modal="true" aria-labelledby="link-dialog-title">
       <h3 id="link-dialog-title">${editing?'링크 수정':'링크 삽입'}</h3>
-      <div class="link-style-preview"><span>미리보기</span><div class="link-style-preview-box" data-link-style-preview></div></div>
-      <div class="link-dialog-fields">
-        <label>표시할 텍스트<input class="file-dialog-input" type="text" data-link-field="text" value="${htmlEsc(initialText)}" placeholder="비워두면 링크 주소를 표시"></label>
-        <label>링크 주소<input class="file-dialog-input" type="url" data-link-field="url" value="${htmlEsc(initialUrl||'https://')}" placeholder="https://example.com"></label>
-      </div>
-      <fieldset class="link-style-field">
-        <legend>표시 형식</legend>
-        <div class="link-style-options">
-          <button class="link-style-option${style==='standard'?' active':''}" type="button" data-link-style="standard" aria-pressed="${style==='standard'}"><strong>일반 링크</strong><small>기존 밑줄 링크</small></button>
-          <button class="link-style-option${style==='chip'?' active':''}" type="button" data-link-style="chip" aria-pressed="${style==='chip'}"><strong>출처 칩</strong><small>둥근 출처 표시</small></button>
-        </div>
-      </fieldset>
+      <div class="link-stage" data-link-style-preview></div>
+      <div class="link-modes" role="group" aria-label="표시 형식"><button type="button" data-link-style="standard" aria-pressed="${style==='standard'}">일반 링크</button><button type="button" data-link-style="chip" aria-pressed="${style==='chip'}">출처 칩</button></div>
+      <label><span>링크 주소</span><input type="url" data-link-field="url" value="${htmlEsc(initialUrl||'https://')}" placeholder="https://example.com" spellcheck="false"></label>
+      <label><span>표시할 텍스트</span><input type="text" data-link-field="text" value="${htmlEsc(initialText)}" placeholder="비워두면 링크 주소를 표시"></label>
       <div class="file-dialog-error" aria-live="polite"></div>
       <div class="modal-actions"><button class="tool" type="button" data-link-action="cancel">취소</button><button class="tool primary" type="button" data-link-action="insert">${editing?'수정':'삽입'}</button></div>
     </div>`;
@@ -20120,21 +20109,19 @@ function showLinkDialog(initialText='',initialUrl='https://',editing=false,initi
     const done=value=>{document.removeEventListener('keydown',onKey);wrap.remove();resolve(value)};
     const insert=()=>{
       const url=normalizedLinkUrl(urlInput.value);
-      if(!url){error.textContent='링크 주소를 입력해 주세요.';urlInput.focus();return}
+      if(!url||/^https?:\/\/$/i.test(url)){error.textContent='링크 주소를 입력해 주세요.';urlInput.focus();return}
       done({text:textInput.value.trim()||url,url,style});
     };
     const onKey=e=>{
       if(e.key==='Escape')done(null);
-      else if(e.key==='Enter'){e.preventDefault();insert()}
+      else if(e.key==='Enter'&&!e.isComposing&&!e.target.closest?.('button')){e.preventDefault();insert()}
     };
     wrap.querySelector('[data-link-action="cancel"]').onclick=()=>done(null);
     wrap.querySelector('[data-link-action="insert"]').onclick=insert;
     wrap.querySelectorAll('[data-link-style]').forEach(button=>button.onclick=()=>{
       style=button.dataset.linkStyle;
       wrap.querySelectorAll('[data-link-style]').forEach(item=>{
-        const active=item.dataset.linkStyle===style;
-        item.classList.toggle('active',active);
-        item.setAttribute('aria-pressed',String(active));
+        item.setAttribute('aria-pressed',String(item.dataset.linkStyle===style));
       });
       renderStylePreview();
     });
@@ -21014,16 +21001,14 @@ tableSizePanel.className='table-size-panel hidden';
 tableSizePanel.setAttribute('contenteditable','false');
 tableSizePanel.innerHTML=`
   <section class="table-mode-section" id="table-create-section">
-    <div class="table-size-head"><strong id="table-size-label">2 × 3</strong><span>행 × 열</span></div>
+    <form class="table-size-head" id="table-custom-form">
+      <label><input id="table-custom-rows" type="number" min="1" max="100" value="2" required><span>행</span></label>
+      <label><input id="table-custom-cols" type="number" min="1" max="100" value="3" required><span>열</span></label>
+      <button class="table-size-create" type="submit">만들기</button>
+    </form>
     <div class="table-size-grid" id="table-size-grid"></div>
     <div class="table-size-looks" id="table-size-looks" role="radiogroup" aria-label="표 서식"></div>
-    <button class="table-panel-link" id="table-custom-toggle" type="button" aria-expanded="false"><span>숫자로 직접 입력</span><i aria-hidden="true"></i></button>
-    <form class="table-custom-form hidden" id="table-custom-form">
-      <label>행<input id="table-custom-rows" type="number" min="1" max="100" value="2" required></label>
-      <label>열<input id="table-custom-cols" type="number" min="1" max="100" value="3" required></label>
-      <button class="table-custom-submit" type="submit">빈 표 만들기</button>
-    </form>
-    <button class="table-panel-link" type="button" data-table-mode="delimited"><span>붙여넣은 데이터로 표 만들기</span><i aria-hidden="true"></i></button>
+    <button class="table-panel-link" type="button" data-table-mode="delimited">붙여넣은 데이터로 표 만들기</button>
   </section>
   <section class="table-mode-section table-delimited" id="table-delimited-section" hidden>
     <button class="table-panel-back" type="button" data-table-mode="create"><i aria-hidden="true"></i><span>데이터로 표 만들기</span></button>
@@ -21055,6 +21040,9 @@ for(let row=1;row<=10;row++){
   }
 }
 const tableSizeCells=[...tableSizeGrid.querySelectorAll('.table-size-cell')];
+// The size typed at the top, which the grid falls back to when the pointer leaves it.
+let tableSizeTyped={rows:2,cols:3};
+function showTableSizeNumbers({rows,cols}){$('table-custom-rows').value=rows;$('table-custom-cols').value=cols}
 let tableSizePreviewFrame=0,tableSizePreviewPending={rows:2,cols:3},tableSizePreviewCurrent={rows:0,cols:0};
 function previewTableSize(rows=2,cols=3){
   tableSizePreviewPending={rows,cols};
@@ -21062,7 +21050,6 @@ function previewTableSize(rows=2,cols=3){
   tableSizePreviewFrame=requestAnimationFrame(()=>{
     tableSizePreviewFrame=0;
     const next=tableSizePreviewPending,previous=tableSizePreviewCurrent;
-    $('table-size-label').textContent=`${next.rows} × ${next.cols}`;
     tableSizeCells.forEach(cell=>{
       const row=Number(cell.dataset.row),col=Number(cell.dataset.col);
       const was=row<=previous.rows&&col<=previous.cols;
@@ -21444,7 +21431,7 @@ $('fmt-table-toggle').onclick=e=>{
     return;
   }
   previewTableSize();
-  $('table-custom-form').classList.add('hidden');$('table-custom-toggle').setAttribute('aria-expanded','false');
+  tableSizeTyped={rows:2,cols:3};showTableSizeNumbers(tableSizeTyped);
   tableSizeLook='';renderTableSizeLooks();
   setTablePanelMode('create');
   openPanel('table-size-panel','fmt-table-toggle');
@@ -21463,10 +21450,10 @@ $('table-size-looks').addEventListener('click',event=>{
 tableSizePanel.addEventListener('click',event=>{const button=event.target.closest('[data-table-mode]');if(button){event.stopPropagation();setTablePanelMode(button.dataset.tableMode)}});
 for(const type of ['pointerover','focusin'])tableSizeGrid.addEventListener(type,e=>{
   const cell=e.target.closest('.table-size-cell');if(!cell)return;
-  previewTableSize(Number(cell.dataset.row),Number(cell.dataset.col));
+  previewTableSize(Number(cell.dataset.row),Number(cell.dataset.col));showTableSizeNumbers({rows:cell.dataset.row,cols:cell.dataset.col});
   if(e.pointerType!=='touch')showTableSizeGhost(Number(cell.dataset.row),Number(cell.dataset.col));
 });
-tableSizeGrid.addEventListener('pointerleave',()=>{previewTableSize();hideTableSizeGhost()});
+tableSizeGrid.addEventListener('pointerleave',()=>{previewTableSize(tableSizeTyped.rows,tableSizeTyped.cols);showTableSizeNumbers(tableSizeTyped);hideTableSizeGhost()});
 tableSizeGrid.addEventListener('click',e=>{
   const cell=e.target.closest('.table-size-cell');
   if(!cell)return;
@@ -21475,12 +21462,11 @@ tableSizeGrid.addEventListener('click',e=>{
   const cols=Number(cell.dataset.col);
   insertRequestedTable(rows,cols);
 });
-$('table-custom-toggle').onclick=e=>{
-  e.stopPropagation();
-  const form=$('table-custom-form');
-  form.classList.toggle('hidden');$('table-custom-toggle').setAttribute('aria-expanded',String(!form.classList.contains('hidden')));
-  if(!form.classList.contains('hidden'))$('table-custom-rows').focus();
-};
+$('table-custom-form').addEventListener('input',()=>{
+  const read=id=>Math.max(1,Math.min(100,Math.round(Number($(id).value))||1));
+  tableSizeTyped={rows:read('table-custom-rows'),cols:read('table-custom-cols')};
+  previewTableSize(tableSizeTyped.rows,tableSizeTyped.cols);showTableSizeGhost(Math.min(40,tableSizeTyped.rows),Math.min(20,tableSizeTyped.cols));
+});
 $('table-custom-form').onsubmit=e=>{
   e.preventDefault();
   e.stopPropagation();
@@ -22583,6 +22569,7 @@ const EN_TEXT={
   '행 × 열':'Rows × columns','표 크기':'Table size','숫자로 직접 입력':'Enter numbers','붙여넣은 데이터로 표 만들기':'Create from pasted data',
   '아래에 새 줄':'New line below','커서가 줄 가운데 있어도 그 줄을 나누지 않고 아래에 새 줄 추가':'Add a line below without splitting the current line, wherever the cursor is','찾기, 줄 추가와 실행 취소·다시 실행':'Find, add lines, undo and redo','연도':'Year','연도 늘리기':'Next year','연도 줄이기':'Previous year',
   '삽입 방식':'How to insert','켜면 저장한 서식을 고를 때 그 서식의 행·열 수로 바뀝니다.\n끄면 지금 정한 행·열 수를 그대로 둡니다.':'On: choosing a saved style also sets its rows and columns.\nOff: the rows and columns you set stay as they are.',
+  '이 모습으로 되돌렸습니다.':'Restored this version.','이전에 열었던 문서':'Previously open:','되돌아올 내용':'Will return:','없어질 내용':'Will be removed:','지금과 내용이 같습니다.':'Same content as now.','되돌리기 전':'Before restoring','쓰는 동안 5분마다, 저장할 때마다 기록합니다. 최근 30개까지 남습니다.':'Recorded every 5 minutes while you write and each time you save. The latest 30 are kept.',
   '옵션 분류':'Option categories','글쓰기':'Writing','화면':'Display','도구':'Tools','Markdown 창':'Markdown pane','누른 자리에서 바로 다음 줄로 넘어갑니다.':'Moves to the next line right where you press it.','미리보기에서 Markdown 쓰기':'Write Markdown in the preview','문법을 입력하면 바로 서식이 됩니다.':'What you type turns into formatting right away.','주소를 링크로 바꾸기':'Turn addresses into links','붙여넣은 주소를 누를 수 있게 만듭니다.':'Makes a pasted address clickable.','기호 안 공백 정리':'Tidy spaces inside symbols','잘못 들어간 공백 때문에 서식이 깨지지 않습니다.':'Stray spaces no longer break your formatting.','목록으로 바꿀 때 서식 확인':'Check formatting before making a list','색상이나 강조가 있으면 먼저 물어봅니다.':'Asks first when there is color or emphasis.','제목 1과 제목 2 아래에 선을 긋습니다.':'Draws a line below headings 1 and 2.','제목별 접기':'Fold by headings','다음 같은 단계 제목까지 접습니다.':'Folds up to the next heading of the same level.','구분선별 접기':'Fold by dividers','다음 구분선까지 접습니다.':'Folds up to the next divider.','글자색 보정':'Adjust text colors','배경에 묻히는 글자색을 읽기 쉽게 바꿉니다.':'Makes text that blends into the background readable.','행 번호':'Line numbers','줄 왼쪽에 번호를 붙입니다.':'Numbers each line on the left.','긴 줄 줄바꿈':'Wrap long lines','가로로 밀지 않아도 한눈에 보입니다.':'See it all without scrolling sideways.','미리보기 자리':'Preview position','Markdown 창의 어느 쪽에 둘까요?':'Which side of the Markdown pane?','함께 스크롤':'Scroll together','한쪽을 내리면 같은 내용을 따라갑니다.':'The other side follows to the same content.','선택한 곳 표시':'Show what you select','고른 글을 반대쪽에서도 찾아 줍니다.':'Finds the selected text on the other side too.','다른 문서를 옆에 두고 함께 편집합니다.':'Edit another document side by side.','한쪽을 내린 만큼 다른 쪽도 움직입니다.':'The other document moves by the same distance.','각 문서 안에서 어디에 둘까요?':'Where inside each document?','위':'Top','아래':'Bottom','문장에 마우스를 올려 원문을 고칩니다.':'Rest the pointer on a sentence to edit its source.','표 머리글에서 행을 거르거나 정렬합니다.':'Filter or sort rows from the table header.','문서의 #태그를 모아 바로 이동합니다.':'Gathers the #tags in a document and jumps to them.',
   '달력 설정':'Calendar','장 단위로 나누기':'Split into pages','넘치는 내용을 다음 장으로 옮깁니다. PDF도 같게 나뉩니다. 1단에서 사용할 수 있습니다.':'Moves overflowing content to the next page. The PDF breaks at the same places. Works with one column.','한 장에 다 들어가지 않는 문단, 이미지, 표의 행을 다음 장으로 옮깁니다.':'Moves paragraphs, images and table rows that do not fit to the next page.','장 나누기 버튼 표시':'Show page break button','장 나누기 모드 사용 중':'Page break mode is on','종료':'Turn off','나눌 문단 사이에 마우스를 올리세요.':'Point between the paragraphs to split.','나눌 문단 사이를 누르세요.':'Tap between the paragraphs to split.','보기나 분할 화면에서 나눌 수 있습니다.':'Pages can be split in Preview or Split view.','문단 사이에 마우스를 올리면 버튼이 나타납니다.':'Shows a button when you point between paragraphs.','문단 사이를 누르면 버튼이 나타납니다.':'Shows a button when you tap between paragraphs.','버튼을 누르면 그 아래 내용이 새 장에서 시작합니다. 나눈 자리에 다시 마우스를 올리면 해제할 수 있습니다.':'Click the button to start a new page there. Point at the break again to remove it.','나누기 해제':'Remove break','페이지 보기 전환':'Toggle page view','종이 모양 페이지 보기를 켜거나 끄기':'Turn paper page view on or off','용지 방향 전환':'Toggle orientation','선택한 문서의 세로·가로 방향 바꾸기':'Switch the selected document between portrait and landscape','장 나누기':'Page break','편집 화면에서 현재 위치 아래에 장 나누기 삽입':'Insert a page break below the current line','페이지':'Page','페이지 보기와 장 나누기':'Page view and page breaks','구분선':'Dividers','한 문서':'Single document','두 문서':'Two documents',
   '데이터 앞의 빈 행·열까지 A1부터 보여줍니다. 삽입할 범위는 바뀌지 않습니다.':'Show empty rows and columns before the data, starting at A1. The inserted range does not change.','끔':'Off','켬':'On',
@@ -25124,7 +25111,7 @@ $('clear-text-color').onclick=e=>{
 $('clear-bg-color').onclick=e=>{e.preventDefault();e.stopPropagation();applyPickedColor('bg','');closeAllPanels()};
 
 const ZZ_DB_NAME='zz-md-workspace',ZZ_DB_VERSION=2,ZZ_EMERGENCY_WORKSPACE_KEY='zz-md-emergency-workspace-v1';
-let zzDbPromise=null,autosaveTimer=0,autosaveIdle=0,emergencySaveTimer=0,emergencySaveStartedAt=0,lastVersionFileKey='',lastVersionText=null,retainedRecoverySnapshot=null,lastWorkspaceAssetsSignature=null;
+let zzDbPromise=null,autosaveTimer=0,autosaveIdle=0,emergencySaveTimer=0,emergencySaveStartedAt=0,retainedRecoverySnapshot=null,lastWorkspaceAssetsSignature=null;
 let workspaceSaveInFlight=null,queuedWorkspaceSnapshot=null;
 const CUSTOM_FONT_ENABLED_KEY='md-custom-font-enabled',CUSTOM_FONT_ACTIVE_KEY='md-custom-font-active';
 let customFontEnabled=savedOption(CUSTOM_FONT_ENABLED_KEY,false),customFonts=[],customFontsLoaded=false;
@@ -25410,15 +25397,7 @@ function scheduleWorkspaceSave(){
   autosaveIdle=0;
   const save=async()=>{
     await saveWorkspaceSession();
-    const file=state.files[state.active];
-    if(!file)return;
-    const fileKey=file.path||file.name||'';
-    // Avoid allocating a second document-sized `${path}:${text}` string on
-    // every autosave. Strings are immutable, so key + text comparisons retain
-    // the same collision-free change detection without copying the content.
-    if(fileKey===lastVersionFileKey&&file.text===lastVersionText)return;
-    lastVersionFileKey=fileKey;lastVersionText=file.text;
-    await saveVersionSnapshot('자동 기록');
+    for(const file of new Set([state.files[state.active],documentSplitState.secondaryFile]))await saveVersionSnapshotForFile(file);
   };
   autosaveTimer=setTimeout(()=>{
     autosaveTimer=0;
@@ -25433,12 +25412,25 @@ async function saveVersionSnapshot(reason='자동 기록'){
   const file=state.files[state.active];
   return saveVersionSnapshotForFile(file,reason);
 }
+// While writing goes on, one automatic version stands for each stretch of this
+// length. The document as it was opened, saved or about to be restored is kept.
+const VERSION_STRETCH=5*60*1000,recordedVersionText=new WeakMap();
 async function saveVersionSnapshotForFile(file,reason='자동 기록'){
   if(!file)return;
-  const key=file.path||file.name;
-  const versions=await zzStoreGet('versions',key)||[];
-  if(versions[0]?.text===file.text)return;
-  versions.unshift({time:Date.now(),reason,text:file.text,name:file.name});
+  const automatic=reason==='자동 기록',text=file.text,opened=!recordedVersionText.has(file);
+  // Strings are immutable, so comparing them needs no copy of the document.
+  if(automatic&&recordedVersionText.get(file)===text)return;
+  recordedVersionText.set(file,text);
+  const key=file.path||file.name,now=Date.now();
+  const versions=await zzStoreGet('versions',key)||[],last=versions[0],stretch=automatic&&!opened;
+  if(last?.text===text){
+    if(stretch||!last.stretch)return;
+    delete last.stretch;
+  }else{
+    const version={time:now,reason,text,name:file.name};
+    if(stretch&&last?.stretch&&now-last.stretch<VERSION_STRETCH&&text.length>last.text.length*.8)versions[0]={...version,stretch:last.stretch};
+    else versions.unshift(stretch?{...version,stretch:now}:version);
+  }
   await zzStorePut('versions',key,versions.slice(0,30));
 }
 function applyWorkspaceSnapshot(snapshot){
@@ -25466,7 +25458,6 @@ function applyWorkspaceSnapshot(snapshot){
   loadPrimaryHistoryState(state.files[state.active]);
   state.savedText=state.files[state.active]?.savedText||'';
   state.dirty=els.editor.value!==state.savedText;
-  lastVersionFileKey='';lastVersionText=null;
   setMode('edit',false);
   renderAll({deferPreview:true,visibleOnly:true});
   restoreFileViewState(state.files[state.active]);
@@ -25490,10 +25481,22 @@ function documentPaper(text,limit=0){
   let shown=source;
   if(limit&&source.length>limit){const cut=source.lastIndexOf('\n',limit);shown=source.slice(0,cut>limit*.5?cut:limit)}
   page.className='doc-paper preview';
-  page.innerHTML=markdownHtml(shown);
+  page.innerHTML=markdownHtml(normalizeTableSourceForPreview(shown));
   page.querySelectorAll('[contenteditable],[tabindex],a,input,button,select,textarea').forEach(node=>{node.removeAttribute('contenteditable');node.tabIndex=-1});
   page.inert=!!limit;
   return page;
+}
+// The document as the preview draws it, in the colours of the current theme.
+function documentSheet(text,limit=0){
+  const page=documentPaper(text,limit);
+  page.classList.replace('doc-paper','version-sheet');
+  return page;
+}
+function finishDocumentSheet(page){
+  normalizeTableCellInlineBlocks(page);
+  if(colorCorrectEnabled)fixSpanColors(page);
+  decorateCodeBlocks(page);runHighlight(page);runMermaid(page);
+  page.querySelectorAll('button').forEach(button=>button.tabIndex=-1);
 }
 let workspaceRecovered=false;
 function readPreviousWorkspace(){return zzStoreGet('session','previous').catch(()=>null)}
@@ -25515,17 +25518,40 @@ async function restoreWorkspaceFrom(snapshot){
     await waitForActivePreviewRender();
   }finally{finishBusy()}
 }
+// Typing in the preview reaches the source a moment later; do it now.
+function flushPreviewEdits(secondary){
+  if(!secondary){if(previewSyncTimer||previewSyncIdle)syncFromPreview();return}
+  if(documentSplitState.secondaryView==='md'||!documentSplitState.secondaryTimer)return;
+  clearTimeout(documentSplitState.secondaryTimer);documentSplitState.secondaryTimer=0;
+  const source=previewSource(els.secondaryPreview,els.secondaryEditor.value);
+  secondary.text=source;els.secondaryEditor.value=source;commitSecondaryHistory(secondary);
+}
+async function replaceDocumentText(file,text){
+  if(file===documentSplitState.secondaryFile){commitSecondaryHistory(file);restoreSecondaryHistoryEntry(file,text);commitSecondaryHistory(file);return}
+  pushHistory(true);
+  await new Promise(resolve=>restoreEditor(text,{onRendered:resolve}));
+  pushHistory(true);
+}
+function showVersionRestored(when,undo){
+  hideRecoveryToast();
+  const toast=document.createElement('aside');toast.className='recovery-toast is-notice';toast.setAttribute('role','status');
+  toast.innerHTML=`<div class="recovery-text"><strong>${htmlEsc(when)}</strong><small>이 모습으로 되돌렸습니다.</small></div><button class="recovery-continue" type="button">취소</button>`;
+  toast.querySelector('button').onclick=()=>{hideRecoveryToast();undo()};
+  recoveryToast=toast;document.body.appendChild(toast);
+  setTimeout(()=>{if(recoveryToast===toast)hideRecoveryToast()},8000);
+}
 async function showVersionHistory(){
-  const file=state.files[state.active];
-  const storedSnapshot=await readDurableWorkspaceSnapshot(),emergencySnapshot=readEmergencyWorkspace();
-  const durableSnapshot=recoveryWorkspaceSnapshot(storedSnapshot,emergencySnapshot);
-  const snapshot=[durableSnapshot,retainedRecoverySnapshot].filter(item=>item?.files?.length).sort((a,b)=>(b.savedAt||0)-(a.savedAt||0))[0]||null;
+  const secondary=documentSplitState.activePane==='secondary'&&documentSplitState.secondaryFile,file=secondary||state.files[state.active];
+  flushPreviewEdits(secondary);
+  // The newest snapshot is this very session while documents are open, so
+  // restoring it would change nothing. Only earlier work is offered.
+  const snapshot=retainedRecoverySnapshot||(state.files.length?null:recoveryWorkspaceSnapshot(await readDurableWorkspaceSnapshot(),readEmergencyWorkspace()));
   const versions=file?await zzStoreGet('versions',file.path||file.name)||[]:[];
   const previous=await readPreviousWorkspace(),locale=uiLocale();
   const workspaces=[snapshot,previous].filter((item,index,list)=>item?.files?.length&&list.findIndex(other=>other?.savedAt===item.savedAt)===index);
   document.querySelector('.version-stage')?.remove();
   // Oldest first, and the document as it is now at the end.
-  const items=[...versions].reverse(),now=file?(state.active>=0&&els.editor.value||file.text||''):'';
+  const items=[...versions].reverse(),now=file?String((secondary?els.secondaryEditor:els.editor).value??''):'';
   while(items.length&&items[items.length-1].text===now)items.pop();
   if(file)items.push({time:Date.now(),text:now,current:true});
   const time=(value,options)=>new Date(value).toLocaleString(locale,options);
@@ -25539,20 +25565,27 @@ async function showVersionHistory(){
     <footer>
       ${items.length>1?`<div class="version-scrub" role="slider" tabindex="0" aria-label="버전 기록" aria-valuemin="1" aria-valuemax="${items.length}">${items.map((item,index)=>`<i style="--h:${Math.round(8+26*Math.sqrt((index?steps[index]:most)/most))}px"></i>`).join('')}</div>
       <div class="version-scale"><span>${htmlEsc(time(items[0].time,day))}</span><b></b><span>지금</span></div>`:''}
-      ${workspaces.map((item,index)=>`<div class="version-workspace"><span><b>${htmlEsc(time(item.savedAt,{...day,...clock}))}</b><small>자동 복구본 · 문서 ${item.files.length}개</small></span><button class="version-button" type="button" data-recover-workspace="${index}">전체 복원</button></div>`).join('')}
+      ${file?'<p class="version-basis">쓰는 동안 5분마다, 저장할 때마다 기록합니다. 최근 30개까지 남습니다.</p>':''}
+      ${workspaces.map((item,index)=>`<div class="version-workspace"><span><b>${htmlEsc(time(item.savedAt,{...day,...clock}))}</b><small><span>이전에 열었던 문서</span> <span class="user-content" translate="no">${htmlEsc(item.files.map(entry=>documentPaneFileName(entry)).join(', '))}</span></small></span><button class="version-button" type="button" data-recover-workspace="${index}">전체 복원</button></div>`).join('')}
     </footer>
   </section>`;
   const viewer=wrap.firstElementChild,stage=wrap.querySelector('.version-pages'),scrub=wrap.querySelector('.version-scrub'),scale=wrap.querySelector('.version-scale');
   const units='h1,h2,h3,h4,h5,h6,p,li,tr,pre',textOf=node=>node.textContent.replace(/\s+/g,' ').trim();
   let selected=-1,settleTimer=0,currentUnits=null;
+  // The smallest pieces that carry text: a paragraph, a list item, a table row.
+  const pieces=page=>[...page.querySelectorAll(units)].map(node=>({node,text:textOf(node)})).filter(piece=>piece.text&&!piece.node.querySelector(units));
+  const shownWidth=(secondary?els.secondaryPreview:els.preview).clientWidth||720;
   const pages=new Map();
   const close=()=>{document.removeEventListener('keydown',onKey,true);clearTimeout(settleTimer);wrap.classList.add('is-leaving');setTimeout(()=>wrap.remove(),reducedMotion.matches?0:200)};
   const pageAt=index=>{
     if(pages.has(index))return pages.get(index);
     const frame=document.createElement('div');frame.className='version-page';frame.dataset.page=index;
-    frame.append(documentPaper(items[index].text,4000));
+    const sheet=documentSheet(items[index].text,4000);frame.append(sheet);
     frame.onclick=()=>{if(Number(frame.dataset.page)!==selected)select(index)};
-    pages.set(index,frame);stage.append(frame);frame.getBoundingClientRect();
+    pages.set(index,frame);stage.append(frame);
+    // Lines break where they do in the document, as far as they stay readable.
+    frame.style.setProperty('--sheet-zoom',Math.max(.72,Math.min(1,frame.clientWidth/shownWidth)));
+    finishDocumentSheet(sheet);
     return frame;
   };
   // The page in the middle shows the whole document and marks what differs from now.
@@ -25560,14 +25593,22 @@ async function showVersionHistory(){
     const frame=pages.get(selected);
     if(!frame||frame.dataset.full)return;
     frame.dataset.full='1';
-    const paper=documentPaper(items[selected].text);
+    const paper=documentSheet(items[selected].text);
     if(!items[selected].current){
-      currentUnits||=new Set([...documentPaper(now).querySelectorAll(units)].map(textOf));
-      paper.querySelectorAll(units).forEach(node=>{const text=textOf(node);if(text&&!currentUnits.has(text)&&!node.querySelector(units))node.classList.add('is-different')});
+      currentUnits||=pieces(documentSheet(now)).map(piece=>piece.text);
+      const known=new Set(currentUnits),there=pieces(paper),returning=there.filter(piece=>!known.has(piece.text));
+      const kept=new Set(there.map(piece=>piece.text)),leaving=currentUnits.filter(text=>!kept.has(text)).length;
+      returning.forEach(piece=>piece.node.classList.add('is-different'));
+      items[selected].change=[returning.length,leaving];describe();
     }
-    frame.replaceChildren(paper);
+    frame.replaceChildren(paper);finishDocumentSheet(paper);
     const first=paper.querySelector('.is-different');
     if(first)frame.scrollTop=Math.max(0,first.getBoundingClientRect().top-frame.getBoundingClientRect().top-frame.clientHeight/3);
+  };
+  const describe=()=>{
+    const item=items[selected],[returning,leaving]=item.change||[];
+    const parts=item.current?['지금 보고 있는 문서입니다.']:[item.reason||'',...(item.change&&!returning&&!leaving?['지금과 내용이 같습니다.']:[])];
+    wrap.querySelector('header p').innerHTML=`<span class="user-content" translate="no">${htmlEsc(documentPaneFileName(file))}</span>${parts.filter(Boolean).map(part=>`<span>${htmlEsc(part)}</span>`).join('')}${returning?`<span class="is-returning"><span>되돌아올 내용</span> ${returning}</span>`:''}${leaving?`<span class="is-leaving"><span>없어질 내용</span> ${leaving}</span>`:''}`;
   };
   const select=index=>{
     const next=Math.max(0,Math.min(items.length-1,index));
@@ -25581,7 +25622,7 @@ async function showVersionHistory(){
       frame.style.setProperty('--offset',Math.max(-2,Math.min(2,offset)));frame.classList.toggle('is-selected',!offset);
     });
     wrap.querySelector('header h3').textContent=item.current?'지금':time(item.time,{...day,...clock});
-    wrap.querySelector('header p').textContent=item.current?'지금 보고 있는 문서입니다.':`${previewUiText(item.reason||'')} · ${previewUiText(`${item.text.length.toLocaleString(locale)}자`)} · ${previewUiText('표시된 곳이 지금과 다릅니다.')}`;
+    describe();
     wrap.querySelector('[data-restore-version]').disabled=!!item.current;
     [...scrub.children].forEach((bar,at)=>bar.classList.toggle('is-selected',at===selected));
     scrub.setAttribute('aria-valuenow',selected+1);scrub.setAttribute('aria-valuetext',time(item.time,{...day,...clock}));
@@ -25595,9 +25636,13 @@ async function showVersionHistory(){
   const restore=async()=>{
     const version=items[selected];if(!version||version.current)return;
     pages.get(selected)?.classList.add('is-restoring');close();
+    await saveVersionSnapshotForFile(file,'되돌리기 전');
     const finishBusy=beginBusyNotice(uiLanguage!=='ko'?localized('Restoring document…'):'문서를 복원하는 중…');
     await waitForBusyNoticePaint();
-    try{await new Promise(resolve=>restoreEditor(version.text,{onRendered:resolve}))}finally{finishBusy()}
+    // The restored text opens a new stretch, so what is written next cannot replace it.
+    const put=async text=>{await replaceDocumentText(file,text);recordedVersionText.delete(file);await saveVersionSnapshotForFile(file)};
+    try{await put(version.text)}finally{finishBusy()}
+    showVersionRestored(time(version.time,{...day,...clock}),()=>put(now));
   };
   const onKey=event=>{
     if(event.key==='Escape'){event.preventDefault();event.stopPropagation();close();return}
