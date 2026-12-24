@@ -1906,5 +1906,14 @@
 "{0}: {1} auto-saved document(s) available.":"{0}: 自動保存された文書が {1} 件あります。",
 "| Heading 1 | Heading 2 | Heading 3 |\n| --- | --- | --- |\n| Content | Content | Content |":"| 見出し1 | 見出し2 | 見出し3 |\n| --- | --- | --- |\n| 内容 | 内容 | 内容 |",
 "· saved documents:":"· 保存した文書:",
-"“Important”":"「重要」"
+"“Important”":"「重要」",
+"Column divider":"段の区切り線",
+"Line":"線",
+"Dashes":"破線",
+"Dots":"点線",
+"Double":"二重線",
+"Thickness":"太さ",
+"Line color":"線の色",
+"Default color":"標準の色",
+"Draws a line between columns. Available with two or more columns.":"段の間に線を引きます。2段以上で使えます。"
 }

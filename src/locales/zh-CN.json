@@ -1906,5 +1906,14 @@
 "{0}: {1} auto-saved document(s) available.":"{0}: 有 {1} 个自动保存的文档可用。",
 "| Heading 1 | Heading 2 | Heading 3 |\n| --- | --- | --- |\n| Content | Content | Content |":"| 标题 1 | 标题 2 | 标题 3 |\n| --- | --- | --- |\n| 内容 | 内容 | 内容 |",
 "· saved documents:":"· 已保存的文档：",
-"“Important”":"“重要”"
+"“Important”":"“重要”",
+"Column divider":"分栏线",
+"Line":"实线",
+"Dashes":"虚线",
+"Dots":"圆点",
+"Double":"双线",
+"Thickness":"粗细",
+"Line color":"线条颜色",
+"Default color":"默认颜色",
+"Draws a line between columns. Available with two or more columns.":"在分栏之间画线。两栏及以上时可用。"
 }

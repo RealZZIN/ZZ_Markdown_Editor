@@ -1906,5 +1906,14 @@
 "{0}: {1} auto-saved document(s) available.":"{0}: {1} automatisch [gespeichertes Dokument|gespeicherte Dokumente] verfügbar.",
 "| Heading 1 | Heading 2 | Heading 3 |\n| --- | --- | --- |\n| Content | Content | Content |":"| Überschrift 1 | Überschrift 2 | Überschrift 3 |\n| --- | --- | --- |\n| Inhalt | Inhalt | Inhalt |",
 "· saved documents:":"· gespeicherte Dokumente:",
-"“Important”":"„Wichtig“"
+"“Important”":"„Wichtig“",
+"Column divider":"Spaltenlinie",
+"Line":"Linie",
+"Dashes":"Striche",
+"Dots":"Punkte",
+"Double":"Doppelt",
+"Thickness":"Stärke",
+"Line color":"Linienfarbe",
+"Default color":"Standardfarbe",
+"Draws a line between columns. Available with two or more columns.":"Zieht eine Linie zwischen den Spalten. Ab zwei Spalten verfügbar."
 }

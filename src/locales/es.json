@@ -1906,5 +1906,14 @@
 "{0}: {1} auto-saved document(s) available.":"{0}: {1} [documento guardado automáticamente|documentos guardados automáticamente].",
 "| Heading 1 | Heading 2 | Heading 3 |\n| --- | --- | --- |\n| Content | Content | Content |":"| Título 1 | Título 2 | Título 3 |\n| --- | --- | --- |\n| Contenido | Contenido | Contenido |",
 "· saved documents:":"· documentos guardados:",
-"“Important”":"«Importante»"
+"“Important”":"«Importante»",
+"Column divider":"Separador de columnas",
+"Line":"Línea",
+"Dashes":"Guiones",
+"Dots":"Puntos",
+"Double":"Doble",
+"Thickness":"Grosor",
+"Line color":"Color de línea",
+"Default color":"Color predeterminado",
+"Draws a line between columns. Available with two or more columns.":"Traza una línea entre las columnas. Disponible con dos o más columnas."
 }

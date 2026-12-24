@@ -1906,5 +1906,14 @@
 "{0}: {1} auto-saved document(s) available.":"{0}: otomatik kaydedilmiş {1} belge var.",
 "| Heading 1 | Heading 2 | Heading 3 |\n| --- | --- | --- |\n| Content | Content | Content |":"| Başlık 1 | Başlık 2 | Başlık 3 |\n| --- | --- | --- |\n| İçerik | İçerik | İçerik |",
 "· saved documents:":"· kayıtlı belgeler:",
-"“Important”":"“Önemli”"
+"“Important”":"“Önemli”",
+"Column divider":"Sütun çizgisi",
+"Line":"Çizgi",
+"Dashes":"Kesikli",
+"Dots":"Noktalı",
+"Double":"Çift",
+"Thickness":"Kalınlık",
+"Line color":"Çizgi rengi",
+"Default color":"Varsayılan renk",
+"Draws a line between columns. Available with two or more columns.":"Sütunların arasına çizgi çeker. İki veya daha fazla sütunda kullanılabilir."
 }

@@ -1906,5 +1906,14 @@
 "{0}: {1} auto-saved document(s) available.":"{0}: 有 {1} 個自動儲存的文件可用。",
 "| Heading 1 | Heading 2 | Heading 3 |\n| --- | --- | --- |\n| Content | Content | Content |":"| 標題 1 | 標題 2 | 標題 3 |\n| --- | --- | --- |\n| 內容 | 內容 | 內容 |",
 "· saved documents:":"· 已儲存的文件：",
-"“Important”":"「重要」"
+"“Important”":"「重要」",
+"Column divider":"分欄線",
+"Line":"實線",
+"Dashes":"虛線",
+"Dots":"圓點",
+"Double":"雙線",
+"Thickness":"粗細",
+"Line color":"線條顏色",
+"Default color":"預設顏色",
+"Draws a line between columns. Available with two or more columns.":"在分欄之間畫線。兩欄以上時可用。"
 }

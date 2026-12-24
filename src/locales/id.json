@@ -1906,5 +1906,14 @@
 "{0}: {1} auto-saved document(s) available.":"{0}: tersedia {1} dokumen yang disimpan otomatis.",
 "| Heading 1 | Heading 2 | Heading 3 |\n| --- | --- | --- |\n| Content | Content | Content |":"| Judul 1 | Judul 2 | Judul 3 |\n| --- | --- | --- |\n| Isi | Isi | Isi |",
 "· saved documents:":"· dokumen tersimpan:",
-"“Important”":"“Penting”"
+"“Important”":"“Penting”",
+"Column divider":"Garis pemisah kolom",
+"Line":"Garis",
+"Dashes":"Putus-putus",
+"Dots":"Titik",
+"Double":"Ganda",
+"Thickness":"Ketebalan",
+"Line color":"Warna garis",
+"Default color":"Warna bawaan",
+"Draws a line between columns. Available with two or more columns.":"Menarik garis di antara kolom. Tersedia mulai dari dua kolom."
 }

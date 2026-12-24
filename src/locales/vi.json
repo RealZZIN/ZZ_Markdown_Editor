@@ -1906,5 +1906,14 @@
 "{0}: {1} auto-saved document(s) available.":"{0}: có {1} tài liệu được tự động lưu.",
 "| Heading 1 | Heading 2 | Heading 3 |\n| --- | --- | --- |\n| Content | Content | Content |":"| Tiêu đề 1 | Tiêu đề 2 | Tiêu đề 3 |\n| --- | --- | --- |\n| Nội dung | Nội dung | Nội dung |",
 "· saved documents:":"· tài liệu đã lưu:",
-"“Important”":"“Quan trọng”"
+"“Important”":"“Quan trọng”",
+"Column divider":"Đường ngăn cột",
+"Line":"Nét liền",
+"Dashes":"Nét đứt",
+"Dots":"Chấm",
+"Double":"Nét đôi",
+"Thickness":"Độ dày",
+"Line color":"Màu đường",
+"Default color":"Màu mặc định",
+"Draws a line between columns. Available with two or more columns.":"Kẻ đường giữa các cột. Dùng được khi có từ hai cột trở lên."
 }
