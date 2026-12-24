@@ -6886,7 +6886,7 @@ function applyDocumentFolding(root){
     const headingLevels=new Map(headings.map(item=>[item.element,item.level]));
     headings.forEach(({element:heading,level},index)=>{
       const headingLabel=heading.textContent.replace(/^\s*#{1,6}\s+/,'').trim()||'제목',toggle=makeDocumentFoldButton(`${headingLabel} 내용 접기 또는 펼치기`);
-      addFold(toggle,'heading',heading,next=>headingLevels.get(next)<=level||next.classList.contains('zz-page-break'),headingState,`h:${index}`,()=>heading.prepend(toggle));
+      addFold(toggle,'heading',heading,next=>headingLevels.get(next)<=level,headingState,`h:${index}`,()=>heading.prepend(toggle));
     });
   }
   if(!folds.length)return;
