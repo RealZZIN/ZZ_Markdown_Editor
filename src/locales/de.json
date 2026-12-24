@@ -1496,6 +1496,7 @@
 "Sets":"Mengen",
 "Sets the space between the paper edge and the content. The PDF uses the same margins.":"Legt den Abstand zwischen Papierrand und Inhalt fest. Die PDF verwendet dieselben Ränder.",
 "Settings":"Einstellungen",
+"Settings backup file help":"Hilfe zur Sicherungsdatei der Einstellungen",
 "Settings categories":"Einstellungskategorien",
 "Settings preview":"Einstellungsvorschau",
 "Shared notice":"Allgemeiner Hinweis",

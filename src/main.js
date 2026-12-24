@@ -21251,7 +21251,7 @@ const acPanelHtml=`
 <div id="ac-panel" class="ac-panel hidden" role="dialog" aria-label="옵션">
   <div class="ac-panel-head">
     <nav class="ac-tabs" aria-label="옵션 분류"><button type="button" data-option-tab="write">글쓰기</button><button type="button" data-option-tab="view">화면</button><button type="button" data-option-tab="split">분할</button><button type="button" data-option-tab="tools">도구</button></nav>
-    <label class="ac-search"><input type="search" id="option-search" placeholder="기능 찾기" autocomplete="off" aria-label="기능 찾기"></label>
+    <label class="ac-search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"></circle><path d="m16 16 4 4"></path></svg><input type="search" id="option-search" placeholder="기능 찾기" autocomplete="off" aria-label="기능 찾기"></label>
   </div>
   <div class="ac-main">
   <section class="ac-group" data-option-group="write" hidden>
@@ -22300,7 +22300,7 @@ const EN_TEXT={
   '가이드 다시 보기':'View guides again','목록에서 다시 볼 가이드를 선택합니다.':'Choose a guide to view again.',
   '단축키':'Shortcuts','단축키 설정':'Shortcut settings','17개 명령의 단축키를 확인하고 변경합니다.':'Review and change shortcuts for 17 commands.',
   '편집 설정':'Editor settings','작성·보기·분할 옵션':'Writing, view, and split options','작성 보정, 화면 표시와 분할 편집 기능을 설정합니다.':'Configure writing assistance, editor display, and split editing.',
-  '테마':'Theme','자동 변환':'Automatic conversion','용지 설정 펼치기':'Expand paper settings','화면 테마':'Display theme','유리 글라스 효과':'Glass effect','창과 메뉴에 반투명 블러와 은은한 테두리를 적용합니다.':'Apply translucent blur and subtle borders to windows and menus.',
+  '테마':'Theme','자동 변환':'Automatic conversion','설정 백업 파일 도움말':'Settings backup file help','용지 설정 펼치기':'Expand paper settings','화면 테마':'Display theme','유리 글라스 효과':'Glass effect','창과 메뉴에 반투명 블러와 은은한 테두리를 적용합니다.':'Apply translucent blur and subtle borders to windows and menus.',
   '라이트':'Light','다크':'Dark','사용자 지정':'Custom','화면에 사용할 테마를 선택하세요.':'Choose a theme for the interface.',
   '사용자 지정 테마 편집':'Edit custom theme','배경색과 글자색을 직접 설정합니다.':'Set the background and text colors manually.',
   '언어':'Language','화면에 표시할 언어를 선택합니다.':'Choose the language used in the interface.','한국어':'한국어','영어':'English','프로그램 정보':'About','Markdown 작업을 더 빠르고 간결하게.':'A faster, simpler way to work with Markdown.','작성·미리보기부터 변환·병합까지 한곳에서 처리하세요.':'Write, preview, convert, and merge—all in one place.','GitHub 저장소로 이동':'Open GitHub repository',
@@ -22959,28 +22959,29 @@ function replaySelectedGuide(target){
   if(target==='home'){setMode(state.mode,true);scheduleModeGuideWelcome('home',true);return}
   setMode(target,false);scheduleModeGuideWelcome(target,true);
 }
-function showGuideReplayPicker(){
+function showGuideReplayPicker(back){
   document.querySelector('.guide-replay-picker')?.remove();
   const wrap=document.createElement('div');wrap.className='modal-backdrop guide-replay-picker';
-  wrap.innerHTML=`<div class="modal-card guide-replay-card" role="dialog" aria-modal="true" aria-labelledby="guide-replay-title">
-    <div class="guide-replay-head"><div><h3 id="guide-replay-title">다시 볼 가이드 선택</h3><p>확인하고 싶은 화면이나 기능을 선택하세요.</p></div><button type="button" data-guide-picker-close aria-label="닫기">×</button></div>
+  wrap.innerHTML=`<div class="modal-card guide-replay-card" tabindex="-1" role="dialog" aria-modal="true" aria-labelledby="guide-replay-title">
+    <header class="app-settings-head"><h3 id="guide-replay-title">다시 볼 가이드 선택</h3><button type="button" data-guide-picker-close aria-label="닫기">×</button></header>
     <div class="guide-replay-list">
-      <button type="button" data-guide-target="home"><span><b>홈 화면</b><small>공통 도구와 작업 시작 방법</small></span><i>→</i></button>
-      <button type="button" data-guide-target="edit"><span><b>편집</b><small>보기 방식, 서식 도구와 편집 영역</small></span><i>→</i></button>
-      <button type="button" data-guide-target="convert"><span><b>변환</b><small>변환 방식, 문서 선택과 결과 확인</small></span><i>→</i></button>
-      <button type="button" data-guide-target="merge"><span><b>병합</b><small>미니 프리뷰, 문서 선택과 병합 결과</small></span><i>→</i></button>
+      <p class="ac-subhead">확인하고 싶은 화면이나 기능을 선택하세요.</p>
+      <button class="opt-row" type="button" data-guide-target="home"><span><b>홈 화면</b><small>공통 도구와 작업 시작 방법</small></span><i class="opt-next" aria-hidden="true">›</i></button>
+      <button class="opt-row" type="button" data-guide-target="edit"><span><b>편집</b><small>보기 방식, 서식 도구와 편집 영역</small></span><i class="opt-next" aria-hidden="true">›</i></button>
+      <button class="opt-row" type="button" data-guide-target="convert"><span><b>변환</b><small>변환 방식, 문서 선택과 결과 확인</small></span><i class="opt-next" aria-hidden="true">›</i></button>
+      <button class="opt-row" type="button" data-guide-target="merge"><span><b>병합</b><small>미니 프리뷰, 문서 선택과 병합 결과</small></span><i class="opt-next" aria-hidden="true">›</i></button>
       <div class="guide-replay-secondary">
-        <button type="button" data-guide-target="customFormat"><span><b>사용자 지정 서식</b><small>서식 등록과 선택한 글에 적용</small></span><i>→</i></button>
-        <button type="button" data-guide-target="tableTemplate"><span><b>표 서식</b><small>셀 선택과 표 서식 저장</small></span><i>→</i></button>
+      <button class="opt-row" type="button" data-guide-target="customFormat"><span><b>사용자 지정 서식</b><small>서식 등록과 선택한 글에 적용</small></span><i class="opt-next" aria-hidden="true">›</i></button>
+      <button class="opt-row" type="button" data-guide-target="tableTemplate"><span><b>표 서식</b><small>셀 선택과 표 서식 저장</small></span><i class="opt-next" aria-hidden="true">›</i></button>
       </div>
     </div>
   </div>`;
   const close=()=>wrap.remove();
-  wrap.querySelector('[data-guide-picker-close]').onclick=close;
+  wrap.querySelector('[data-guide-picker-close]').onclick=()=>{close();back?.()};
   wrap.querySelectorAll('[data-guide-target]').forEach(button=>button.onclick=()=>{const target=button.dataset.guideTarget;close();replaySelectedGuide(target)});
   wrap.addEventListener('click',event=>{if(event.target===wrap)close()});
   document.body.appendChild(wrap);
-  wrap.querySelector('[data-guide-target]').focus();
+  wrap.querySelector('.guide-replay-card').focus();
 }
 function languageSearchText(language){
   const locales=['ko','en',language.code,uiLanguage],names=[language.name];
@@ -23043,7 +23044,7 @@ async function showAppSettings(initialCategory='general'){
   wrap.innerHTML=`<div class="modal-card app-settings-card" role="dialog" aria-modal="true" aria-labelledby="app-settings-title">
     <header class="app-settings-head"><h3 id="app-settings-title">설정</h3><button type="button" data-settings-close aria-label="닫기">×</button></header>
     <div class="app-settings-side"><nav class="ac-tabs app-settings-categories" aria-label="설정 분류">${[['general','일반'],['document','문서'],['backup','백업'],['language','Language'],['about','프로그램 정보']].map(([id,name])=>`<button type="button" class="${settingsCategory===id?'active':''}" data-settings-category="${id}">${name}</button>`).join('')}</nav>
-    <label class="ac-search"><input type="search" placeholder="설정 검색" aria-label="설정 검색" data-settings-search></label></div>
+    <label class="ac-search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"></circle><path d="m16 16 4 4"></path></svg><input type="search" placeholder="설정 검색" aria-label="설정 검색" data-settings-search></label></div>
     <div class="app-settings-main">
     <section class="app-settings-group" data-settings-panel="language" ${settingsCategory==='language'?'':'hidden'}><h4 class="ac-subhead">Language</h4>
       <p class="app-settings-language-copy">화면에 표시할 언어를 선택합니다.</p>
@@ -23082,9 +23083,8 @@ async function showAppSettings(initialCategory='general'){
     <section class="app-settings-group app-settings-group-compact" data-settings-panel="document" ${settingsCategory==='document'?'':'hidden'}><h4 class="ac-subhead">파일 목록</h4>
       <label class="opt-row"><span><b>스크롤 시 하위 폴더 고정</b><small>파일 목록을 스크롤할 때 현재 하위 폴더 이름을 위쪽에 표시합니다.</small></span><input type="checkbox" data-sticky-subfolders ${stickySubfolderEnabled?'checked':''}></label>
     </section>
-    <section class="app-settings-group settings-backup-panel" data-settings-panel="backup" ${settingsCategory==='backup'?'':'hidden'}><h4 class="ac-subhead">사용자 설정 백업</h4>
+    <section class="app-settings-group settings-backup-panel" data-settings-panel="backup" ${settingsCategory==='backup'?'':'hidden'}><h4 class="ac-subhead">사용자 설정 백업<span class="settings-backup-help"><button type="button" aria-label="설정 백업 파일 도움말">?</button><span role="tooltip"><b>.zzsettings</b><span>문서 내용과 업로드 파일은 포함되지 않습니다.</span></span></span></h4>
       <p class="settings-backup-intro">보관할 항목을 골라 전용 설정 파일로 내보내거나 다른 브라우저에서 복원할 수 있습니다.</p>
-      <p class="settings-backup-intro"><b>.zzsettings</b> <span>문서 내용과 업로드 파일은 포함되지 않습니다.</span></p>
       <label class="opt-row"><span><b>설정</b><small>테마, 편집, 문서 및 화면 설정</small></span><input type="checkbox" data-backup-section="settings" checked></label>
       <label class="opt-row"><span><b>사용자 지정 서식</b><small>저장한 서식과 서식 폴더</small></span><input type="checkbox" data-backup-section="customFormats" checked></label>
       <input type="file" data-custom-format-import-input accept=".zzsettings,application/json" hidden>
@@ -23106,7 +23106,7 @@ async function showAppSettings(initialCategory='general'){
       <label class="opt-row"><span><b>유리 글라스 효과</b><small>창과 메뉴에 반투명 블러와 은은한 테두리를 적용합니다.</small></span><input type="checkbox" data-glass-effect ${glassEffectEnabled?'checked':''}></label>
     </section>
     <section class="app-settings-group app-about" data-settings-panel="about" ${settingsCategory==='about'?'':'hidden'}>
-      <div class="app-about-icon" aria-hidden="true"><svg viewBox="0 0 64 64"><rect x="3" y="3" width="58" height="58" rx="14"></rect><path d="M23 13 18 51M45 13 40 51M11 26h42M9 40h43"></path></svg></div>
+      <div class="app-about-icon" aria-hidden="true"><svg viewBox="0 0 64 64"><rect x="3" y="3" width="58" height="58" rx="14"></rect><path d="M24.5 13 19.5 51M44.5 13 39.5 51M11.5 25h43M9.5 39h43"></path></svg></div>
       <h4>#ZZ.md</h4>
       <a class="app-about-github" href="https://github.com/RealZZIN/ZZ_Markdown_Editor" target="_blank" rel="noopener noreferrer" aria-label="GitHub 저장소로 이동" title="GitHub 저장소로 이동"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 18 0 9 9 0 0 0-18 0Zm3.5 7.4V10.5L12 6l5.5 4.5v8.9M9.5 21v-6h5v6"></path></svg><span>GitHub</span></a>
     </section>
@@ -23229,9 +23229,20 @@ async function showAppSettings(initialCategory='general'){
     closeGuideModal(wrap);await showAppSettings('document');
   };
   bindLanguageSettings(wrap);
-  wrap.querySelector('[data-guide-picker]').onclick=()=>{closeGuideModal(wrap);showGuideReplayPicker()};
-  wrap.querySelector('[data-shortcut-settings]').onclick=()=>{closeGuideModal(wrap);showShortcutSettings()};
-  wrap.querySelector('[data-edit-settings]').onclick=event=>{event.stopPropagation();closeGuideModal(wrap);showMobileEditOptions()};
+  // Closing a window that was opened from here leads back to the same place.
+  const leaveTo=show=>{
+    const category=activeSettingsCategory(),query=settingsSearch.value,top=wrap.querySelector('.app-settings-main').scrollTop;
+    closeGuideModal(wrap);
+    show(async()=>{
+      await showAppSettings(category);
+      const next=document.querySelector('.app-settings-modal'),search=next.querySelector('[data-settings-search]');
+      if(query){search.value=query;search.dispatchEvent(new Event('input'))}
+      next.querySelector('.app-settings-main').scrollTop=top;
+    });
+  };
+  wrap.querySelector('[data-guide-picker]').onclick=()=>leaveTo(showGuideReplayPicker);
+  wrap.querySelector('[data-shortcut-settings]').onclick=()=>leaveTo(showShortcutSettings);
+  wrap.querySelector('[data-edit-settings]').onclick=event=>{event.stopPropagation();leaveTo(showMobileEditOptions)};
   const themeButtons=[...wrap.querySelectorAll('[data-settings-theme]')];
   const paintThemes=()=>themeButtons.forEach(button=>{const chosen=button.dataset.settingsTheme===state.theme;button.setAttribute('aria-checked',String(chosen));button.tabIndex=chosen?0:-1});
   themeButtons.forEach((button,index)=>{
@@ -23258,7 +23269,7 @@ async function showAppSettings(initialCategory='general'){
   wrap.addEventListener('click',event=>{if(event.target===wrap)closeGuideModal(wrap)});
   document.body.appendChild(wrap);
 }
-function showMobileEditOptions(){
+function showMobileEditOptions(back){
   const panel=$('ac-panel');
   if(!panel)return;
   closeAllPanels();
@@ -23267,20 +23278,21 @@ function showMobileEditOptions(){
   wrap.innerHTML='<div class="modal-card mobile-options-card" role="dialog" aria-modal="true" aria-labelledby="mobile-options-title"><div class="mobile-options-head"><h3 id="mobile-options-title">편집 설정</h3><button type="button" aria-label="닫기">×</button></div><div class="mobile-options-body"></div></div>';
   wrap.querySelector('.mobile-options-body').appendChild(panel);
   panel.classList.remove('hidden');syncOptionPicks();
-  wrap.querySelector('.mobile-options-head button').onclick=()=>closeGuideModal(wrap);
+  wrap.querySelector('.mobile-options-head button').onclick=()=>{closeGuideModal(wrap);back?.()};
   wrap.addEventListener('click',event=>{if(event.target===wrap)closeGuideModal(wrap)});
   document.body.appendChild(wrap);
 }
-function showShortcutSettings(){
+function showShortcutSettings(back){
   document.querySelector('.shortcut-settings-modal')?.remove();
   const wrap=document.createElement('div');wrap.className='modal-backdrop shortcut-settings-modal';
   let activeShortcutGroup='navigation';
   const shortcutRow=item=>{const changed=shortcutSettings[item.id]!==item.defaultKey;return`<div class="shortcut-setting-row${changed?' is-custom':''}" data-shortcut-id="${item.id}"><div><strong>${htmlEsc(item.name)}</strong><small>${htmlEsc(item.description)}</small></div><button class="shortcut-key-button" type="button" data-shortcut-record="${item.id}">${htmlEsc(shortcutSettings[item.id])}${changed?'<span>변경됨</span>':''}</button><button class="shortcut-reset-one" type="button" data-shortcut-reset="${item.id}" ${changed?'':'disabled'}>기본값</button></div>`};
-  const rows=()=>{const group=SHORTCUT_GROUPS.find(item=>item.id===activeShortcutGroup)||SHORTCUT_GROUPS[0],items=group.items.map(id=>SHORTCUT_DEFINITIONS.find(item=>item.id===id)).filter(Boolean);return`<div class="shortcut-group-tabs" role="tablist" aria-label="단축키 분류">${SHORTCUT_GROUPS.map(item=>`<button type="button" role="tab" aria-selected="${item.id===group.id}" class="${item.id===group.id?'active':''}" data-shortcut-group-tab="${item.id}">${htmlEsc(item.name)}</button>`).join('')}</div><div class="shortcut-setting-group-body">${items.map(shortcutRow).join('')}</div>`};
-  wrap.innerHTML=`<div class="modal-card shortcut-settings-card" role="dialog" aria-modal="true" aria-labelledby="shortcut-settings-title">
-    <div class="shortcut-settings-head"><div><h3 id="shortcut-settings-title">단축키 설정</h3><p>변경할 단축키를 선택한 뒤 새 키 조합을 누르세요.</p></div><button type="button" data-shortcut-close aria-label="닫기">×</button></div>
-    <div class="shortcut-settings-list">${rows()}</div>
-    <div class="shortcut-settings-footer"><button class="tool" type="button" data-shortcut-reset-all>전체 초기화</button><button class="tool primary" type="button" data-shortcut-done>완료</button></div>
+  const rows=()=>{const group=SHORTCUT_GROUPS.find(item=>item.id===activeShortcutGroup)||SHORTCUT_GROUPS[0],items=group.items.map(id=>SHORTCUT_DEFINITIONS.find(item=>item.id===id)).filter(Boolean);return`<p class="ac-subhead">변경할 단축키를 선택한 뒤 새 키 조합을 누르세요.</p>${items.map(shortcutRow).join('')}`};
+  wrap.innerHTML=`<div class="modal-card app-settings-card shortcut-settings-card" tabindex="-1" role="dialog" aria-modal="true" aria-labelledby="shortcut-settings-title">
+    <header class="app-settings-head"><h3 id="shortcut-settings-title">단축키 설정</h3><button type="button" data-shortcut-close aria-label="닫기">×</button></header>
+    <div class="app-settings-side"><nav class="ac-tabs" aria-label="단축키 분류">${SHORTCUT_GROUPS.map(item=>`<button type="button" class="${item.id===activeShortcutGroup?'active':''}" data-shortcut-group-tab="${item.id}">${htmlEsc(item.name)}</button>`).join('')}</nav></div>
+    <div class="app-settings-main shortcut-settings-list">${rows()}</div>
+    <div class="shortcut-settings-footer"><button type="button" data-shortcut-reset-all>전체 초기화</button><button class="is-primary" type="button" data-shortcut-done>완료</button></div>
   </div>`;
   let recordingId='',recordingButton=null;
   const paint=()=>{
@@ -23309,7 +23321,6 @@ function showShortcutSettings(){
     shortcutSettings[recordingId]=value;saveShortcutSettings();stopRecording();paint();
   };
   const bindRows=()=>{
-    wrap.querySelectorAll('[data-shortcut-group-tab]').forEach(button=>button.onclick=()=>{activeShortcutGroup=button.dataset.shortcutGroupTab;paint()});
     wrap.querySelectorAll('[data-shortcut-record]').forEach(button=>button.onclick=()=>{
       stopRecording();recordingId=button.dataset.shortcutRecord;recordingButton=button;button.textContent='키 조합을 누르세요';button.classList.remove('is-error');button.classList.add('is-recording');window.addEventListener('keydown',recordKey,true);button.focus();
     });
@@ -23322,12 +23333,17 @@ function showShortcutSettings(){
   };
   const close=()=>{stopRecording();wrap.remove()};
   bindRows();
+  wrap.querySelectorAll('[data-shortcut-group-tab]').forEach((button,index,buttons)=>button.onclick=()=>{
+    const list=wrap.querySelector('.shortcut-settings-list');
+    animateCategory(list,[...buttons].findIndex(item=>item.classList.contains('active')),index);
+    buttons.forEach(item=>item.classList.toggle('active',item===button));
+    activeShortcutGroup=button.dataset.shortcutGroupTab;stopRecording();paint();list.scrollTop=0;
+  });
   wrap.querySelector('[data-shortcut-reset-all]').onclick=()=>{shortcutSettings=Object.fromEntries(SHORTCUT_DEFINITIONS.map(item=>[item.id,item.defaultKey]));saveShortcutSettings();paint()};
-  wrap.querySelector('[data-shortcut-done]').onclick=close;
-  wrap.querySelector('[data-shortcut-close]').onclick=close;
+  wrap.querySelectorAll('[data-shortcut-done],[data-shortcut-close]').forEach(button=>button.onclick=()=>{close();back?.()});
   wrap.addEventListener('click',event=>{if(event.target===wrap)close()});
   document.body.appendChild(wrap);
-  wrap.querySelector('[data-shortcut-done]').focus();
+  wrap.querySelector('.shortcut-settings-card').focus();
 }
 bindFeatureGuide($('ins-zz-toc'),'toc',{always:true});
 bindFeatureGuide($('ins-zz-sync'),'sync',{always:true});
@@ -25775,6 +25791,8 @@ for(const list of [els.convertList,els.mergeList]){
 }
 window.addEventListener('keydown',e=>{
   const command=shortcutCommand(e);
+  // A key that is being recorded belongs to the shortcut settings.
+  if(document.querySelector('.is-recording'))return;
   // Arrow combinations inside the sheet range picker select cells, even when
   // the same keys are bound to an app shortcut.
   if(e.key.startsWith('Arrow')&&e.target.closest?.('[data-sheet-range-preview],.sheet-picker-expand'))return;
