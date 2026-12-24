@@ -2993,6 +2993,21 @@ body.document-page-view .document-pane:is(.page-columns-2,.page-columns-3,.page-
 body.document-page-view .document-pane:is(.page-columns-2,.page-columns-3,.page-columns-4) :is(.preview-box,.secondary-preview-box) .preview.fills-columns { height:calc(var(--page-h) + var(--paper-edge,24px) * 2 + var(--glass-under,0px))!important;min-height:0!important;column-fill:auto; }
 body.document-page-view .preview > table:has(tr > :nth-child(4)),
 body.document-page-view .preview > .sheet-table-scroll { column-span:all; }
+/* What is inserted follows the width of its column. */
+:is(body.document-page-view .document-pane:is(.page-columns-2,.page-columns-3,.page-columns-4) .preview,.print-columns) > * { max-width:100%;overflow-wrap:anywhere; }
+:is(body.document-page-view .document-pane:is(.page-columns-2,.page-columns-3,.page-columns-4) .preview,.print-columns) :is(h1,h2,h3,h4,h5,h6) { break-after:avoid; }
+:is(body.document-page-view .document-pane:is(.page-columns-2,.page-columns-3,.page-columns-4) .preview,.print-columns) :is(.zz-sheet,.zz-doc-embed,.zz-html-embed,.zz-notebook) { min-width:0; }
+:is(body.document-page-view .document-pane:is(.page-columns-2,.page-columns-3,.page-columns-4) .preview,.print-columns) :is(div,section,figure,video,iframe,canvas):not(svg *,.zz-math *) { max-width:100%;box-sizing:border-box; }
+:is(body.document-page-view .document-pane:is(.page-columns-2,.page-columns-3,.page-columns-4) .preview,.print-columns) img[style*="width"][style*="height"]:not([style*="width:auto"],[style*="width: auto"]) { height:auto!important; }
+:is(body.document-page-view .document-pane:is(.page-columns-2,.page-columns-3,.page-columns-4) .preview,.print-columns) .zz-form-control { flex-wrap:wrap;gap:4px 8px;max-width:100%;box-sizing:border-box; }
+:is(body.document-page-view .document-pane:is(.page-columns-2,.page-columns-3,.page-columns-4) .preview,.print-columns) .zz-form-label { max-width:calc(100% - 52px); }
+:is(body.document-page-view .document-pane:is(.page-columns-2,.page-columns-3,.page-columns-4) .preview,.print-columns) .code-block { grid-template-columns:minmax(0,1fr); }
+/* A short table or an inserted file is not divided, nor is a heading row left alone. */
+:is(body.document-page-view .document-pane:is(.page-columns-2,.page-columns-3,.page-columns-4) .preview,.print-columns) :is(.zz-sheet,.zz-doc-embed,.zz-html-embed,.zz-notebook,.zz-toc,.zz-sync-block,.zz-lens,.obsidian-callout,table:not(:has(tr:nth-child(9)))) { break-inside:avoid; }
+/* Printing repeats the heading of a table in every column. The same here, so that
+   sheets are measured the way they are printed. */
+:is(body.document-page-view .document-pane:is(.page-columns-2,.page-columns-3,.page-columns-4) .preview,.print-columns) thead { break-after:avoid;break-inside:avoid; }
+:is(body.document-page-view .document-pane:is(.page-columns-2,.page-columns-3,.page-columns-4) .preview,.print-columns) .zz-form-control :is(input[type="text"],select) { min-width:0;max-width:100%; }
 body.document-page-view .document-pane.page-columns-1 { --document-columns:1; }
 body.document-page-view .document-pane.page-columns-2 { --document-columns:2; }
 body.document-page-view .document-pane.page-columns-3 { --document-columns:3; }
@@ -6475,10 +6490,10 @@ body.dark .cp-swatch { border-color: rgba(255,255,255,.18); }
 .document-pane-identity > strong { cursor:text; }
 .zz-sheet-table { width:max-content; min-width:100%; border-collapse:collapse; font-size:calc(13px * var(--sheet-zoom,1)); }
 .zz-sheet-table th,.zz-sheet-table td { min-width:72px; padding:6px 9px; border:1px solid var(--b1); white-space:nowrap; }
-.zz-sheet-table th { position:sticky; top:34px; background:var(--s2); color:var(--t1); }
-.zz-sheet-table .zz-row-head { position:sticky; left:0; min-width:38px; background:var(--s2); text-align:center; }
-.zz-sheet[data-freeze-row="1"] .zz-sheet-table tbody tr:first-child > * { position:sticky;z-index:1;top:62px;background:var(--s1); }
-.zz-sheet[data-freeze-col="1"] .zz-sheet-table tbody td:first-of-type { position:sticky;z-index:1;left:0;background:var(--s1); }
+.zz-sheet-table th { position:sticky!important; top:34px; background:var(--s2); color:var(--t1); }
+.zz-sheet-table .zz-row-head { position:sticky!important; left:0; min-width:38px; background:var(--s2); text-align:center; }
+.zz-sheet[data-freeze-row="1"] .zz-sheet-table tbody tr:first-child > * { position:sticky!important;z-index:1;top:62px;background:var(--s1); }
+.zz-sheet[data-freeze-col="1"] .zz-sheet-table tbody td:first-of-type { position:sticky!important;z-index:1;left:0;background:var(--s1); }
 .zz-sheet[data-freeze-col="1"] .zz-sheet-table.has-headers tbody td:first-of-type { left:38px; }
 .zz-sheet[data-freeze-row="1"][data-freeze-col="1"] .zz-sheet-table tbody tr:first-child td:first-of-type { z-index:2; }
 .zz-sheet-limit { position:sticky; left:0; margin:8px; padding:7px 9px; width:max-content; border:1px solid var(--b1); border-radius:4px; background:var(--s2); color:var(--t2); font-size:12px; }
@@ -7931,11 +7946,16 @@ body.document-page-view :is(#primary-document-pane,#secondary-document-pane).pag
 .print-screen-page[data-orientation="landscape"] { width:297mm;height:210mm; }
 .print-screen-area { position:absolute;left:calc(var(--margin-left,72px) / var(--print-factor,1));top:calc(var(--margin-top,96px) / var(--print-factor,1));zoom:var(--print-factor,1); }
 .print-screen-body.preview { position:relative!important;display:block!important;width:100%!important;max-width:none!important;height:auto!important;min-height:0!important;max-height:none!important;margin:0!important;padding:0!important;overflow:visible!important;zoom:1!important; }
-.print-screen-body.preview > * { min-width:0!important; }
+.print-screen-body.preview > * { min-width:0!important;overflow-wrap:anywhere; }
 .print-screen-body.preview > :first-child { margin-top:0!important; }
 .print-screen-body.preview img { max-height:calc((1123px - var(--margin-top,96px) - var(--margin-bottom,96px)) / var(--print-factor,1));object-fit:contain; }
+/* An image leaves room for the heading above it in its column. */
+.print-columns.print-screen-body.preview img { max-height:calc((1123px - var(--margin-top,96px) - var(--margin-bottom,96px)) / var(--print-factor,1) - 80px); }
+.print-screen-page[data-orientation="landscape"] .print-columns.print-screen-body.preview img { max-height:calc((792px - var(--margin-top,96px) - var(--margin-bottom,96px)) / var(--print-factor,1) - 80px); }
 .print-screen-page[data-orientation="landscape"] .print-screen-body img { max-height:calc((792px - var(--margin-top,96px) - var(--margin-bottom,96px)) / var(--print-factor,1)); }
 /* Paper has no scrollbars: code and sheets show in full. */
+.print-columns .zz-sheet { height:auto!important;max-height:none!important; }
+.print-columns .zz-form-label { max-width:calc(100% - 24px); }
 :is(.document-page-view .document-pane.is-paged .preview,.print-screen-body,.print-flow-static) .code-block { height:auto!important;max-height:none!important; }
 :is(.document-page-view .document-pane.is-paged .preview,.print-screen-body,.print-flow-static) .code-block > pre { height:auto!important;max-height:none!important;overflow:hidden!important;white-space:pre-wrap!important;overflow-wrap:anywhere;scrollbar-gutter:auto; }
 :is(.document-page-view .document-pane.is-paged .preview,.print-screen-body,.print-flow-static) .code-block > pre code { white-space:inherit;overflow-wrap:inherit; }

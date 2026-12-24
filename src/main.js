@@ -1735,11 +1735,104 @@ function watchGlassUnder(){
   [split,els.primaryDocumentPane,els.secondaryDocumentPane].forEach(node=>node&&states.observe(node,{attributes:true,attributeFilter:['class','hidden']}));
 }
 const previewHasColumns=preview=>document.body.classList.contains('document-page-view')&&!!preview.closest('.document-pane')?.matches('.page-columns-2,.page-columns-3,.page-columns-4');
+// The widest word of every column of a table and the space its cells add. Words
+// longer than a few letters count as `cap`, since they can still be divided.
+const wordRuler=document.createElement('canvas').getContext('2d');
+function tableWordWidths(table,cap){
+  const widths=[];let space=0;
+  [...table.rows].slice(0,200).forEach(row=>{
+    let column=0;
+    for(const cell of row.cells){
+      const span=cell.colSpan||1,at=column;column+=span;
+      if(widths.length<column)widths.push(...Array(column-widths.length).fill(0));
+      if(span>1||widths[at]>=cap)continue;
+      const style=getComputedStyle(cell);wordRuler.font=style.font||`${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+      if(!space)space=Number.parseFloat(style.paddingLeft)+Number.parseFloat(style.paddingRight)+1;
+      for(const word of cell.textContent.split(/\s+/))if(word)widths[at]=Math.max(widths[at],Math.min(cap,wordRuler.measureText(word).width+1));
+    }
+  });
+  return{widths,space:space||25};
+}
+// What does not fit into one column: tables whose words would fall apart, formulas
+// and diagrams. They go across the sheet, or get smaller where that is enough.
+// Returns style rules by element, so the document itself never changes.
+function columnFit(blocks,columns,width,gap=42){
+  const column=(width-gap*(columns-1))/columns,across=new Set(),rules=[];
+  const inner=element=>{const style=getComputedStyle(element);return element.clientWidth-Number.parseFloat(style.paddingLeft)-Number.parseFloat(style.paddingRight)};
+  blocks.forEach(block=>{
+    if(block.matches('.zz-page-break,.sheet-table-scroll')){if(block.matches('.sheet-table-scroll'))across.add(block);return}
+    if(block.matches('.zz-html-embed,.zz-notebook,.zz-doc-embed'))return;
+    if(block.matches('table,.zz-sheet')){
+      const table=block.matches('table')?block:block.querySelector('table');
+      if(!table)return;
+      const{widths,space}=tableWordWidths(table,72);
+      if(widths.length>3||widths.reduce((sum,word)=>sum+word+space,0)>column+1)across.add(block);
+      return;
+    }
+    // A long list or note stays in its column. Only a short one goes across for what it holds.
+    const short=block.matches('.code-block,.mermaid,.zz-math-block')||block.offsetHeight<500;
+    const fit=(element,ratio,least,style)=>{
+      if(ratio>=1)return;
+      const wide=ratio<least&&short;
+      if(wide){across.add(block);ratio*=width/column}
+      if(ratio<1)rules.push([element,style(Math.max(.4,ratio))]);
+    };
+    block.querySelectorAll('table').forEach(table=>{
+      if(table.closest('.zz-sheet,.zz-notebook,.zz-doc-embed'))return;
+      const{widths,space}=tableWordWidths(table,72),room=inner(table.parentElement),words=widths.reduce((sum,word)=>sum+word,0);
+      if(!words||words+space*widths.length<=room+1)return;
+      const tight=(room-11*widths.length)/words;
+      if(tight<.75&&short){across.add(block);return}
+      rules.push([table,{'font-size':`${Math.max(.5,Math.min(1,tight)).toFixed(3)}em`}]);
+      [...table.rows].forEach(row=>[...row.cells].forEach(cell=>rules.push([cell,{'padding':'5px'}])));
+    });
+    const math=block.matches('.zz-math')?[block]:[...block.querySelectorAll('.zz-math')];
+    math.forEach(formula=>{
+      if(formula.closest('.zz-doc-embed,.zz-notebook'))return;
+      const style=ratio=>({'font-size':`${ratio.toFixed(3)}em`});
+      if(formula.matches('.zz-math-block')){fit(formula,(formula.clientWidth-8)/(formula.scrollWidth-4),.75,style);return}
+      const host=formula.closest('p,li,td,th,h1,h2,h3,h4,h5,h6,blockquote,div');
+      const widest=Math.max(0,...[...formula.querySelectorAll('.katex-html > .base')].map(part=>part.offsetWidth));
+      if(host&&widest)fit(formula,inner(host)/widest,.75,style);
+    });
+    block.querySelectorAll('.mermaid svg').forEach(diagram=>{
+      const natural=diagram.viewBox.baseVal?.width||0,shown=diagram.clientWidth;
+      if(natural&&shown&&shown/natural<.6&&short)across.add(block);
+    });
+  });
+  // A heading goes with what it introduces.
+  for(let index=blocks.length-2;index>=0;index--)if(/^H[1-6]$/.test(blocks[index].tagName)&&across.has(blocks[index+1]))across.add(blocks[index]);
+  across.forEach(block=>rules.push([block,{'column-span':'all'}]));
+  return rules;
+}
+const columnStyles=new WeakMap(),columnFitKeys=new WeakMap();
+function fitPreviewColumns(preview){
+  let style=columnStyles.get(preview);
+  if(!preview.id)return;
+  if(!style){style=document.createElement('style');document.head.appendChild(style);columnStyles.set(preview,style)}
+  if(!previewHasColumns(preview)||!preview.clientWidth){if(style.textContent)style.textContent='';columnFitKeys.delete(preview);return}
+  const{columns}=previewPageSettings(preview),blocks=pagedBlocks(preview).flatMap(block=>block.classList.contains('lazy-doc-section')?[...block.children]:[block]);
+  const box=getComputedStyle(preview),number=name=>Number.parseFloat(box.getPropertyValue(name))||1;
+  const scale=number('--page-fit')*number('--document-zoom'),width=preview.clientWidth-Number.parseFloat(box.paddingLeft)-Number.parseFloat(box.paddingRight);
+  // Measured again only when something that has to fit was changed, not for every word.
+  const places=new Map();
+  new Set(blocks.map(block=>block.parentElement)).forEach(parent=>[...parent.children].forEach((child,index)=>places.set(child,index)));
+  const key=[columns,Math.round(width/scale),loadedFontsVersion,box.fontSize,...blocks.map(block=>{
+    const fits=block.matches('table,.sheet-table-scroll,.zz-math')||block.querySelector('table,.zz-math,.mermaid');
+    return fits?`${places.get(block)}:${block.textContent}:${block.querySelectorAll('svg,td,th').length}`:/^H[1-6]$/.test(block.tagName)?`${places.get(block)}h`:'';
+  })].join('|');
+  if(columnFitKeys.get(preview)===key)return;
+  columnFitKeys.set(preview,key);
+  if(style.textContent)style.textContent='';
+  const rules=columnFit(blocks,columns,width/scale,42/scale);
+  if(rules.length)style.textContent=rules.map(([element,values])=>`${pagedPath(preview,element)}{${Object.entries(values).map(([name,value])=>`${name}:${value}!important`).join(';')}}`).join('\n');
+}
 // Text runs down the first column to the end of the sheet and goes on in the next.
 // When the columns of one sheet are full, the sheet grows and all of them reach its end.
 function fillPageColumns(preview){
-  if(!previewHasColumns(preview)||!preview.clientWidth){preview.classList.remove('fills-columns');preview.style.removeProperty('--column-lines');return}
+  if(!previewHasColumns(preview)||!preview.clientWidth){fitPreviewColumns(preview);preview.classList.remove('fills-columns');preview.style.removeProperty('--column-lines');return}
   preview.classList.add('fills-columns');
+  fitPreviewColumns(preview);
   const box=preview.getBoundingClientRect(),style=getComputedStyle(preview);
   const right=box.right-Number.parseFloat(style.paddingRight)+20,bottom=box.bottom-Number.parseFloat(style.paddingBottom)+2;
   if(pagedBlocks(preview).some(block=>{const rect=block.getBoundingClientRect();return rect.height>.5&&(rect.right>right||rect.bottom>bottom)}))preview.classList.remove('fills-columns');
@@ -1762,8 +1855,8 @@ function drawColumnLines(preview){
   const box=preview.getBoundingClientRect(),style=getComputedStyle(preview),unit=box.width/preview.offsetWidth||1;
   const left=Number.parseFloat(style.paddingLeft),top=Number.parseFloat(style.paddingTop),width=preview.offsetWidth-left-Number.parseFloat(style.paddingRight),height=preview.offsetHeight-top;
   const parts=[];let part=null;
-  pagedBlocks(preview).forEach(block=>{
-    if(block.matches('.zz-page-break,.sheet-table-scroll')||block.matches('table')&&getComputedStyle(block).columnSpan==='all'){part=null;return}
+  pagedBlocks(preview).flatMap(block=>block.classList.contains('lazy-doc-section')?[...block.children]:[block]).forEach(block=>{
+    if(block.matches('.zz-page-break')||getComputedStyle(block).columnSpan==='all'){part=null;return}
     for(const rect of block.getClientRects()){
       if(rect.height<.5)continue;
       const start=(rect.top-box.top)/unit-top,end=(rect.bottom-box.top)/unit-top;
@@ -4858,11 +4951,11 @@ function addTableResize(container){
     const updateOuterHandles=()=>{
       // Read every box first and write afterwards: alternating the two forces a
       // layout per row, which made large tables stall on each keystroke.
-      const tableRect=table.getBoundingClientRect(),width=table.offsetWidth+'px';
+      const tableRect=table.getBoundingClientRect(),lastRect=[...table.getClientRects()].at(-1)||tableRect,width=table.offsetWidth+'px';
       const rows=[...table.querySelectorAll('.tbl-row-resize-handle')].map(handle=>{const hostRect=handle.parentElement?.getBoundingClientRect();return[handle,hostRect?tableRect.left-hostRect.left:0]});
       const corner=table.querySelector('.tbl-table-resize-handle'),hostRect=corner?.parentElement?.getBoundingClientRect();
       rows.forEach(([handle,left])=>{handle.style.left=`${left}px`;handle.style.width=width});
-      if(corner&&hostRect){corner.style.right=`${hostRect.right-tableRect.right}px`;corner.style.bottom=`${hostRect.bottom-tableRect.bottom}px`}
+      if(corner&&hostRect){corner.style.right=`${hostRect.right-lastRect.right}px`;corner.style.bottom=`${hostRect.bottom-lastRect.bottom}px`}
     };
     // Handle offsets are measured in pixels, so follow every later change of the
     // table box (page view, columns, orientation, window and pane resizing).
@@ -12629,8 +12722,15 @@ function activePrintSource(){
   if(source&&(source.textContent.trim()||source.querySelector('.lazy-doc-section')))return source;
   return [els.preview,els.convertPreview,els.mergeResult].find(el=>el&&el.textContent.trim())||els.preview;
 }
+let printDiagramId=0;
 function normalizePrintClone(root){
   resetTableFilterView(root);
+  // Arrowheads are found by id. The first one with that id is in the hidden
+  // editor when printing, so a printed diagram needs ids of its own.
+  root.querySelectorAll('.mermaid svg[id]').forEach(diagram=>{
+    const id=diagram.id,own=`${id}-p${++printDiagramId}`;
+    diagram.innerHTML=diagram.innerHTML.replaceAll(id,own);diagram.id=own;
+  });
   // Preview virtualization deliberately contains each lazy section. That is
   // useful while editing, but containment prevents the section from
   // fragmenting into CSS columns and makes N-up think the whole document is
@@ -12900,14 +13000,14 @@ function chosenPrintMargin(preview){
 async function buildColumnPrintPages(source,live,scale,shouldCancel=null){
   const factor=printScaleValue(scale)/100,{orientation,columns,rule}=previewPageSettings(live),landscape=orientation==='landscape';
   const paper=landscape?{width:1123,height:794}:{width:794,height:1123},margins=pageMarginPixels(live),gap=42;
-  const width=(paper.width-margins.left-margins.right)/factor,room=Math.floor((paper.height-margins.top-margins.bottom)/factor),turn=width+gap;
+  const width=(paper.width-margins.left-margins.right)/factor,room=Math.floor((paper.height-margins.top-margins.bottom)/factor),turn=width+gap,turnColumn=turn/columns;
   const clone=source.cloneNode(true);
   clone.querySelectorAll('.lazy-doc-section').forEach(renderLazyPreviewSection);
   normalizePrintClone(clone);
-  const blocks=pagedBlocks(clone).flatMap(block=>block.classList.contains('lazy-doc-section')?[...block.children]:[block]);
+  let blocks=pagedBlocks(clone).flatMap(block=>block.classList.contains('lazy-doc-section')?[...block.children]:[block]);
   const staging=document.createElement('div'),pages=[];
   staging.className='paged-render-staging';document.body.appendChild(staging);
-  let area=null,used=0;
+  let area=null,used=0,lead=null;
   const newPage=()=>{
     const page=document.createElement('div');
     page.className='print-flow-page print-screen-page';
@@ -12921,7 +13021,7 @@ async function buildColumnPrintPages(source,live,scale,shouldCancel=null){
   // Places blocks on the sheet, in columns when a height is given ("auto" evens them out).
   const place=(items,height)=>{
     const body=document.createElement('article');
-    body.className='preview print-screen-body';
+    body.className='preview print-screen-body print-columns';
     if(height){
       const set=(name,value)=>body.style.setProperty(name,value,'important');
       set('column-count',String(columns));set('column-gap',`${gap}px`);
@@ -12956,6 +13056,20 @@ async function buildColumnPrintPages(source,live,scale,shouldCancel=null){
     });
   };
   const heading=node=>/^H[1-6]$/.test(node.tagName);
+  // Divides a table or list after the part that still fits on the started sheet.
+  const divide=(item,node,box)=>{
+    const table=node.matches('table');
+    if(!table&&!node.matches('ul,ol'))return null;
+    const groups=root=>table?pagedRowGroups(root):[...root.children].map(child=>[child]);
+    const edge=box.left+box.width/width*(columns*turnColumn-gap/2),parts=groups(node);
+    const fit=parts.findIndex(part=>[...part.at(-1).getClientRects()].some(rect=>rect.left>edge));
+    if(fit<1)return null;
+    const first=item.cloneNode(true),rest=item.cloneNode(true);
+    groups(first).slice(fit).flat().forEach(part=>part.remove());
+    groups(rest).slice(0,fit).flat().forEach(part=>{if(part.parentElement?.tagName!=='THEAD')part.remove()});
+    if(rest.matches('ol'))rest.start=(item.start||1)+fit;
+    return[first,rest];
+  };
   const placeText=async(items,evened)=>{
     while(items.length){
       if(shouldCancel?.())return;
@@ -12963,24 +13077,32 @@ async function buildColumnPrintPages(source,live,scale,shouldCancel=null){
       if(used&&height<90){newPage();continue}
       const body=place(items,height);await ready(body);
       const spots=measure(body),end=spots.reduce((most,spot)=>Math.max(most,spot.to),0);
-      if(end<columns){
+      // An inserted file that would be cut by the short rest of a sheet moves on as a whole.
+      const broken=used?spots.findIndex((spot,at)=>(spot.from!==spot.to||spot.bottom>height+1||at&&heading(items[at-1])&&spots[at-1].to!==spot.from)&&items[at].matches('.zz-html-embed,.zz-doc-embed,.zz-notebook,.zz-sheet')):-1;
+      if(end<columns&&broken<0){
         if(!evened){ruleBody(body);used=room;return}
         body.remove();
         const even=place(items,'auto');await ready(even);ruleBody(even);
         used+=even.offsetHeight;return;
       }
+      const cut=used?spots.findIndex((spot,at)=>spot.to>=columns||at===broken):-1,pieces=cut<0?{}:{[cut]:divide(items[cut],body.children[cut],body.getBoundingClientRect())};
       body.remove();
       if(used){
         // The rest of a started sheet takes whole blocks, never a heading alone.
-        let fit=spots.findIndex(spot=>spot.to>=columns);
-        while(fit&&heading(items[fit-1]))fit--;
-        if(fit){const part=place(items.slice(0,fit),height);await ready(part);ruleBody(part)}
-        items=items.slice(fit);newPage();continue;
+        let fit=cut;
+        const parts=pieces[fit];
+        if(!parts)while(fit&&heading(items[fit-1]))fit--;
+        const shown=items.slice(0,fit);if(parts)shown.push(parts[0]);
+        if(shown.length){const part=place(shown,height);await ready(part);ruleBody(part)}
+        items=parts?[parts[1],...items.slice(fit+1)]:items.slice(fit);newPage();continue;
       }
-      const count=Math.floor(end/columns)+1;
+      const count=Math.floor(end/columns)+1;let again=false;
       for(let index=0;index<count;index++){
         if(shouldCancel?.())return;
         if(index)newPage();
+        // What starts on a new sheet is laid out anew there, evened out before a table.
+        const fresh=evened&&index?spots.findIndex(spot=>spot.from>=index*columns):-1;
+        if(fresh>0&&spots[fresh-1].to<index*columns){items=items.slice(fresh);again=true;break}
         const first=spots.findIndex(spot=>spot.to>=index*columns),after=spots.findIndex(spot=>spot.from>=(index+1)*columns);
         const start=spots[first],turned=Math.floor(start.from/columns),shown=items.slice(first,after<0?undefined:after);
         const part=place(shown,room);
@@ -12995,17 +13117,27 @@ async function buildColumnPrintPages(source,live,scale,shouldCancel=null){
         await ready(part);ruleBody(part);
         if(index%4===3)await yieldPrintRender();
       }
+      if(again){used=0;continue}
       const tail=spots.at(-1);
       used=evened&&end%columns===0?Math.min(room,Math.ceil(tail.bottom)):room;return;
     }
   };
   try{
     newPage();
-    const sample=place(blocks);await document.fonts.ready;
+    const sample=place(blocks,'auto');await document.fonts.ready;await ready(sample);
+    columnFit([...sample.children],columns,width,gap).forEach(([element,values])=>Object.entries(values).forEach(([name,value])=>element.style.setProperty(name,value,'important')));
+    blocks=[...sample.children];
     const kinds=[...sample.children].map(node=>{const style=getComputedStyle(node);return{across:style.columnSpan==='all',space:Math.max(parseFloat(style.marginTop)||0,parseFloat(style.marginBottom)||0,12)}});
     sample.remove();
     let text=[];
-    const flush=async evened=>{const items=text;text=[];if(items.length)await placeText(items,evened)};
+    const flush=async evened=>{const items=text;text=[];if(items.length){lead=null;await placeText(items,evened)}};
+    // Headings across the sheet move on with the block they introduce.
+    const turnPage=()=>{
+      const moved=lead?.start?lead:null;lead=null;newPage();
+      if(!moved)return;
+      moved.bodies.forEach(body=>{body.style.top=`${Number.parseFloat(body.style.top)-moved.start}px`;area.appendChild(body)});
+      used=moved.used-moved.start;
+    };
     for(let index=0;index<blocks.length;index++){
       if(shouldCancel?.())return[];
       const block=blocks[index],{across,space}=kinds[index];
@@ -13013,13 +13145,20 @@ async function buildColumnPrintPages(source,live,scale,shouldCancel=null){
       if(!across){text.push(block);continue}
       await flush(true);
       if(used)used+=space;
-      const table=block.matches('table')?block:null;
+      const table=pagedTable(block),start=used;
       let body=place([block]);await ready(body);
       if(used+body.offsetHeight>room+1){
         body.remove();
         // A wide table goes on row by row, with its heading on every sheet.
         const rows=table?[...table.tBodies].flatMap(part=>[...part.rows]):[];
-        if(rows.length<2){if(used)newPage();body=place([block]);used+=body.offsetHeight+space;continue}
+        if(rows.length<2){
+          if(used)turnPage();
+          body=place([block]);await ready(body);
+          // Nothing is cut: what is taller than the sheet gets smaller.
+          let tall=body.offsetHeight;
+          if(tall>room-used){const zoom=(room-used)/tall;body.style.setProperty('zoom',String(zoom),'important');body.style.top=`${used/zoom}px`;tall=room-used}
+          used+=tall+space;lead=null;continue;
+        }
         const shell=table.cloneNode(true);[...shell.tBodies].forEach((part,at)=>at?part.remove():part.replaceChildren());
         let from=0;
         while(from<rows.length){
@@ -13030,11 +13169,16 @@ async function buildColumnPrintPages(source,live,scale,shouldCancel=null){
           const top=body.getBoundingClientRect(),unit=top.width/width;
           let fit=[...target.rows].findIndex(row=>used+(row.getBoundingClientRect().bottom-top.top)/unit>room+1);
           if(fit<0){used+=body.offsetHeight+space;break}
-          if(!fit){if(used){body.remove();newPage();continue}fit=1}
+          if(!fit){if(used){body.remove();turnPage();continue}fit=1}
           [...target.rows].slice(fit).forEach(row=>row.remove());from+=fit;
           if(from<rows.length)newPage();
         }
-      }else used+=body.offsetHeight+space;
+        lead=null;
+      }else{
+        used+=body.offsetHeight;
+        if(!heading(block)){used+=space;lead=null}
+        else{lead||={start,bodies:[]};lead.bodies.push(body);lead.used=used}
+      }
     }
     await flush(false);
     if(shouldCancel?.())return[];
