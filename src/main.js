@@ -16945,7 +16945,7 @@ const CUSTOM_FORMAT_FIELD_LABELS={
   blockTag:'서식',fontSize:'글자 크기',color:'글자색',backgroundColor:'배경색',
   bold:'굵게',italic:'기울임',underline:'밑줄',strike:'취소선',letterSpacing:'글자 간격',textAlign:'정렬'
 };
-let customFormatPanel=null;
+let customFormatPanel=null,customFormatFolderFilter='';
 let customFormatSavedWindow=null;
 let customFormatRootCollapsed=false;
 let customFormatShortcutCache=null;
@@ -17185,6 +17185,25 @@ function positionCustomFormatPanel(){
   customFormatPanel.style.left=`${Math.round(left)}px`;
   customFormatPanel.style.top=`${Math.round(top)}px`;
 }
+// Shows a style at list size, on paper or ink when its colour would vanish on the panel.
+function showCustomFormatStyle(node,preset){
+  node.style.cssText=preset?customFormatInlineStyle(preset):'';node.classList.remove('is-paper','is-ink');
+  if(!preset)return;
+  const fields=new Set(preset.fields||[]);
+  node.style.textAlign='';
+  if(fields.has('fontSize'))node.style.fontSize=`${Math.max(12,Math.min(22,Number(preset.fontSize)||14))}px`;
+  if(fields.has('color')&&/^#[0-9a-f]{6}$/i.test(preset.color||'')&&!node.style.backgroundColor){
+    const surface=cssColorSample(getComputedStyle(customFormatPanel).backgroundColor)?.hex||'#ffffff';
+    if(themeContrastRatio(preset.color,surface)<2.6)node.classList.add(themeContrastRatio(preset.color,'#fdfcfa')>=2.6?'is-paper':'is-ink');
+  }
+}
+function renderCustomFormatTarget(preset=null){
+  const target=customFormatPanel?.querySelector('.custom-format-target > span');if(!target)return;
+  const text=(previewRange()?.toString()||'').replace(/\s+/g,' ').trim();
+  target.textContent=text.slice(0,80)||previewUiText('텍스트를 선택해 주세요');
+  target.classList.toggle('is-empty',!text);
+  showCustomFormatStyle(target,text?preset:null);
+}
 function closeCustomFormatMenus(){
   // Management actions are always visible; retained for older stored panels.
 }
@@ -17194,11 +17213,15 @@ function renderCustomFormatPanel(){
   const query=(customFormatPanel.querySelector('[data-custom-format-search]')?.value||'').trim().toLocaleLowerCase();
   const list=customFormatPanel.querySelector('.custom-format-list');
   list.innerHTML='';
+  if(customFormatFolderFilter&&!store.folders.some(folder=>folder.id===customFormatFolderFilter))customFormatFolderFilter='';
+  const tabs=customFormatPanel.querySelector('.custom-format-tabs');
+  tabs.hidden=!store.folders.length;
+  tabs.replaceChildren(...[{id:'',name:previewUiText('전체')},...store.folders].map(folder=>{const button=document.createElement('button');button.type='button';button.dataset.formatFolderTab=folder.id;button.textContent=button.title=folder.name;button.classList.toggle('active',folder.id===customFormatFolderFilter);return button}));
   const groups=[...store.folders,{id:'',name:'',collapsed:customFormatRootCollapsed}];
   let visibleCount=0;
   groups.forEach(folder=>{
     const presets=store.presets.filter(preset=>(preset.folderId||'')===folder.id&&(!query||`${preset.name} ${preset.previewText||''}`.toLocaleLowerCase().includes(query)));
-    if(query&&!presets.length)return;
+    if(query&&!presets.length||customFormatFolderFilter&&folder.id!==customFormatFolderFilter)return;
     visibleCount+=presets.length;
     const group=document.createElement('section');
     group.className='custom-format-folder';
@@ -17206,17 +17229,19 @@ function renderCustomFormatPanel(){
     const head=document.createElement('div');
     head.className='custom-format-folder-head';
     if(folder.id){head.draggable=true;head.dataset.customFormatFolderDrag=folder.id}
-    head.innerHTML=`<button class="custom-format-folder-toggle" type="button" data-custom-format-action="toggle-folder" aria-expanded="${String(!folder.collapsed)}"><span class="custom-format-folder-chevron" aria-hidden="true"></span><span class="custom-format-folder-name" title="${htmlEsc(folder.name)}">${htmlEsc(folder.name)} <span class="custom-format-folder-count">[${presets.length}]</span></span></button>${folder.id?'<span class="custom-format-folder-actions"><button type="button" data-custom-format-action="rename-folder" title="폴더 이름 변경" aria-label="폴더 이름 변경">✎</button><button type="button" data-custom-format-action="delete-folder" title="폴더 닫기" aria-label="폴더 닫기">×</button></span>':''}`;
+    head.innerHTML=`<button class="custom-format-folder-toggle" type="button" data-custom-format-action="toggle-folder" aria-expanded="${String(!folder.collapsed)}"><span class="custom-format-folder-chevron" aria-hidden="true"></span><span class="custom-format-folder-name" title="${htmlEsc(folder.name)}">${htmlEsc(folder.name)} <span class="custom-format-folder-count">[${presets.length}]</span></span></button>${folder.id?'<span class="custom-format-folder-actions"><button type="button" data-custom-format-action="rename-folder" title="폴더 이름 변경" aria-label="폴더 이름 변경"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"></path></svg></button><button type="button" data-custom-format-action="delete-folder" title="폴더 닫기" aria-label="폴더 닫기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"></path></svg></button></span>':''}`;
     if(folder.id)group.appendChild(head);
     const items=document.createElement('div');
     items.className='custom-format-items';
-    items.hidden=!!folder.collapsed&&!query;
+    items.hidden=!!folder.collapsed&&!query&&!customFormatFolderFilter;
     presets.forEach(preset=>{
       const item=document.createElement('div');
       item.className='custom-format-item'+(selectedCustomFormatIds.has(preset.id)?' is-selected':'');
       item.dataset.presetId=preset.id;
       item.draggable=true;
-      item.innerHTML=`<button class="custom-format-apply" type="button" data-custom-format-action="apply"><span class="custom-format-name">${htmlEsc(preset.name)}${preset.shortcut?`<kbd>${htmlEsc(preset.shortcut)}</kbd>`:''}</span><span class="custom-format-sample" style="${htmlEsc(customFormatInlineStyle(preset))}">${htmlEsc(preset.previewText||(uiLanguage!=='ko'?localized('Preview text'):'미리보기 텍스트'))}</span></button><div class="custom-format-item-actions"><button type="button" data-custom-format-action="edit" title="서식 수정" aria-label="서식 수정">⚙</button><button type="button" data-custom-format-action="duplicate" title="복제" aria-label="복제"><svg class="custom-format-duplicate-icon" width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><rect x="2" y="2" width="7" height="7" rx=".8"></rect><rect x="5" y="5" width="7" height="7" rx=".8"></rect></svg></button><button type="button" data-custom-format-action="delete" title="삭제" aria-label="삭제">×</button></div>`;
+      const sample=preset.previewText&&!['미리보기 텍스트',localized('Preview text')].includes(preset.previewText)?preset.previewText:'';
+      item.innerHTML=`<button class="custom-format-apply" type="button" data-custom-format-action="apply" title="${htmlEsc(preset.name)}"><span class="custom-format-name">${htmlEsc(preset.name)}</span><span class="custom-format-sample">${htmlEsc(sample)}</span>${preset.shortcut?`<kbd>${htmlEsc(preset.shortcut)}</kbd>`:''}</button><div class="custom-format-item-actions"><button type="button" data-custom-format-action="edit" title="서식 수정" aria-label="서식 수정"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"></path></svg></button><button type="button" data-custom-format-action="duplicate" title="복제" aria-label="복제"><svg class="custom-format-duplicate-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="11" height="11" rx="2"></rect><path d="M9 19.5h9.5a1 1 0 0 0 1-1V9"></path></svg></button><button type="button" data-custom-format-action="delete" title="삭제" aria-label="삭제"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"></path></svg></button></div>`;
+      showCustomFormatStyle(item.querySelector('.custom-format-name'),preset);
       items.appendChild(item);
     });
     if(!presets.length&&!query){
@@ -17229,6 +17254,7 @@ function renderCustomFormatPanel(){
     list.appendChild(group);
   });
   if(!visibleCount&&query)list.innerHTML='<div class="custom-format-empty">검색 결과가 없습니다.</div>';
+  renderCustomFormatTarget();
   positionCustomFormatPanel();
 }
 function selectCustomFormatPreset(presetId,event){
@@ -17311,10 +17337,17 @@ function ensureCustomFormatPanel(){
   customFormatPanel.className='custom-format-panel';
   customFormatPanel.hidden=true;
   customFormatPanel.innerHTML=`
-    <div class="custom-format-panel-head"><strong>사용자 지정 서식</strong><button type="button" data-custom-format-action="close" aria-label="닫기">×</button></div>
-    <div class="custom-format-action-row"><button type="button" data-custom-format-action="new">새 서식</button><button type="button" data-custom-format-action="save-selection">선택 서식 저장</button></div>
-    <div class="custom-format-search-row"><label class="custom-format-search"><input type="search" data-custom-format-search placeholder="서식명" aria-label="사용자 지정 서식명 검색"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="7" cy="7" r="4.5"></circle><path d="m10.5 10.5 3 3"></path></svg></label><button type="button" class="custom-format-folder-add" data-custom-format-action="new-folder" title="폴더 추가" aria-label="폴더 추가"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2.5 5.5h5l1.6 1.8h8.4v8.2h-15zM10 9.5v4M8 11.5h4"/></svg></button></div>
-    <div class="custom-format-list"></div>`;
+    <div class="custom-format-search-row"><label class="custom-format-search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"></circle><path d="m15.5 15.5 5 5"></path></svg><input type="search" data-custom-format-search placeholder="서식명" aria-label="사용자 지정 서식명 검색"></label><button type="button" class="custom-format-folder-add" data-custom-format-action="new-folder" title="폴더 추가" aria-label="폴더 추가"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2.5 5.5h5l1.6 1.8h8.4v8.2h-15zM10 9.5v4M8 11.5h4"/></svg></button><button type="button" class="custom-format-folder-add" data-custom-format-action="close" title="닫기" aria-label="닫기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"></path></svg></button></div>
+    <nav class="custom-format-tabs" hidden></nav>
+    <div class="custom-format-list"></div>
+    <div class="custom-format-action-row"><p class="custom-format-target"><small>고른 글자</small><span></span></p><button type="button" data-custom-format-action="new">새 서식</button><button type="button" data-custom-format-action="save-selection">선택 서식 저장</button></div>`;
+  customFormatPanel.setAttribute('role','dialog');customFormatPanel.setAttribute('aria-label','사용자 지정 서식');
+  // Pointing at a style tries it on the selected words before anything is changed.
+  const list=customFormatPanel.querySelector('.custom-format-list');
+  const tryOn=event=>{const id=event.target.closest?.('[data-preset-id]')?.dataset.presetId;renderCustomFormatTarget(id?loadCustomFormats().presets.find(preset=>preset.id===id):null)};
+  list.addEventListener('pointerover',tryOn);list.addEventListener('focusin',tryOn);list.addEventListener('pointerleave',()=>renderCustomFormatTarget());
+  document.addEventListener('selectionchange',()=>{if(!customFormatPanel.hidden&&els.preview.contains(getSelection()?.anchorNode))renderCustomFormatTarget()});
+  customFormatPanel.querySelector('.custom-format-tabs').onclick=event=>{const button=event.target.closest('[data-format-folder-tab]');if(!button)return;customFormatFolderFilter=button.dataset.formatFolderTab;list.scrollTop=0;renderCustomFormatPanel()};
   customFormatPanel.querySelector('[data-custom-format-search]').addEventListener('input',renderCustomFormatPanel);
   customFormatPanel.addEventListener('click',handleCustomFormatPanelClick);
   installScrollStepButtons(customFormatPanel.querySelector('.custom-format-list'),'vertical','custom-format-folder-scroll');
@@ -17413,7 +17446,7 @@ function customFormatEditor(preset=null,source=null){
   const store=loadCustomFormats();
   const initial={
     name:preset?.name||(uiLanguage!=='ko'?localized('New style'):'새 서식'),
-    folderId:preset?.folderId||'',
+    folderId:preset?.folderId||(preset?'':customFormatFolderFilter),
     previewText:uiLanguage!=='ko'&&preset?.previewText==='미리보기 텍스트'?localized('Preview text'):preset?.previewText||source?.previewText||(uiLanguage!=='ko'?localized('Preview text'):'미리보기 텍스트'),
     shortcut:preset?.shortcut||'',
     fields:preset?.fields||(source?CUSTOM_FORMAT_FIELDS.filter(field=>source.available[field]):['blockTag','fontSize','color']),
@@ -17437,25 +17470,22 @@ function customFormatEditor(preset=null,source=null){
       const checked=initial.fields.includes(field);
       return `<label><input type="checkbox" data-custom-field="${field}" ${checked?'checked':''}><span>${CUSTOM_FORMAT_FIELD_LABELS[field]}</span></label>`;
     }).join('');
-    wrap.innerHTML=`<div class="modal-card custom-format-editor-card" role="dialog" aria-modal="true" aria-labelledby="custom-format-editor-title">
-      <h3 id="custom-format-editor-title">${preset?'사용자 지정 서식 수정':source?'선택 서식 저장':'새 사용자 지정 서식'}</h3>
-      <p class="custom-format-editor-subtitle">${source?'선택한 텍스트에 실제로 적용된 속성만 저장 항목으로 선택했습니다.':'왼쪽에서 서식을 만들고, 오른쪽에서 이름과 저장할 속성을 정합니다.'}</p>
-      <div class="custom-format-editor-grid">
-        <div class="custom-format-editor-main">
-          <section class="custom-format-editor-section">
-          <strong class="custom-format-editor-section-title">서식 설정</strong>
-          <span class="custom-format-editor-section-desc">아래 값을 바꾸면 해당 속성이 자동으로 저장 항목에 포함됩니다.</span>
-          <div class="custom-format-control-row">
-            <label><span>서식</span><select data-custom-control="blockTag"><option value="p">본문</option><option value="h1">제목 1</option><option value="h2">제목 2</option><option value="h3">제목 3</option><option value="h4">제목 4</option><option value="h5">제목 5</option></select></label>
-            <label><span>글자 크기</span><div class="custom-format-number-control"><input type="number" min="6" max="160" data-custom-control="fontSize"><span class="custom-format-unit">px</span><span class="size-stepper custom-format-size-stepper" aria-label="서식 글씨 크기 조절"><button class="size-up" type="button" data-custom-font-step="1" aria-label="글씨 크기 1px 키우기"></button><button class="size-down" type="button" data-custom-font-step="-1" aria-label="글씨 크기 1px 줄이기"></button></span></div></label>
-            <label><span>글자 간격</span><div class="custom-format-number-control custom-format-letter-spacing"><input type="number" min="50" max="200" step="1" data-custom-control="letterSpacing"><span class="custom-format-unit">%</span><span class="size-stepper custom-format-size-stepper" aria-label="글자 간격 조절"><button class="size-up" type="button" data-custom-letter-step="1" aria-label="글자 간격 늘리기"></button><button class="size-down" type="button" data-custom-letter-step="-1" aria-label="글자 간격 줄이기"></button></span></div></label>
-          </div>
-          <div class="custom-format-inline-tools"><button type="button" data-custom-toggle="bold" title="굵게" aria-label="굵게"><b>B</b></button><button type="button" data-custom-toggle="italic" title="기울임" aria-label="기울임"><i>I</i></button><button type="button" data-custom-toggle="underline" title="밑줄" aria-label="밑줄"><u>U</u></button><button type="button" data-custom-toggle="strike" title="취소선" aria-label="취소선"><s>S</s></button><span class="custom-format-inline-separator"></span><button type="button" data-custom-align="left" title="왼쪽 정렬" aria-label="왼쪽 정렬"><svg viewBox="0 0 18 18" aria-hidden="true"><path d="M3 4h12M3 8h8M3 12h12M3 16h8"/></svg></button><button type="button" data-custom-align="center" title="가운데 정렬" aria-label="가운데 정렬"><svg viewBox="0 0 18 18" aria-hidden="true"><path d="M3 4h12M5 8h8M3 12h12M5 16h8"/></svg></button><button type="button" data-custom-align="right" title="오른쪽 정렬" aria-label="오른쪽 정렬"><svg viewBox="0 0 18 18" aria-hidden="true"><path d="M3 4h12M7 8h8M3 12h12M7 16h8"/></svg></button></div>
-          <div class="custom-format-color-row">
-            <div class="custom-format-color-control"><span>글자색</span><button class="custom-format-color-button" type="button" data-custom-color-open="color" aria-expanded="false"><i class="custom-format-color-chip"></i><code class="custom-format-color-code"></code><span class="custom-format-color-chevron">▼</span></button></div>
-            <div class="custom-format-color-control"><span>배경색</span><button class="custom-format-color-button" type="button" data-custom-color-open="backgroundColor" aria-expanded="false"><i class="custom-format-color-chip"></i><code class="custom-format-color-code"></code><span class="custom-format-color-chevron">▼</span></button></div>
-          </div>
-          </section>
+    const editorTitle=preset?'사용자 지정 서식 수정':source?'선택 서식 저장':'새 사용자 지정 서식';
+    wrap.innerHTML=`<div class="custom-format-editor-card" role="dialog" aria-modal="true" aria-label="${editorTitle}">
+      <header><input type="text" maxlength="60" data-custom-meta="name" aria-label="서식명" title="서식명"><button class="tool" type="button" data-custom-editor-action="cancel">취소</button><button class="tool primary" type="button" data-custom-editor-action="save">저장</button></header>
+      <div class="custom-format-editor-body">
+        <div class="custom-format-preview" title="문구를 직접 바꿔 저장 목록에서 보일 예시를 확인할 수 있습니다."><span class="custom-format-preview-text" contenteditable="true" spellcheck="false"></span></div>
+        <div class="custom-format-editor-rows">
+          <b>모양</b><div class="custom-format-inline-tools"><span><button type="button" data-custom-toggle="bold" title="굵게" aria-label="굵게"><b>B</b></button><button type="button" data-custom-toggle="italic" title="기울임" aria-label="기울임"><i>I</i></button><button type="button" data-custom-toggle="underline" title="밑줄" aria-label="밑줄"><u>U</u></button><button type="button" data-custom-toggle="strike" title="취소선" aria-label="취소선"><s>S</s></button></span><span><button type="button" data-custom-align="left" title="왼쪽 정렬" aria-label="왼쪽 정렬"><svg viewBox="0 0 18 18" aria-hidden="true"><path d="M3 4h12M3 8h8M3 12h12M3 16h8"/></svg></button><button type="button" data-custom-align="center" title="가운데 정렬" aria-label="가운데 정렬"><svg viewBox="0 0 18 18" aria-hidden="true"><path d="M3 4h12M5 8h8M3 12h12M5 16h8"/></svg></button><button type="button" data-custom-align="right" title="오른쪽 정렬" aria-label="오른쪽 정렬"><svg viewBox="0 0 18 18" aria-hidden="true"><path d="M3 4h12M7 8h8M3 12h12M7 16h8"/></svg></button></span></div>
+          <b>서식</b><div><select data-custom-control="blockTag" aria-label="서식"><option value="p">본문</option><option value="h1">제목 1</option><option value="h2">제목 2</option><option value="h3">제목 3</option><option value="h4">제목 4</option><option value="h5">제목 5</option></select><label><span>글자 크기</span><span class="custom-format-number-control"><input type="number" min="6" max="160" step="1" data-custom-control="fontSize" aria-label="글자 크기"><span class="custom-format-unit">px</span><span class="size-stepper custom-format-size-stepper"><button class="size-up" type="button" data-custom-font-step="1" aria-label="글씨 크기 1px 키우기"></button><button class="size-down" type="button" data-custom-font-step="-1" aria-label="글씨 크기 1px 줄이기"></button></span></span></label><label><span>글자 간격</span><span class="custom-format-number-control"><input type="number" min="50" max="200" step="1" data-custom-control="letterSpacing" aria-label="글자 간격"><span class="custom-format-unit">%</span><span class="size-stepper custom-format-size-stepper"><button class="size-up" type="button" data-custom-letter-step="1" aria-label="글자 간격 늘리기"></button><button class="size-down" type="button" data-custom-letter-step="-1" aria-label="글자 간격 줄이기"></button></span></span></label></div>
+          <b>글자색</b><div><span class="custom-format-swatches" data-custom-swatches="color"></span><button class="custom-format-color-button" type="button" data-custom-color-open="color" aria-expanded="false"><i class="custom-format-color-chip"></i><code class="custom-format-color-code"></code><span class="custom-format-color-chevron">▼</span></button></div>
+          <b>배경색</b><div><span class="custom-format-swatches" data-custom-swatches="backgroundColor"></span><button class="custom-format-color-button" type="button" data-custom-color-open="backgroundColor" aria-expanded="false"><i class="custom-format-color-chip"></i><code class="custom-format-color-code"></code><span class="custom-format-color-chevron">▼</span></button></div>
+          <b data-custom-opacity-row>투명도</b><div data-custom-opacity-row><input type="range" min="0" max="100" step="1" data-custom-inline-opacity aria-label="배경색 투명도 퍼센트"><output data-custom-color-opacity-output></output></div>
+          <b>단축키</b><div><button class="custom-format-shortcut-button" type="button" data-custom-shortcut-record></button><small class="custom-format-shortcut-help">버튼을 누른 뒤 원하는 키 조합을 입력하세요.</small></div>
+          <b>폴더</b><div class="custom-format-folder-select"><select data-custom-meta="folder" aria-label="폴더"><option value="">개별 서식</option>${store.folders.map(folder=>`<option value="${htmlEsc(folder.id)}">${htmlEsc(folder.name)}</option>`).join('')}</select><button type="button" data-custom-folder-add title="폴더 추가" aria-label="폴더 추가">＋</button></div>
+          <b>저장할 항목</b><div class="custom-format-fields">${fieldRows}<small>${source?'선택한 텍스트에 실제로 적용된 속성만 저장 항목으로 선택했습니다.':'체크한 속성만 텍스트에 적용됩니다.'}</small></div>
+        </div>
+      </div>
           <div class="cp-panel custom-format-color-panel hidden" data-custom-color-panel>
               <div class="cp-picker-row">
               <div class="cp-picker-top"><span>색 조절</span><span class="cp-current" data-custom-color-current></span></div>
@@ -17467,27 +17497,6 @@ function customFormatEditor(preset=null,source=null){
             <details class="cp-section recent-colors" open><summary>최근 사용 <small>우클릭으로 저장</small></summary><div class="cp-swatches" data-custom-color-history></div></details>
             <details class="cp-section" open><summary>저장됨 <small>우클릭으로 삭제</small></summary><div class="cp-swatches" data-custom-color-saved></div><div class="cp-save-row"><button class="cp-save-btn" type="button" data-custom-color-default>초기화</button></div></details>
           </div>
-          <section class="custom-format-editor-section" style="margin-top:12px">
-            <strong class="custom-format-editor-section-title">미리보기</strong>
-            <span class="custom-format-editor-section-desc">문구를 직접 바꿔 저장 목록에서 보일 예시를 확인할 수 있습니다.</span>
-            <div class="custom-format-preview"><span class="custom-format-preview-text" contenteditable="true" spellcheck="false"></span></div>
-          </section>
-        </div>
-        <div class="custom-format-editor-side">
-          <section class="custom-format-editor-section">
-            <strong class="custom-format-editor-section-title">저장 정보</strong>
-            <label><span>서식명</span><input type="text" maxlength="60" data-custom-meta="name"></label>
-            <label class="custom-format-meta-field"><span>폴더</span><span class="custom-format-folder-select"><select data-custom-meta="folder"><option value="">개별 서식</option>${store.folders.map(folder=>`<option value="${htmlEsc(folder.id)}">${htmlEsc(folder.name)}</option>`).join('')}</select><button type="button" data-custom-folder-add title="폴더 추가" aria-label="폴더 추가">＋</button></span></label>
-            <label class="custom-format-meta-field"><span>단축키</span><button class="custom-format-shortcut-button" type="button" data-custom-shortcut-record></button><small class="custom-format-shortcut-help">버튼을 누른 뒤 원하는 키 조합을 입력하세요.</small></label>
-          </section>
-          <section class="custom-format-editor-section">
-            <strong class="custom-format-editor-section-title">저장할 항목</strong>
-            <span class="custom-format-editor-section-desc">체크한 속성만 텍스트에 적용됩니다.</span>
-            <div class="custom-format-fields">${fieldRows}</div>
-          </section>
-        </div>
-      </div>
-      <div class="modal-actions"><button class="tool" type="button" data-custom-editor-action="cancel">취소</button><button class="tool primary" type="button" data-custom-editor-action="save">저장</button></div>
     </div>`;
     const preview=wrap.querySelector('.custom-format-preview-text');
     const control=name=>wrap.querySelector(`[data-custom-control="${name}"]`);
@@ -17603,7 +17612,7 @@ function customFormatEditor(preset=null,source=null){
     const colorOpacityRow=colorPanel.querySelector('[data-custom-color-opacity-row]');
     const colorOpacity=colorPanel.querySelector('[data-custom-color-opacity]');
     const colorOpacityNumber=colorPanel.querySelector('[data-custom-color-opacity-number]');
-    const colorOpacityOutput=colorPanel.querySelector('[data-custom-color-opacity-output]');
+    const colorOpacityOutput=wrap.querySelector('[data-custom-color-opacity-output]'),inlineOpacity=wrap.querySelector('[data-custom-inline-opacity]');
     let colorChannel='color';
     const colorType=()=>colorChannel==='color'?'text':'bg';
     const colorFallback=()=>colorChannel==='color'?'#111111':'transparent';
@@ -17611,7 +17620,18 @@ function customFormatEditor(preset=null,source=null){
       color:['#111111','#ffffff','#ff0000','#ff7a00','#00c853','#0057ff','#7a00ff','#ff0080'],
       backgroundColor:['#111111','#ffffff','#f3f4f6','#f8f4e6','#e3d5d5','#cae4e8','#ddd6fe','#fce7f3']
     };
+    wrap.querySelectorAll('[data-custom-swatches]').forEach(row=>{
+      const channel=row.dataset.customSwatches;
+      row.replaceChildren(...[...(channel==='backgroundColor'?['transparent']:[]),...colorPalettes[channel]].map(color=>{
+        const button=document.createElement('button');button.type='button';button.dataset.color=color;button.title=color==='transparent'?previewUiText('없음'):color;button.setAttribute('aria-label',button.title);button.style.background=color;
+        button.onclick=()=>{colorChannel=channel;setCustomFormatColor(color,{recent:color!=='transparent'})};
+        return button;
+      }));
+    });
     const updateColorButtons=()=>wrap.querySelectorAll('[data-custom-color-open]').forEach(button=>{
+      wrap.querySelectorAll('[data-custom-opacity-row]').forEach(row=>row.hidden=values.backgroundColor==='transparent');
+      inlineOpacity.value=String(values.backgroundOpacity??100);colorOpacityOutput.textContent=`${inlineOpacity.value}%`;
+      wrap.querySelectorAll('[data-custom-swatches] button').forEach(swatch=>swatch.setAttribute('aria-pressed',String(swatch.dataset.color===String(values[swatch.parentElement.dataset.customSwatches]).toLowerCase())));
       const value=values[button.dataset.customColorOpen];
       const chip=button.querySelector('.custom-format-color-chip');
       chip.classList.toggle('is-transparent',value==='transparent');
@@ -17724,7 +17744,7 @@ function customFormatEditor(preset=null,source=null){
       setFieldChecked('backgroundColor',true);
       updateColorButtons();refresh();
     };
-    colorOpacity.addEventListener('input',event=>setCustomFormatOpacity(event.target.value));
+    [colorOpacity,inlineOpacity].forEach(input=>input.addEventListener('input',event=>setCustomFormatOpacity(event.target.value)));
     colorOpacityNumber.addEventListener('input',event=>setCustomFormatOpacity(event.target.value));
     function syncCustomFormatColorSliders(color){
       const rgb=hexToRgb(color);
@@ -17810,7 +17830,9 @@ function customFormatEditor(preset=null,source=null){
       setFieldChecked('textAlign',true);
       refresh();
     }));
-    const close=result=>{window.removeEventListener('keydown',recordShortcut,true);wrap.remove();resolve(result)};
+    const onKey=event=>{if(event.key!=='Escape'||event.defaultPrevented||[...document.querySelectorAll('.modal-backdrop:not([hidden])')].at(-1)!==wrap||recordingShortcut)return;event.preventDefault();event.stopImmediatePropagation();if(!colorPanel.classList.contains('hidden')){colorPanel.classList.add('hidden');updateColorButtons()}else close(null)};
+    const close=result=>{document.removeEventListener('keydown',onKey,true);window.removeEventListener('keydown',recordShortcut,true);wrap.remove();resolve(result)};
+    document.addEventListener('keydown',onKey,true);
     wrap.addEventListener('click',event=>{
       if(event.target===wrap||event.target.closest('[data-custom-editor-action="cancel"]'))return close(null);
       if(!event.target.closest('[data-custom-editor-action="save"]'))return;
@@ -22295,6 +22317,7 @@ const EN_TEXT={
   'MD 파일을 이 폴더에 추가합니다. 다른 템플릿을 폴더 이름으로 끌어와도 됩니다.':'Adds an MD file to this folder. You can also drag other templates onto the folder name.',
   '글 사이에 작게 끼워 넣습니다. ($…$)':'Placed small within your text. ($…$)',
   '위아래를 비우고 가운데에 크게 놓습니다. ($$…$$)':'Placed large in the centre with space above and below. ($$…$$)',
+  '고른 글자':'Selected text','모양':'Appearance',
   '옵션 분류':'Option categories','글쓰기':'Writing','화면':'Display','도구':'Tools','Markdown 창':'Markdown pane','누른 자리에서 바로 다음 줄로 넘어갑니다.':'Moves to the next line right where you press it.','미리보기에서 Markdown 쓰기':'Write Markdown in the preview','문법을 입력하면 바로 서식이 됩니다.':'What you type turns into formatting right away.','주소를 링크로 바꾸기':'Turn addresses into links','붙여넣은 주소를 누를 수 있게 만듭니다.':'Makes a pasted address clickable.','기호 안 공백 정리':'Tidy spaces inside symbols','잘못 들어간 공백 때문에 서식이 깨지지 않습니다.':'Stray spaces no longer break your formatting.','목록으로 바꿀 때 서식 확인':'Check formatting before making a list','색상이나 강조가 있으면 먼저 물어봅니다.':'Asks first when there is color or emphasis.','제목 1과 제목 2 아래에 선을 긋습니다.':'Draws a line below headings 1 and 2.','제목별 접기':'Fold by headings','다음 같은 단계 제목까지 접습니다.':'Folds up to the next heading of the same level.','구분선별 접기':'Fold by dividers','다음 구분선까지 접습니다.':'Folds up to the next divider.','글자색 보정':'Adjust text colors','배경에 묻히는 글자색을 읽기 쉽게 바꿉니다.':'Makes text that blends into the background readable.','행 번호':'Line numbers','줄 왼쪽에 번호를 붙입니다.':'Numbers each line on the left.','긴 줄 줄바꿈':'Wrap long lines','가로로 밀지 않아도 한눈에 보입니다.':'See it all without scrolling sideways.','미리보기 자리':'Preview position','Markdown 창의 어느 쪽에 둘까요?':'Which side of the Markdown pane?','함께 스크롤':'Scroll together','한쪽을 내리면 같은 내용을 따라갑니다.':'The other side follows to the same content.','선택한 곳 표시':'Show what you select','고른 글을 반대쪽에서도 찾아 줍니다.':'Finds the selected text on the other side too.','다른 문서를 옆에 두고 함께 편집합니다.':'Edit another document side by side.','한쪽을 내린 만큼 다른 쪽도 움직입니다.':'The other document moves by the same distance.','각 문서 안에서 어디에 둘까요?':'Where inside each document?','위':'Top','아래':'Bottom','문장에 마우스를 올려 원문을 고칩니다.':'Rest the pointer on a sentence to edit its source.','표 머리글에서 행을 거르거나 정렬합니다.':'Filter or sort rows from the table header.','문서의 #태그를 모아 바로 이동합니다.':'Gathers the #tags in a document and jumps to them.',
   '달력 설정':'Calendar','장 단위로 나누기':'Split into pages','넘치는 내용을 다음 장으로 옮깁니다. PDF도 같게 나뉩니다. 1단에서 사용할 수 있습니다.':'Moves overflowing content to the next page. The PDF breaks at the same places. Works with one column.','한 장에 다 들어가지 않는 문단, 이미지, 표의 행을 다음 장으로 옮깁니다.':'Moves paragraphs, images and table rows that do not fit to the next page.','장 나누기 버튼 표시':'Show page break button','장 나누기 모드 사용 중':'Page break mode is on','종료':'Turn off','나눌 문단 사이에 마우스를 올리세요.':'Point between the paragraphs to split.','나눌 문단 사이를 누르세요.':'Tap between the paragraphs to split.','보기나 분할 화면에서 나눌 수 있습니다.':'Pages can be split in Preview or Split view.','문단 사이에 마우스를 올리면 버튼이 나타납니다.':'Shows a button when you point between paragraphs.','문단 사이를 누르면 버튼이 나타납니다.':'Shows a button when you tap between paragraphs.','버튼을 누르면 그 아래 내용이 새 장에서 시작합니다. 나눈 자리에 다시 마우스를 올리면 해제할 수 있습니다.':'Click the button to start a new page there. Point at the break again to remove it.','나누기 해제':'Remove break','페이지 보기 전환':'Toggle page view','종이 모양 페이지 보기를 켜거나 끄기':'Turn paper page view on or off','용지 방향 전환':'Toggle orientation','선택한 문서의 세로·가로 방향 바꾸기':'Switch the selected document between portrait and landscape','장 나누기':'Page break','편집 화면에서 현재 위치 아래에 장 나누기 삽입':'Insert a page break below the current line','페이지':'Page','페이지 보기와 장 나누기':'Page view and page breaks','구분선':'Dividers','한 문서':'Single document','두 문서':'Two documents',
   '데이터 앞의 빈 행·열까지 A1부터 보여줍니다. 삽입할 범위는 바뀌지 않습니다.':'Show empty rows and columns before the data, starting at A1. The inserted range does not change.','끔':'Off','켬':'On',
