@@ -1738,11 +1738,40 @@ const previewHasColumns=preview=>document.body.classList.contains('document-page
 // Text runs down the first column to the end of the sheet and goes on in the next.
 // When the columns of one sheet are full, the sheet grows and all of them reach its end.
 function fillPageColumns(preview){
-  if(!previewHasColumns(preview)||!preview.clientWidth){preview.classList.remove('fills-columns');return}
+  if(!previewHasColumns(preview)||!preview.clientWidth){preview.classList.remove('fills-columns');preview.style.removeProperty('--column-lines');return}
   preview.classList.add('fills-columns');
   const box=preview.getBoundingClientRect(),style=getComputedStyle(preview);
   const right=box.right-Number.parseFloat(style.paddingRight)+20,bottom=box.bottom-Number.parseFloat(style.paddingBottom)+2;
   if(pagedBlocks(preview).some(block=>{const rect=block.getBoundingClientRect();return rect.height>.5&&(rect.right>right||rect.bottom>bottom)}))preview.classList.remove('fills-columns');
+  drawColumnLines(preview);
+}
+// The browser draws a line only where the next column has text too. These run down
+// to the last row with text in any column, and stop at tables across the sheet.
+function columnLinesSvg(rule,columns,width,height,gap,parts){
+  const step=(width-gap*(columns-1))/columns+gap,{style}=rule,double=style==='double',w=double?Math.max(1,rule.width/3):rule.width;
+  const dash=style==='dashed'?` stroke-dasharray="${Math.max(4,w*3)} ${Math.max(3,w*2)}"`:style==='dotted'?` stroke-linecap="round" stroke-dasharray="0 ${w*2}"`:'';
+  let path='';
+  if(style!=='none')parts.forEach(([top,bottom])=>{
+    for(let index=1;index<columns;index++)(double?[-w,w]:[0]).forEach(shift=>{path+=`M${+(index*step-gap/2+shift).toFixed(2)} ${+(top+(style==='dotted'?w/2:0)).toFixed(1)}V${+bottom.toFixed(1)}`});
+  });
+  return`<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}"><path d="${path}" fill="none" stroke="#000" stroke-width="${w}"${dash}/></svg>`;
+}
+function drawColumnLines(preview){
+  const{columns,rule}=previewPageSettings(preview);
+  if(rule.style==='none'){preview.style.removeProperty('--column-lines');return}
+  const box=preview.getBoundingClientRect(),style=getComputedStyle(preview),unit=box.width/preview.offsetWidth||1;
+  const left=Number.parseFloat(style.paddingLeft),top=Number.parseFloat(style.paddingTop),width=preview.offsetWidth-left-Number.parseFloat(style.paddingRight),height=preview.offsetHeight-top;
+  const parts=[];let part=null;
+  pagedBlocks(preview).forEach(block=>{
+    if(block.matches('.zz-page-break,.sheet-table-scroll')||block.matches('table')&&getComputedStyle(block).columnSpan==='all'){part=null;return}
+    for(const rect of block.getClientRects()){
+      if(rect.height<.5)continue;
+      const start=(rect.top-box.top)/unit-top,end=(rect.bottom-box.top)/unit-top;
+      if(!part)parts.push(part=[start,end]);else{part[0]=Math.min(part[0],start);part[1]=Math.max(part[1],end)}
+    }
+  });
+  const image=`url("data:image/svg+xml,${encodeURIComponent(columnLinesSvg(rule,columns,width,height,42,parts))}")`;
+  if(preview.style.getPropertyValue('--column-lines')!==image)preview.style.setProperty('--column-lines',image);
 }
 function paginatePreview(preview){
   if(!preview)return;
@@ -1900,7 +1929,6 @@ function applyDocumentPageLayout(){
   [[els.primaryDocumentPane,primaryFile,els.preview],[els.secondaryDocumentPane,secondaryFile,els.secondaryPreview]].forEach(([pane,file,preview])=>{
     if(!pane)return;
     const{orientation,columns,margin,rule}=documentPageSettings(file);
-    pane.style.setProperty('--rule-style',rule.style);pane.style.setProperty('--rule-width',`${rule.width}px`);
     pane.style.setProperty('--rule-color',rule.color||rule.shade);
     pane.classList.toggle('page-landscape',orientation==='landscape');
     PAGE_MARGIN_SIDES.forEach(side=>pane.style.setProperty(`--margin-${side}`,`${(margin[side]*96/25.4).toFixed(2)}px`));
@@ -1924,15 +1952,20 @@ function applyDocumentPageLayout(){
   if($('page-layout-target'))$('page-layout-target').textContent=secondaryFile?documentPaneFileName(file):'';
 }
 function syncColumnRule(){
-  const select=$('document-column-rule');
-  if(!select)return;
-  const{columns,rule}=documentPageSettings(activePageSettingsFile()),detail=document.querySelector('.column-rule-detail'),width=$('document-column-rule-width');
-  select.value=rule.style;select.disabled=!documentPageViewEnabled||columns<2;
-  detail.hidden=columns<2||rule.style==='none';
-  width.value=rule.width;paintRangeFill(width);detail.querySelector('output').textContent=`${rule.width}px`;
+  const panel=$('column-rule-panel');
+  if(!panel)return;
+  const{columns,rule}=documentPageSettings(activePageSettingsFile()),width=$('document-column-rule-width'),usable=documentPageViewEnabled&&columns>1,drawn=usable&&rule.style!=='none';
+  $('document-column-rule').value=rule.style;$('document-column-rule').disabled=!usable;
+  $('column-rule-open').disabled=!usable;$('column-rule-open').parentElement.classList.toggle('is-unused',!usable);
+  const[from,kind,size]=$('column-rule-summary').children;
+  from.hidden=columns>1;kind.hidden=columns<2;size.hidden=columns<2||rule.style==='none';
+  kind.textContent=$('document-column-rule').selectedOptions[0].textContent;size.textContent=` · ${rule.width}px`;
+  width.value=rule.width;width.disabled=!drawn;paintRangeFill(width);panel.querySelector('output').textContent=`${rule.width}px`;
   $('document-column-rule-color').value=rule.color;
-  $('document-column-rule-swatch').style.background=rule.color||rule.shade;
-  detail.querySelector('.column-rule-reset').disabled=!documentPageViewEnabled||!rule.color;
+  $('document-column-rule-swatch').style.background=rule.color||rule.shade;$('document-column-rule-swatch').disabled=!drawn;
+  panel.querySelector('.column-rule-reset').disabled=!drawn||!rule.color;
+  $('column-rule-default').disabled=!usable||!activePageSettingsFile()?.pageColumnRule;
+  if(!usable)panel.classList.add('hidden');
 }
 function activePageSettingsFile(){
   return documentSplitState.activePane==='secondary'&&documentSplitState.secondaryFile?documentSplitState.secondaryFile:state.files[state.active];
@@ -12862,6 +12895,152 @@ function chosenPrintMargin(preview){
   const{margin,marginPreset}=previewPageSettings(preview);
   return marginPreset==='default'?null:margin;
 }
+// Sheets of a document in columns. Each stretch of text is laid out once in a box as
+// high as the paper; its columns run on to the right, and every sheet shows its own.
+async function buildColumnPrintPages(source,live,scale,shouldCancel=null){
+  const factor=printScaleValue(scale)/100,{orientation,columns,rule}=previewPageSettings(live),landscape=orientation==='landscape';
+  const paper=landscape?{width:1123,height:794}:{width:794,height:1123},margins=pageMarginPixels(live),gap=42;
+  const width=(paper.width-margins.left-margins.right)/factor,room=Math.floor((paper.height-margins.top-margins.bottom)/factor),turn=width+gap;
+  const clone=source.cloneNode(true);
+  clone.querySelectorAll('.lazy-doc-section').forEach(renderLazyPreviewSection);
+  normalizePrintClone(clone);
+  const blocks=pagedBlocks(clone).flatMap(block=>block.classList.contains('lazy-doc-section')?[...block.children]:[block]);
+  const staging=document.createElement('div'),pages=[];
+  staging.className='paged-render-staging';document.body.appendChild(staging);
+  let area=null,used=0;
+  const newPage=()=>{
+    const page=document.createElement('div');
+    page.className='print-flow-page print-screen-page';
+    if(landscape)page.dataset.orientation='landscape';
+    PAGE_MARGIN_SIDES.forEach(side=>page.style.setProperty(`--margin-${side}`,`${margins[side]}px`));
+    area=document.createElement('div');area.className='print-screen-area';
+    if(factor!==1)area.style.setProperty('--print-factor',String(factor));
+    Object.assign(area.style,{width:`${width}px`,height:`${room}px`,overflow:'hidden'});
+    page.appendChild(area);staging.appendChild(page);pages.push(page);used=0;
+  };
+  // Places blocks on the sheet, in columns when a height is given ("auto" evens them out).
+  const place=(items,height)=>{
+    const body=document.createElement('article');
+    body.className='preview print-screen-body';
+    if(height){
+      const set=(name,value)=>body.style.setProperty(name,value,'important');
+      set('column-count',String(columns));set('column-gap',`${gap}px`);
+      if(height!=='auto'){set('height',`${height}px`);set('column-fill','auto')}
+    }else body.style.setProperty('display','flow-root','important');
+    items.forEach(item=>body.appendChild(item.cloneNode(true)));
+    body.style.setProperty('position','absolute','important');body.style.left='0';body.style.top=`${used}px`;
+    area.appendChild(body);
+    return body;
+  };
+  // The lines of what a sheet shows of a body, down to its last row with text.
+  const ruleBody=body=>{
+    const box=area.getBoundingClientRect(),unit=box.width/width;
+    let end=0;
+    [...body.children].forEach(node=>{if(!node.dataset.printBefore)for(const rect of node.getClientRects())if(rect.height&&rect.right>box.left+1&&rect.left<box.right-1)end=Math.max(end,(rect.bottom-box.top)/unit)});
+    if(rule.style==='none'||end<=used)return;
+    const lines=document.createElement('div');lines.className='print-column-lines';
+    lines.innerHTML=columnLinesSvg(rule,columns,width,room,gap,[[used,Math.min(room,end)]]);
+    lines.firstChild.firstChild.removeAttribute('stroke');lines.style.setProperty('stroke',rule.color||rule.shade);
+    area.appendChild(lines);
+  };
+  const ready=root=>Promise.all([...root.querySelectorAll('img')].map(image=>image.complete?null:image.decode?.().catch(()=>{})));
+  // The column and height at which every block starts and ends.
+  const measure=body=>{
+    const box=body.getBoundingClientRect(),unit=box.width/width,step=(width-gap*(columns-1))/columns+gap;
+    let last={from:0,to:0,top:0,bottom:0};
+    return[...body.children].map(node=>{
+      const rects=[...node.getClientRects()].filter(rect=>rect.width||rect.height);
+      if(!rects.length)return last={...last,from:last.to,top:last.bottom};
+      const column=rect=>Math.max(0,Math.round((rect.left-box.left)/unit/step-.3)),end=rects.at(-1);
+      return last={from:column(rects[0]),to:column(end),top:(rects[0].top-box.top)/unit,bottom:(end.bottom-box.top)/unit};
+    });
+  };
+  const heading=node=>/^H[1-6]$/.test(node.tagName);
+  const placeText=async(items,evened)=>{
+    while(items.length){
+      if(shouldCancel?.())return;
+      const height=room-used;
+      if(used&&height<90){newPage();continue}
+      const body=place(items,height);await ready(body);
+      const spots=measure(body),end=spots.reduce((most,spot)=>Math.max(most,spot.to),0);
+      if(end<columns){
+        if(!evened){ruleBody(body);used=room;return}
+        body.remove();
+        const even=place(items,'auto');await ready(even);ruleBody(even);
+        used+=even.offsetHeight;return;
+      }
+      body.remove();
+      if(used){
+        // The rest of a started sheet takes whole blocks, never a heading alone.
+        let fit=spots.findIndex(spot=>spot.to>=columns);
+        while(fit&&heading(items[fit-1]))fit--;
+        if(fit){const part=place(items.slice(0,fit),height);await ready(part);ruleBody(part)}
+        items=items.slice(fit);newPage();continue;
+      }
+      const count=Math.floor(end/columns)+1;
+      for(let index=0;index<count;index++){
+        if(shouldCancel?.())return;
+        if(index)newPage();
+        const first=spots.findIndex(spot=>spot.to>=index*columns),after=spots.findIndex(spot=>spot.from>=(index+1)*columns);
+        const start=spots[first],turned=Math.floor(start.from/columns),shown=items.slice(first,after<0?undefined:after);
+        const part=place(shown,room);
+        if(first){
+          // What came before keeps its place without being repeated on every sheet.
+          const before=document.createElement('div');
+          before.dataset.printBefore='1';
+          before.style.cssText=`height:${(start.from-turned*columns)*room+start.top}px;margin:0;padding:0`;
+          part.firstElementChild.style.setProperty('margin-top','0','important');part.prepend(before);
+        }
+        part.style.left=`${-(index-turned)*turn}px`;
+        await ready(part);ruleBody(part);
+        if(index%4===3)await yieldPrintRender();
+      }
+      const tail=spots.at(-1);
+      used=evened&&end%columns===0?Math.min(room,Math.ceil(tail.bottom)):room;return;
+    }
+  };
+  try{
+    newPage();
+    const sample=place(blocks);await document.fonts.ready;
+    const kinds=[...sample.children].map(node=>{const style=getComputedStyle(node);return{across:style.columnSpan==='all',space:Math.max(parseFloat(style.marginTop)||0,parseFloat(style.marginBottom)||0,12)}});
+    sample.remove();
+    let text=[];
+    const flush=async evened=>{const items=text;text=[];if(items.length)await placeText(items,evened)};
+    for(let index=0;index<blocks.length;index++){
+      if(shouldCancel?.())return[];
+      const block=blocks[index],{across,space}=kinds[index];
+      if(block.classList.contains('zz-page-break')){await flush(false);if(used)newPage();continue}
+      if(!across){text.push(block);continue}
+      await flush(true);
+      if(used)used+=space;
+      const table=block.matches('table')?block:null;
+      let body=place([block]);await ready(body);
+      if(used+body.offsetHeight>room+1){
+        body.remove();
+        // A wide table goes on row by row, with its heading on every sheet.
+        const rows=table?[...table.tBodies].flatMap(part=>[...part.rows]):[];
+        if(rows.length<2){if(used)newPage();body=place([block]);used+=body.offsetHeight+space;continue}
+        const shell=table.cloneNode(true);[...shell.tBodies].forEach((part,at)=>at?part.remove():part.replaceChildren());
+        let from=0;
+        while(from<rows.length){
+          if(shouldCancel?.())return[];
+          body=place([shell]);
+          const target=body.querySelector('tbody');rows.slice(from).forEach(row=>target.appendChild(row.cloneNode(true)));
+          await ready(body);
+          const top=body.getBoundingClientRect(),unit=top.width/width;
+          let fit=[...target.rows].findIndex(row=>used+(row.getBoundingClientRect().bottom-top.top)/unit>room+1);
+          if(fit<0){used+=body.offsetHeight+space;break}
+          if(!fit){if(used){body.remove();newPage();continue}fit=1}
+          [...target.rows].slice(fit).forEach(row=>row.remove());from+=fit;
+          if(from<rows.length)newPage();
+        }
+      }else used+=body.offsetHeight+space;
+    }
+    await flush(false);
+    if(shouldCancel?.())return[];
+    return pages.filter(page=>{page.remove();return page.textContent.trim()||page.querySelector('img,svg,canvas,video,table')});
+  }finally{staging.remove()}
+}
 async function buildBlockPrintPages(source,scale,shouldCancel=null,margin=null){
   const factor=printScaleValue(scale)/100;
   const pageWidth=210,pageHeight=297,{left:marginLeft,right:marginRight,top:marginTop,bottom:marginBottom}=margin||{left:7,right:7,top:6,bottom:7};
@@ -13071,7 +13250,7 @@ async function renderNupPrintSheets(source,scale,pagesPerSheet,target,pageCache=
     return arrangePagedPrintPages(pages,pagesPerSheet,target,cachedTotal,pageNumberSettings);
   }
   const live=source?._pagedSource||source;
-  const blockPages=previewIsPaged(live)?await buildScreenPrintPages(live,scale,shouldCancel):await buildBlockPrintPages(source,scale,shouldCancel,source?._printMargin||chosenPrintMargin(source));
+  const blockPages=previewIsPaged(live)?await buildScreenPrintPages(live,scale,shouldCancel):live&&previewHasColumns(live)?await buildColumnPrintPages(source,live,scale,shouldCancel):await buildBlockPrintPages(source,scale,shouldCancel,source?._printMargin||chosenPrintMargin(source));
   if(shouldCancel?.())return 0;
   if(pageCache){
     if(pageCache.size>=5)pageCache.delete(pageCache.keys().next().value);
@@ -13267,7 +13446,7 @@ function showPrintScaleDialog(source){
     // large documents while keeping the final PDF preparation unchanged.
     article.querySelectorAll('.lazy-doc-section').forEach(renderLazyPreviewSection);
     normalizePrintClone(article);
-    if(previewIsPaged(source))article._pagedSource=source;
+    if(previewIsPaged(source)||previewHasColumns(source))article._pagedSource=source;
     article._printMargin=chosenPrintMargin(source);
     const input=wrap.querySelector('#print-scale-input');
     const pagesSelect=wrap.querySelector('#print-pages-select');
@@ -13283,7 +13462,7 @@ function showPrintScaleDialog(source){
     const formatPreview=wrap.querySelector('[data-print-page-format-preview]');
     const printButton=wrap.querySelector('[data-print-action="print"]');
     const viewerValue=wrap.querySelector('.print-viewer-value');
-    let viewerZoom=previewIsPaged(source)&&source.closest('.document-pane.page-landscape')?80:100;
+    let viewerZoom=(previewIsPaged(source)||previewHasColumns(source))&&source.closest('.document-pane.page-landscape')?80:100;
     const updateViewerZoom=()=>{
       viewerZoom=Math.max(40,Math.min(180,viewerZoom));
       surface.style.zoom=String(viewerZoom/100);
@@ -21797,7 +21976,7 @@ tableSizePanel.querySelector('.table-delimiter-options').addEventListener('chang
 $('table-delimited-text').addEventListener('input',updateDelimiterControls);
 $('table-custom-delimiter').addEventListener('input',updateDelimiterControls);
 document.addEventListener('click',e=>{
-  if(!e.target.closest('.info-notice')&&!e.target.closest('.cp-wrap')&&!e.target.closest('.cp-panel')&&!e.target.closest('#fmt-insert-toggle')&&!e.target.closest('#ins-menu')&&!e.target.closest('#table-insert-control')&&!e.target.closest('#table-size-panel')&&!e.target.closest('#ac-panel')&&!e.target.closest('#autocorrect-toggle')&&!e.target.closest('#page-layout-panel')&&!e.target.closest('#page-layout-toggle')&&!e.target.closest('.option-example-popover'))
+  if(!e.target.closest('.info-notice')&&!e.target.closest('.cp-wrap')&&!e.target.closest('.cp-panel')&&!e.target.closest('#fmt-insert-toggle')&&!e.target.closest('#ins-menu')&&!e.target.closest('#table-insert-control')&&!e.target.closest('#table-size-panel')&&!e.target.closest('#ac-panel')&&!e.target.closest('#autocorrect-toggle')&&!e.target.closest('#page-layout-panel,#column-rule-panel')&&!e.target.closest('#page-layout-toggle')&&!e.target.closest('.option-example-popover'))
     closeAllPanels();
 });
 
@@ -21877,15 +22056,21 @@ const pageLayoutPanelHtml=`
   <div class="opt-row page-pick"><b>여백</b><select class="opt-native" id="document-page-margin" tabindex="-1" aria-hidden="true"><option value="very-narrow">매우 좁게</option><option value="narrow">좁게</option><option value="default">기본</option><option value="wide">넓게</option><option value="custom">직접 입력</option></select><div class="opt-pick" role="radiogroup" aria-label="여백" data-pick="document-page-margin"><button type="button" role="radio" data-value="very-narrow"><i class="opt-sheet" style="padding:3px" aria-hidden="true"><s></s></i><span>매우 좁게</span></button><button type="button" role="radio" data-value="narrow"><i class="opt-sheet" style="padding:6px" aria-hidden="true"><s></s></i><span>좁게</span></button><button type="button" role="radio" data-value="default"><i class="opt-sheet" style="padding:8px 9px" aria-hidden="true"><s></s></i><span>기본</span></button><button type="button" role="radio" data-value="wide"><i class="opt-sheet" style="padding:11px 13px" aria-hidden="true"><s></s></i><span>넓게</span></button><button type="button" role="radio" data-value="custom"><i class="opt-sheet is-custom" aria-hidden="true">mm</i><span>직접 입력</span></button></div></div>
   <div class="page-margin-custom" hidden><p>${PAGE_MARGIN_SIDES.map(side=>`<span>${PAGE_MARGIN_NAMES[side]}</span> <b data-side="${side}"></b>`).join('<i> · </i>')}</p><button type="button">수정</button></div>
   <div class="opt-row page-pick"><b>본문 단</b><select class="opt-native" id="document-page-columns" tabindex="-1" aria-hidden="true"><option value="1">1단</option><option value="2">2단</option><option value="3">3단</option><option value="4">4단</option></select><div class="opt-pick" role="radiogroup" aria-label="본문 단" data-pick="document-page-columns"><button type="button" role="radio" data-value="1"><i class="opt-sheet" aria-hidden="true"><s></s></i><span>1단</span></button><button type="button" role="radio" data-value="2"><i class="opt-sheet" aria-hidden="true"><s></s><s></s></i><span>2단</span></button><button type="button" role="radio" data-value="3"><i class="opt-sheet" aria-hidden="true"><s></s><s></s><s></s></i><span>3단</span></button><button type="button" role="radio" data-value="4"><i class="opt-sheet" aria-hidden="true"><s></s><s></s><s></s><s></s></i><span>4단</span></button></div></div>
-  <div class="opt-row page-pick"><b>단 구분선</b><select class="opt-native" id="document-column-rule" tabindex="-1" aria-hidden="true"><option value="none">없음</option><option value="solid">선</option><option value="dashed">끊은 선</option><option value="dotted">점</option><option value="double">두 줄</option></select><div class="opt-pick" role="radiogroup" aria-label="단 구분선" data-pick="document-column-rule"><button type="button" role="radio" data-value="none"><i class="opt-sheet has-rule" aria-hidden="true"><s></s><s></s></i><span>없음</span></button><button type="button" role="radio" data-value="solid"><i class="opt-sheet has-rule" aria-hidden="true"><s></s><u style="border-left-style:solid"></u><s></s></i><span>선</span></button><button type="button" role="radio" data-value="dashed"><i class="opt-sheet has-rule" aria-hidden="true"><s></s><u style="border-left-style:dashed"></u><s></s></i><span>끊은 선</span></button><button type="button" role="radio" data-value="dotted"><i class="opt-sheet has-rule" aria-hidden="true"><s></s><u style="border-left-style:dotted"></u><s></s></i><span>점</span></button><button type="button" role="radio" data-value="double"><i class="opt-sheet has-rule" aria-hidden="true"><s></s><u style="border-left-style:double"></u><s></s></i><span>두 줄</span></button></div></div>
-  <div class="column-rule-detail" hidden><label><span>굵기</span><input type="range" min="1" max="8" step="1" id="document-column-rule-width"><output></output></label><div><span>선 색</span><input type="hidden" id="document-column-rule-color"><button type="button" class="column-rule-color" id="document-column-rule-swatch" aria-label="선 색"></button><button type="button" class="column-rule-reset">기본색</button></div></div>
+  <div class="column-rule-row"><b id="column-rule-name">단 구분선</b><p id="column-rule-summary"><span>2단부터 사용할 수 있습니다.</span><span></span><span></span></p><button type="button" id="column-rule-open" aria-haspopup="dialog" aria-controls="column-rule-panel" aria-describedby="column-rule-name">설정</button></div>
   <div class="page-layout-panel-sep"></div>
   </div></div>
   <label class="opt-row"><span><b>장 단위로 나누기</b><small>넘치는 내용을 다음 장으로 옮깁니다. PDF도 같게 나뉩니다. 1단에서 사용할 수 있습니다.</small></span><input type="checkbox" role="switch" id="enable-document-page-guides"></label>
   <label class="opt-row"><span><b>장 나누기 버튼 표시</b><small>${matchMedia('(hover:none)').matches?'문단 사이를 누르면 버튼이 나타납니다.':'문단 사이에 마우스를 올리면 버튼이 나타납니다.'}</small></span><input type="checkbox" role="switch" id="enable-page-break-hover"></label>
 </div>`;
-document.body.insertAdjacentHTML('beforeend',pageLayoutPanelHtml);
-PANELS.push('ac-panel','page-layout-panel');TOGGLES.push('autocorrect-toggle','page-layout-toggle');
+document.body.insertAdjacentHTML('beforeend',pageLayoutPanelHtml+`
+<div id="column-rule-panel" class="column-rule-panel hidden" role="dialog" aria-labelledby="column-rule-title">
+  <header><h3 id="column-rule-title">단 구분선</h3><button type="button" id="column-rule-close" aria-label="닫기">×</button></header>
+  <select class="opt-native" id="document-column-rule" tabindex="-1" aria-hidden="true"><option value="none">없음</option><option value="solid">선</option><option value="dashed">끊은 선</option><option value="dotted">점</option><option value="double">두 줄</option></select><div class="opt-pick" role="radiogroup" aria-label="단 구분선" data-pick="document-column-rule"><button type="button" role="radio" data-value="none"><i class="opt-sheet has-rule" aria-hidden="true"><s></s><s></s></i><span>없음</span></button><button type="button" role="radio" data-value="solid"><i class="opt-sheet has-rule" aria-hidden="true"><s></s><u style="border-left-style:solid"></u><s></s></i><span>선</span></button><button type="button" role="radio" data-value="dashed"><i class="opt-sheet has-rule" aria-hidden="true"><s></s><u style="border-left-style:dashed"></u><s></s></i><span>끊은 선</span></button><button type="button" role="radio" data-value="dotted"><i class="opt-sheet has-rule" aria-hidden="true"><s></s><u style="border-left-style:dotted"></u><s></s></i><span>점</span></button><button type="button" role="radio" data-value="double"><i class="opt-sheet has-rule" aria-hidden="true"><s></s><u style="border-left-style:double"></u><s></s></i><span>두 줄</span></button></div>
+  <label class="column-rule-line"><span>굵기</span><input type="range" min="1" max="8" step="1" id="document-column-rule-width"><output></output></label>
+  <div class="column-rule-line"><span>선 색</span><input type="hidden" id="document-column-rule-color"><button type="button" class="column-rule-color" id="document-column-rule-swatch" aria-label="선 색"></button><button type="button" class="column-rule-reset">기본색</button></div>
+  <footer><button type="button" id="column-rule-default">초기화</button></footer>
+</div>`);
+PANELS.push('ac-panel','page-layout-panel','column-rule-panel');TOGGLES.push('autocorrect-toggle','page-layout-toggle');
 // A section label folds what follows it, up to the next label. Kept per section.
 const FOLDED_SECTIONS_KEY='zz-folded-sections-v1';
 function makeSectionsFoldable(container,scope){
@@ -22024,7 +22209,6 @@ const optionPreviewExamples={
   'document-page-orientation':{body:'<div class="option-live-demo"><small>세로는 일반 문서, 가로는 표와 넓은 내용에 적합합니다. 가로 방향에서 분할 보기는 편집과 보기를 위아래로 놓습니다.</small><div class="option-orientation-demo"><section><span></span><span></span><span></span></section><div><b>세로</b><b>가로</b></div></div></div>'},
   'document-page-margin':{body:'<div class="option-live-demo"><small>종이 가장자리와 내용 사이의 간격을 정합니다. PDF에도 같게 적용됩니다.</small><div class="option-margin-demo"><section><span></span></section><div><b>좁게</b><b>넓게</b></div></div></div>'},
   'document-page-columns':{body:'<div class="option-live-demo"><small>페이지 본문을 1~4개의 세로 단으로 나눕니다.</small><div class="option-columns-demo"><section><span></span><span></span><span></span><span></span></section><div><b>1단</b><b>2단</b><b>3단</b><b>4단</b></div></div></div>'},
-  'document-column-rule':{body:'<div class="option-live-demo"><small>단 사이에 선을 긋습니다. 2단부터 사용할 수 있습니다.</small><div class="option-rule-demo"><section><span></span><i></i><span></span></section></div></div>'},
   'enable-heading-fold':{body:'<div class="option-live-demo"><small>제목 1~6 앞에 화살표가 생기며, 누르면 다음 같은 단계 제목 전까지의 내용이 접힙니다. 본문 문단은 접기 기준이 아닙니다.</small><div class="option-fold-demo"><div><i></i><b>제목 1</b></div><section><p>제목 아래 내용</p></section><div><i></i><b>제목 2</b></div><p>본문 내용</p></div></div>'},
   'enable-divider-fold':{body:'<div class="option-live-demo"><small>구분선 A부터 다음 구분선 B 직전까지 접습니다. 다음 구분선이 없으면 문서 끝까지 접습니다.</small><div class="option-fold-demo"><div><i></i><hr><b>A</b></div><section><p>A와 B 사이의 내용</p></section><div><i></i><hr><b>B</b></div><p>본문 내용</p></div></div>'},
   'enable-paragraph-break':{body:'<div class="option-live-demo"><small>Enter를 누르면 다음 줄이 바로 만들어집니다.</small><div class="option-enter-animation"><span>첫 번째 줄</span><i>Enter ↵</i><span>두 번째 줄</span><b></b></div></div>'},
@@ -22130,7 +22314,7 @@ $('page-layout-toggle').onclick=e=>{
   e.stopPropagation();
   releasePreviewInteractionReferences();
   const open=!$('page-layout-panel').classList.contains('hidden');
-  if(open)closeAllPanels();else{openPanel('page-layout-panel','page-layout-toggle');syncOptionPicks()}
+  if(open)closeAllPanels();else{openPanel('page-layout-panel','page-layout-toggle');syncColumnRule();syncOptionPicks()}
 };
 $('enable-document-split').onchange=e=>setDocumentSplitEnabled(e.target.checked);
 $('open-document-split').onclick=e=>{e.preventDefault();e.stopPropagation();if(!documentSplitEnabled)return;closeAllPanels();showDocumentSplitPicker()};
@@ -22440,22 +22624,49 @@ $('document-column-rule').onchange=e=>setColumnRule({style:e.target.value});
 $('document-column-rule-width').oninput=e=>setColumnRule({width:Number(e.target.value)});
 $('document-column-rule-color').addEventListener('input',e=>setColumnRule({color:e.target.value}));
 document.querySelector('.column-rule-reset').onclick=()=>{setColumnRule({color:''});$('document-column-rule-swatch').focus()};
+$('column-rule-default').onclick=()=>{setActiveDocumentPageSetting('pageColumnRule',undefined);$('document-column-rule-swatch').blur()};
+// Beside the page settings, which move aside if the window has no room for both.
+function placeColumnRulePanel(){
+  const page=$('page-layout-panel'),panel=$('column-rule-panel'),box=page.getBoundingClientRect(),width=panel.offsetWidth;
+  let left=box.right+8;
+  if(box.width+width+24<=innerWidth){
+    if(left+width>innerWidth-8){left=innerWidth-8-width;page.style.left=`${left-8-box.width}px`}
+  }else left=Math.max(12,(innerWidth-width)/2);
+  panel.style.left=`${left}px`;panel.style.top=`${Math.max(8,Math.min(box.top,innerHeight-panel.offsetHeight-8))}px`;
+}
+function closeColumnRulePanel(){
+  if(tableTemplateColorTarget?.button===$('document-column-rule-swatch'))showPagePanels(false);
+  $('column-rule-panel').classList.add('hidden');$('column-rule-open').focus();
+}
+// Opening another panel closes these two, so they are put back as they were.
+function showPagePanels(withRule){
+  const page=$('page-layout-panel'),scroll=page.scrollTop,toggle=$('page-layout-toggle');
+  closeAllPanels();
+  page.classList.remove('hidden');page.scrollTop=scroll;toggle.classList.add('active');toggle.setAttribute('aria-expanded','true');
+  $('column-rule-panel').classList.toggle('hidden',!withRule);
+}
+$('column-rule-open').onclick=()=>{
+  if(!$('column-rule-panel').classList.contains('hidden')){closeColumnRulePanel();return}
+  hideOptionPreview(true);$('column-rule-panel').classList.remove('hidden');syncOptionPicks();placeColumnRulePanel();
+  $('column-rule-panel').querySelector('[aria-checked="true"]')?.focus();
+};
+$('column-rule-close').onclick=closeColumnRulePanel;
+$('column-rule-panel').addEventListener('keydown',event=>{if(event.key==='Escape'){event.preventDefault();event.stopPropagation();closeColumnRulePanel()}});
 $('document-column-rule-swatch').onclick=e=>{
   e.preventDefault();e.stopPropagation();
-  const button=e.currentTarget,input=$('document-column-rule-color'),pagePanel=$('page-layout-panel'),panel=$('text-color-panel');
-  if(tableTemplateColorTarget?.button===button){closeAllPanels();openPanel('page-layout-panel','page-layout-toggle');return}
-  const start=input.value||'#808080',scroll=pagePanel.scrollTop;
-  openPanel('text-color-panel',button.id);
-  // The page panel stays open beside the colours.
-  pagePanel.classList.remove('hidden');pagePanel.scrollTop=scroll;$('page-layout-toggle').classList.add('active');$('page-layout-toggle').setAttribute('aria-expanded','true');
+  const button=e.currentTarget,input=$('document-column-rule-color'),panel=$('text-color-panel');
+  if(tableTemplateColorTarget?.button===button){showPagePanels(true);return}
+  const start=input.value||'#808080';
+  showPagePanels(true);
   setHexInputValue($('fmt-color'),start);syncColorButtons();syncColorSliders('text',start);
-  panel.classList.add('table-template-color-picker');
+  panel.classList.remove('hidden');panel.classList.add('table-template-color-picker');button.classList.add('active');
   panel.querySelectorAll('.cp-section').forEach(section=>section.open=false);
-  requestAnimationFrame(()=>{
-    const box=pagePanel.getBoundingClientRect(),beside=box.right+8+panel.offsetWidth<=innerWidth-8?box.right+8:box.left-8-panel.offsetWidth;
-    panel.style.left=`${beside>=8?beside:Math.max(8,innerWidth-panel.offsetWidth-8)}px`;
-    panel.style.top=`${Math.max(8,Math.min(button.getBoundingClientRect().top-60,innerHeight-panel.offsetHeight-8))}px`;
-  });
+  const box=$('column-rule-panel').getBoundingClientRect(),page=$('page-layout-panel').getBoundingClientRect(),width=panel.offsetWidth;
+  const left=box.right+8+width<=innerWidth-8?box.right+8:page.left-8-width>=8?page.left-8-width:Math.max(8,innerWidth-width-8);
+  // Without room at the side it goes below the colour, never over it.
+  const over=left<box.right&&left+width>box.left,below=button.getBoundingClientRect().bottom+8;
+  panel.style.left=`${left}px`;
+  panel.style.top=`${Math.max(8,Math.min(over?below:box.top,innerHeight-panel.offsetHeight-8))}px`;
   tableTemplateColorTarget={input,button,type:'text',sync(){}};
 };
 $('enable-heading-fold').onchange=e=>{headingFoldEnabled=e.target.checked;if(!headingFoldEnabled){documentFoldState.primaryHeading.clear();documentFoldState.secondaryHeading.clear()}localStorage.setItem('md-option-heading-fold',headingFoldEnabled?'1':'0');[els.preview,els.secondaryPreview].forEach(preview=>fitDocumentPaper(preview));renderMarkdown(els.editor.value);if(documentSplitState.secondaryFile){els.secondaryPreview._zzRenderText=null;renderSecondaryPreview({defer:true})}};
@@ -23122,7 +23333,7 @@ const EN_TEXT={
   '브라우저 기본 글꼴이 운영체제의 기본 설정과 다릅니다.':'The browser default font differs from the operating system default.','브라우저 사용자 글꼴 감지':'Detect browser user font','새 창에서 다음 주소를 엽니다.':'Opens the following address in a new window.','선택 1':'Option 1','선택 문법 편집':'Edit selected syntax','선택 영역 전체에 동일하게 적용된 항목만 복사할 수 있습니다.':'Only formatting applied consistently across the selection can be copied.','선택한 글이 있으면 자동으로 들어옵니다. 만든 뒤에도 본문에서 수정할 수 있습니다.':'Selected text is inserted automatically and can still be edited in the document.','선택한 셀에 표를 어떤 방식으로 넣을까요?':'How should the table be inserted into the selected cell?',
   '셀 덮어쓰기':'Overwrite cells','셀 안에 표':'Nested table','셀을 드래그해 표시 범위를 선택하세요':'Drag across cells to choose the display range.','스크롤 허용':'Allow scrolling','시간 순서':'Timeline','시간 순서의 항목을 작성해 주세요.':'Enter timeline items.','시트':'Sheet','시트당 페이지':'Pages per sheet','PDF 세부설정':'PDF settings','쪽 표시':'Page numbers','세부설정':'Details','위치':'Position','상단':'Top','하단':'Bottom','1/8 페이지':'1/8 page','아래에 새 표':'New table below','연결된 위키 링크나 해시태그가 없습니다.':'No linked wiki links or hashtags.','요약할 문장이 없습니다.':'There are no sentences to summarize.','용도':'Purpose','원문':'Source','이동':'Move','이동…':'Move…','이미지 확인':'Check image',
   '일반 참고문헌':'Standard bibliography','읽기 전용':'Read only','저장될 MD 원문을 일반 Markdown 기준으로 표시합니다. 실제 모양은 파일을 여는 앱의 Markdown·HTML 지원 범위에 따라 달라질 수 있습니다.':'Shows the MD source that will be saved using standard Markdown. Its appearance may vary depending on the app’s Markdown and HTML support.','저장하고 닫기':'Save and close','질문과 답':'Questions and answers','참고문헌만':'Bibliography only','초기 크기':'Initial size','출처 정보':'Source details','출처 키':'Citation key','표 붙여넣기':'Paste table','표시 범위':'Display range','표시 위치':'Display position','한 번 작성한 내용을 원문, 요약, 관련 항목으로 전환해 볼 수 있습니다.':'Switch the same content between source, summary, and related-item views.','항목 비교':'Compare items','핵심 요약':'Key summary','행·열 머리글':'Row and column headers','형식':'Format','호환성 확인':'Compatibility check',
-  '문서 보기':'Document view','페이지 ▾':'Page ▾','페이지 설정':'Page settings','화면 표시 전용 · Markdown 저장 제외':'Display only · excluded from Markdown saves','용지 방향과 단, 내용 접기를 설정합니다':'Set page orientation, columns, and content folding','페이지 보기':'Page view','종이 크기와 여백을 표시합니다.':'Show paper size and margins.','한글 문서처럼 종이 크기와 여백 표시 · MD 저장 제외':'Show paper size and margins like a word processor · excluded from MD saves','용지 방향':'Page orientation','가로 모드의 분할 화면은 세로로 두 칸 배치':'In landscape mode, Split stacks Edit and Preview vertically','본문 단':'Text columns','단 구분선':'Column divider','선':'Line','끊은 선':'Dashes','점':'Dots','두 줄':'Double','굵기':'Thickness','선 색':'Line color','기본색':'Default color','단 사이에 선을 긋습니다. 2단부터 사용할 수 있습니다.':'Draws a line between columns. Available with two or more columns.','페이지 안의 본문을 한 단 또는 두 단으로 나눕니다.':'Arrange page content in one or two columns.','페이지 안에서 내용을 1단 또는 2단으로 배치':'Arrange page content in one or two columns','1단':'One column','2단':'Two columns','3단':'Three columns','4단':'Four columns','제목 1~6을 기준으로 아래 내용을 접거나 펼칩니다.':'Fold or expand content under Headings 1–6.','본문 문단은 접기 기준에서 제외합니다.':'Body paragraphs are not used as fold boundaries.','제목 1~6을 기준으로 아래 내용 접기·펼치기':'Fold or expand content under Headings 1–6','구분선 다음부터 다음 구분선 또는 제목 전까지 접거나 펼칩니다.':'Fold from a divider to the next divider or heading.','구분선(---) 다음 영역을 접거나 펼칩니다.':'Fold or expand the area after a divider (---).','구분선 다음 영역을 접기·펼치기':'Fold or expand the area after a divider','페이지 본문을 1~4개의 세로 단으로 나눕니다.':'Split page content into one to four columns.','구분선 A부터 다음 구분선 B 직전까지 접습니다. 다음 구분선이 없으면 문서 끝까지 접습니다.':'Fold from divider A to just before divider B, or to the document end.','A와 B 사이의 내용':'Content between A and B','데이터':'Data','빈 시작 칸':'Empty starting cell',
+  '문서 보기':'Document view','페이지 ▾':'Page ▾','페이지 설정':'Page settings','화면 표시 전용 · Markdown 저장 제외':'Display only · excluded from Markdown saves','용지 방향과 단, 내용 접기를 설정합니다':'Set page orientation, columns, and content folding','페이지 보기':'Page view','종이 크기와 여백을 표시합니다.':'Show paper size and margins.','한글 문서처럼 종이 크기와 여백 표시 · MD 저장 제외':'Show paper size and margins like a word processor · excluded from MD saves','용지 방향':'Page orientation','가로 모드의 분할 화면은 세로로 두 칸 배치':'In landscape mode, Split stacks Edit and Preview vertically','본문 단':'Text columns','단 구분선':'Column divider','선':'Line','끊은 선':'Dashes','점':'Dots','두 줄':'Double','굵기':'Thickness','선 색':'Line color','기본색':'Default color','2단부터 사용할 수 있습니다.':'Available with two or more columns.','페이지 안의 본문을 한 단 또는 두 단으로 나눕니다.':'Arrange page content in one or two columns.','페이지 안에서 내용을 1단 또는 2단으로 배치':'Arrange page content in one or two columns','1단':'One column','2단':'Two columns','3단':'Three columns','4단':'Four columns','제목 1~6을 기준으로 아래 내용을 접거나 펼칩니다.':'Fold or expand content under Headings 1–6.','본문 문단은 접기 기준에서 제외합니다.':'Body paragraphs are not used as fold boundaries.','제목 1~6을 기준으로 아래 내용 접기·펼치기':'Fold or expand content under Headings 1–6','구분선 다음부터 다음 구분선 또는 제목 전까지 접거나 펼칩니다.':'Fold from a divider to the next divider or heading.','구분선(---) 다음 영역을 접거나 펼칩니다.':'Fold or expand the area after a divider (---).','구분선 다음 영역을 접기·펼치기':'Fold or expand the area after a divider','페이지 본문을 1~4개의 세로 단으로 나눕니다.':'Split page content into one to four columns.','구분선 A부터 다음 구분선 B 직전까지 접습니다. 다음 구분선이 없으면 문서 끝까지 접습니다.':'Fold from divider A to just before divider B, or to the document end.','A와 B 사이의 내용':'Content between A and B','데이터':'Data','빈 시작 칸':'Empty starting cell',
   '편집 내용은 그대로 두고 미리보기만 종이 문서처럼 표시합니다. 용지 방향·여백·단은 MD 파일에도 저장되며, 다른 Markdown 앱에서는 표시되지 않습니다.':'Keeps editing content unchanged and presents Preview like a paper document. Orientation, margins, and columns are saved in the MD file but not displayed in other Markdown apps.','세로는 일반 문서, 가로는 표와 넓은 내용에 적합합니다. 가로 방향에서 분할 보기는 편집과 보기를 위아래로 놓습니다.':'Portrait suits regular documents; landscape suits tables and wide content. In landscape, Split stacks Edit and Preview vertically.','한 페이지 안의 본문 흐름을 1단 또는 2단으로 나눕니다. 쪽 나누기(***)는 다음 페이지를 시작합니다.':'Flows the page body through one or two columns. A page break (***) starts the next page.','제목 1~6 앞에 화살표가 생기며, 누르면 다음 같은 단계 제목 전까지의 내용이 접힙니다. 본문 문단은 접기 기준이 아닙니다.':'Adds an arrow before Headings 1–6. Selecting it folds content until the next heading of the same level. Body paragraphs are not fold boundaries.','제목 아래 내용':'Content under the heading','구분선(---)부터 다음 구분선이나 제목 전까지를 하나의 영역으로 접고 펼칩니다. 쪽 나누기(***)와는 별개입니다.':'Folds the area after a divider (---) until the next divider or heading. This is separate from a page break (***).','구분선 다음 내용':'Content after the divider','날짜':'Date','금액':'Amount','서울':'Seoul','B2부터 보기':'Show from B2','A1부터 보기':'Show from A1',
   '문서 내용을 종이 크기의 페이지로 보여줍니다. 화면 표시만 바뀌며 Markdown 파일에는 저장되지 않습니다.':'Shows document content on a paper-sized page. Only the display changes; this is not saved in Markdown.','세로는 일반 문서, 가로는 넓은 문서에 적합합니다. 가로에서 분할 보기를 사용하면 편집과 보기를 위아래로 배치합니다.':'Portrait suits regular documents and landscape suits wide documents. In landscape Split view, Edit and Preview are stacked vertically.','한 페이지 안의 본문을 한 단 또는 두 단으로 나눕니다. Markdown 원문은 바뀌지 않습니다.':'Divides the page body into one or two columns without changing the Markdown source.','제목 1~6 앞의 화살표로 해당 제목 아래 내용을 접거나 펼칩니다. 본문 문단은 접기 기준에서 제외됩니다.':'Use the arrow before Headings 1–6 to fold or expand their content. Body paragraphs are excluded as fold boundaries.','구분선(---) 옆의 화살표로 다음 구분선 또는 제목 전까지의 내용을 접거나 펼칩니다.':'Use the arrow beside a divider (---) to fold or expand content until the next divider or heading.','읽기':'Read','수정을 잠그고 문서를 읽기만 합니다':'Lock editing and read the document only',
   '기타 파일':'Other files','파이프':'Pipe','지원하지 않는 파일':'Unsupported files','숫자':'Number','다른 언어':'Other languages','언어 또는 나라 검색':'Search by language or country','일치하는 언어가 없습니다.':'No matching languages.','언어 변경':'Change language','언어 파일을 불러오지 못했습니다. 인터넷 연결을 확인해 주세요.':'Could not load the language file. Check your internet connection.','이름, 점수\n민지, 95\n서준, 88':'Name, Score\nJamie, 95\nAlex, 88','읽기 종료':'Exit reading','읽기 모드를 종료하고 편집으로 돌아갑니다':'Exit reading mode and return to editing','읽기 모드: 문서 수정이 잠겼습니다.':'Reading mode: editing is locked.',
