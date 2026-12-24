@@ -64,9 +64,10 @@ let splitPreviewWrapEnabled=savedOption('md-option-split-preview-wrap',true);
 let splitPanePreviewFirstEnabled=savedOption('md-option-split-preview-first',true);
 let splitSelectionLinkEnabled=savedOption('md-option-split-selection-link',true);
 let previewHeadingDividersEnabled=savedOption('md-option-preview-heading-dividers',true);
-let documentPageViewEnabled=savedOption('md-option-document-page-view',false);
-// These were once shared by all documents. A leftover choice must not reach new ones.
-['md-option-document-page-orientation','md-option-document-page-columns'].forEach(key=>localStorage.removeItem(key));
+// Page view and dividing into pages start off each time the app opens.
+let documentPageViewEnabled=false;
+// Leftovers of earlier versions, which kept these for all documents.
+['md-option-document-page-orientation','md-option-document-page-columns','md-option-document-page-view','md-option-document-page-guides','md-option-page-break-hover'].forEach(key=>localStorage.removeItem(key));
 let headingFoldEnabled=savedOption('md-option-heading-fold',false);
 let dividerFoldEnabled=savedOption('md-option-divider-fold',false);
 const documentFoldState={primaryHeading:new Set(),primaryDivider:new Set(),secondaryHeading:new Set(),secondaryDivider:new Set()};
@@ -77,15 +78,11 @@ function setPreviewHeadingDividers(enabled,{persist=true}={}){
   if(persist)localStorage.setItem('md-option-preview-heading-dividers',previewHeadingDividersEnabled?'1':'0');
 }
 setPreviewHeadingDividers(previewHeadingDividersEnabled,{persist:false});
-function applyDocumentPageView({persist=true}={}){
+function applyDocumentPageView(){
   document.body.classList.toggle('document-page-view',documentPageViewEnabled);
-  // Paper orientation has no effect without page view.
-  if($('document-page-orientation'))$('document-page-orientation').disabled=!documentPageViewEnabled;
-  if(persist){
-    localStorage.setItem('md-option-document-page-view',documentPageViewEnabled?'1':'0');
-  }
+  // Orientation, margins and columns have no effect without page view.
+  document.querySelectorAll('#page-layout-panel :is(select,input[type="number"])').forEach(control=>control.disabled=!documentPageViewEnabled);
 }
-applyDocumentPageView({persist:false});
 const collapsedOutlineSections={structure:false,tags:false};
 const collapsedOutlineHeadings=new Set();
 const imageExt=/\.(png|jpe?g|gif|webp|svg|bmp)$/i,mdExt=/\.(md|markdown)$/i;
@@ -1556,15 +1553,35 @@ function fitDocumentPaper(preview,turningOn=false){
 }
 const documentPaperObserver=new ResizeObserver(entries=>entries.forEach(entry=>fitDocumentPaper(entry.target)));
 [els.preview,els.secondaryPreview].forEach(preview=>{if(preview)documentPaperObserver.observe(preview)});
-// Orientation and columns belong to each document: portrait and one column
-// until chosen for that document.
+// Margins in millimetres. The default is that of the paper since page view began.
+const PAGE_MARGIN_SIDES=['top','bottom','left','right'],PAGE_MARGIN_MAX=80;
+const PAGE_MARGIN_PRESETS={
+  default:{top:25.4,bottom:25.4,left:19.05,right:19.05},
+  narrow:{top:12,bottom:12,left:12,right:12},
+  wide:{top:35,bottom:35,left:40,right:40}
+};
+// Orientation, margins and columns belong to each document: portrait, default
+// margins and one column until chosen for that document.
 function documentPageSettings(file){
-  return{orientation:file?.pageOrientation||'portrait',columns:Number(file?.pageColumns)||1};
+  const chosen=file?.pageMargin,preset=PAGE_MARGIN_PRESETS[chosen?.preset],margin={};
+  PAGE_MARGIN_SIDES.forEach(side=>{
+    const value=preset?preset[side]:Number(chosen?.[side]??NaN);
+    margin[side]=Number.isFinite(value)?Math.max(0,Math.min(PAGE_MARGIN_MAX,value)):PAGE_MARGIN_PRESETS.default[side];
+  });
+  return{orientation:file?.pageOrientation||'portrait',columns:Number(file?.pageColumns)||1,margin,marginPreset:preset?chosen.preset:chosen?'custom':'default'};
+}
+function previewPageSettings(preview){
+  return documentPageSettings(preview?.closest('#secondary-document-pane')?documentSplitState.secondaryFile:state.files[state.active]);
+}
+// The same margins in CSS pixels.
+function pageMarginPixels(preview){
+  const{margin}=previewPageSettings(preview);
+  return Object.fromEntries(PAGE_MARGIN_SIDES.map(side=>[side,margin[side]*96/25.4]));
 }
 // Sheets of a paged preview. Blocks and table rows that would cross the bottom
 // margin are pushed to the next sheet by rules in a stylesheet of our own, so
 // the editable content, its history and the saved Markdown never change.
-const PAGE_MARGIN_Y=96,PAGE_GAP=24;
+const PAGE_GAP=24;
 const pagedStyles=new WeakMap(),pagedLayouts=new WeakMap(),pagedFrames=new WeakMap(),pagedTimers=new WeakMap();
 function previewIsPaged(preview){
   // The width comes last because reading it forces a layout.
@@ -1652,7 +1669,7 @@ function paginatePreview(preview){
   const computed=getComputedStyle(preview),number=(name,fallback)=>Number.parseFloat(computed.getPropertyValue(name))||fallback;
   const landscape=pane.classList.contains('page-landscape');
   const scale=number('--page-fit',1)*number('--document-zoom',1),under=number('--glass-under',0),edge=number('--paper-edge',24)+under,paper=scale/paperPrintFactor(preview);
-  const height=(landscape?1123*.7071:794*1.4142)*paper,margin=PAGE_MARGIN_Y*paper;
+  const height=(landscape?1123*.7071:794*1.4142)*paper,margins=pageMarginPixels(preview),marginTop=margins.top*paper,marginBottom=margins.bottom*paper;
   const box=preview.getBoundingClientRect(),offset=preview.scrollTop-box.top-preview.clientTop;
   const measure=element=>{const rect=element.getBoundingClientRect();return{top:rect.top+offset,bottom:rect.bottom+offset}};
   const blocks=pagedBlocks(preview);
@@ -1660,14 +1677,14 @@ function paginatePreview(preview){
   let shift=0;
   const page=()=>pages[pages.length-1];
   const place=(top,bottom,forced=false)=>{
-    const current=page(),start=current.top+margin;
+    const current=page(),start=current.top+marginTop;
     let moved=0;
-    if(forced||(bottom+shift>current.top+current.height-margin+1&&top+shift>start+1)){
+    if(forced||(bottom+shift>current.top+current.height-marginBottom+1&&top+shift>start+1)){
       const next={top:current.top+current.height+PAGE_GAP,height,items:[]};
-      pages.push(next);moved=next.top+margin-(top+shift);shift+=moved;
+      pages.push(next);moved=next.top+marginTop-(top+shift);shift+=moved;
     }
     // Nothing is cut or hidden: a single block taller than a sheet gets a longer sheet.
-    const sheet=page();sheet.height=Math.max(sheet.height,bottom+shift+margin-sheet.top);
+    const sheet=page();sheet.height=Math.max(sheet.height,bottom+shift+marginBottom-sheet.top);
     return moved;
   };
   const addBreak=(kind,element,previous,moved,natural)=>breaks.push({kind,element,previous,moved,target:natural.bottom+shift,extra:0});
@@ -1688,9 +1705,9 @@ function paginatePreview(preview){
     let lead=first.bottom;
     if(next&&!next.matches('.zz-page-break')){
       const nextTable=pagedTable(next),nextRect=measure(nextTable?.rows[0]||(next.matches('ul,ol')&&next.firstElementChild)||next);
-      if(nextRect.bottom-rect.top<height-margin*2)lead=nextRect.bottom;
+      if(nextRect.bottom-rect.top<height-marginTop-marginBottom)lead=nextRect.bottom;
     }
-    const current=page(),startsPage=lead>first.bottom&&lead+shift>current.top+current.height-margin+1&&rect.top+shift>current.top+margin+1;
+    const current=page(),startsPage=lead>first.bottom&&lead+shift>current.top+current.height-marginBottom+1&&rect.top+shift>current.top+marginTop+1;
     const moved=place(rect.top,first.bottom,forced||startsPage);
     if(moved)addBreak('block',block,previous,moved,partRects?{bottom:partRects[0].bottom}:rect);
     if(moved)breaks[breaks.length-1].check=parts?parts[0][parts[0].length-1]:block;
@@ -1707,7 +1724,7 @@ function paginatePreview(preview){
     }
     const tail=measure(block).bottom;
     page().items.push({block,table,from,to:parts.length,parts});
-    page().height=Math.max(page().height,Math.min(tail+shift,page().top+page().height-margin)+margin-page().top);
+    page().height=Math.max(page().height,Math.min(tail+shift,page().top+page().height-marginBottom)+marginBottom-page().top);
   });
   if(forced)place(0,0,true);
   const last=page(),lastBlock=blocks[blocks.length-1];
@@ -1751,7 +1768,7 @@ function paginatePreview(preview){
   let drift=0,adjusted=false;
   breaks.forEach(item=>{const error=now(item.check||item.element)-item.target-drift;if(Math.abs(error)>.6){item.extra-=error;drift+=error;adjusted=true}});
   if(adjusted)write(0);
-  const end=lastBlock?now(lastBlock)+(Number.parseFloat(getComputedStyle(lastBlock).marginBottom)||0)*scale:edge+margin;
+  const end=lastBlock?now(lastBlock)+(Number.parseFloat(getComputedStyle(lastBlock).marginBottom)||0)*scale:edge+marginTop;
   write(last.top+last.height-end+edge-under);
   if(preview.scrollTop!==scrollTop)preview.scrollTop=scrollTop;
   pagedLayouts.set(preview,{pages,scale,landscape});
@@ -1788,15 +1805,20 @@ function applyDocumentPageLayout(){
   const secondaryFile=documentSplitState.secondaryFile,primaryFile=state.files[state.active];
   [[els.primaryDocumentPane,primaryFile,els.preview],[els.secondaryDocumentPane,secondaryFile,els.secondaryPreview]].forEach(([pane,file,preview])=>{
     if(!pane)return;
-    const{orientation,columns}=documentPageSettings(file);
+    const{orientation,columns,margin}=documentPageSettings(file);
     pane.classList.toggle('page-landscape',orientation==='landscape');
+    PAGE_MARGIN_SIDES.forEach(side=>pane.style.setProperty(`--margin-${side}`,`${(margin[side]*96/25.4).toFixed(2)}px`));
     for(let count=1;count<=4;count++)pane.classList.toggle(`page-columns-${count}`,columns===count);
     fitDocumentPaper(preview);
   });
   const file=documentSplitState.activePane==='secondary'&&secondaryFile?secondaryFile:primaryFile;
-  const{orientation,columns}=documentPageSettings(file);
+  const{orientation,columns,margin,marginPreset}=documentPageSettings(file);
   if($('document-page-orientation'))$('document-page-orientation').value=orientation;
   if($('document-page-columns'))$('document-page-columns').value=String(columns);
+  if($('document-page-margin')){
+    $('document-page-margin').value=marginPreset;
+    document.querySelectorAll('[data-page-margin]').forEach(input=>input.value=String(Math.round(margin[input.dataset.pageMargin]*10)/10));
+  }
   if($('page-layout-target'))$('page-layout-target').textContent=secondaryFile?documentPaneFileName(file):'';
 }
 function setActiveDocumentPageSetting(key,value){
@@ -12267,7 +12289,7 @@ async function buildScreenPrintPages(preview,printScale=100,shouldCancel=null){
 async function collectScreenPrintPages(preview,factor,shouldCancel){
   paginatePreview(preview);
   const{pages,scale,landscape}=pagedLayouts.get(preview);
-  const paper=landscape?{width:1123,height:794}:{width:794,height:1123},margin=PAGE_MARGIN_Y/factor,room=paper.height/factor-margin*2;
+  const paper=landscape?{width:1123,height:794}:{width:794,height:1123},margins=pageMarginPixels(preview),marginY=(margins.top+margins.bottom)/factor,room=paper.height/factor-marginY;
   const result=[];
   const clean=root=>{
     root.querySelectorAll('.line-gutter,.tbl-resize-handle,.tbl-row-resize-handle,.tbl-table-resize-handle,.img-resize-handle,.object-resize-handle,.block-move-handle,.form-move-handle,.document-fold-toggle,.table-filter-button').forEach(node=>node.remove());
@@ -12304,7 +12326,8 @@ async function collectScreenPrintPages(preview,factor,shouldCancel){
     const area=document.createElement('div');
     area.className='print-screen-area';
     if(factor!==1)area.style.setProperty('--print-factor',String(factor));
-    area.style.width=`${(paper.width-144)/factor}px`;
+    area.style.width=`${(paper.width-margins.left-margins.right)/factor}px`;
+    PAGE_MARGIN_SIDES.forEach(side=>page.style.setProperty(`--margin-${side}`,`${margins[side]}px`));
     const body=document.createElement('article');
     body.className='preview print-screen-body';
     items.forEach(item=>body.appendChild(fragment(item)));
@@ -12314,7 +12337,7 @@ async function collectScreenPrintPages(preview,factor,shouldCancel){
   };
   for(const sheet of pages){
     if(shouldCancel?.())return[];
-    const length=sheet.height/scale-margin*2;
+    const length=sheet.height/scale-marginY;
     if(length<=room+3){if(sheet.items.length)result.push(sheetElement(sheet.items,0,0))}
     else{
       // A block taller than the paper: cut between lines, never through one.
@@ -12329,10 +12352,16 @@ async function collectScreenPrintPages(preview,factor,shouldCancel){
   }
   return result;
 }
-async function buildBlockPrintPages(source,scale,shouldCancel=null){
+// Margins chosen in page view also apply when the PDF is not built from sheets.
+function chosenPrintMargin(preview){
+  if(!documentPageViewEnabled||![els.preview,els.secondaryPreview].includes(preview))return null;
+  const{margin,marginPreset}=previewPageSettings(preview);
+  return marginPreset==='default'?null:margin;
+}
+async function buildBlockPrintPages(source,scale,shouldCancel=null,margin=null){
   const factor=printScaleValue(scale)/100;
-  const pageWidth=210,pageHeight=297,marginX=7,marginTop=6,marginBottom=7;
-  const logicalWidth=(pageWidth-marginX*2)/factor;
+  const pageWidth=210,pageHeight=297,{left:marginLeft,right:marginRight,top:marginTop,bottom:marginBottom}=margin||{left:7,right:7,top:6,bottom:7};
+  const logicalWidth=(pageWidth-marginLeft-marginRight)/factor;
   const logicalHeight=(pageHeight-marginTop-marginBottom)/factor;
   const staging=document.createElement('div');
   staging.className='paged-render-staging print-block-staging';
@@ -12390,6 +12419,7 @@ async function buildBlockPrintPages(source,scale,shouldCancel=null){
       page.dataset.pageFlow='blocks';
       const slice=document.createElement('div');
       slice.className='print-flow-slice print-block-slice';
+      slice.style.inset=`${marginTop}mm ${marginRight}mm auto ${marginLeft}mm`;
       slice.style.height=`${(pageHeight-marginTop-marginBottom)*Math.min(1,(end-start)/limit)}mm`;
       const body=measureBody.cloneNode(true);
       body.style.setProperty('width',`${logicalWidth}mm`,'important');
@@ -12537,7 +12567,7 @@ async function renderNupPrintSheets(source,scale,pagesPerSheet,target,pageCache=
     return arrangePagedPrintPages(pages,pagesPerSheet,target,cachedTotal,pageNumberSettings);
   }
   const live=source?._pagedSource||source;
-  const blockPages=previewIsPaged(live)?await buildScreenPrintPages(live,scale,shouldCancel):await buildBlockPrintPages(source,scale,shouldCancel);
+  const blockPages=previewIsPaged(live)?await buildScreenPrintPages(live,scale,shouldCancel):await buildBlockPrintPages(source,scale,shouldCancel,source?._printMargin||chosenPrintMargin(source));
   if(shouldCancel?.())return 0;
   if(pageCache){
     if(pageCache.size>=5)pageCache.delete(pageCache.keys().next().value);
@@ -12734,6 +12764,7 @@ function showPrintScaleDialog(source){
     article.querySelectorAll('.lazy-doc-section').forEach(renderLazyPreviewSection);
     normalizePrintClone(article);
     if(previewIsPaged(source))article._pagedSource=source;
+    article._printMargin=chosenPrintMargin(source);
     const input=wrap.querySelector('#print-scale-input');
     const pagesSelect=wrap.querySelector('#print-pages-select');
     const pageNumberToggle=wrap.querySelector('[data-print-page-number]');
@@ -21066,6 +21097,8 @@ const pageLayoutPanelHtml=`
   <div class="page-layout-panel-head"><small id="page-layout-target"></small></div>
   <label title="문서 내용을 종이 크기의 페이지로 보여줍니다."><span><b>페이지 보기</b><small>종이 크기와 여백을 표시합니다.</small></span><input type="checkbox" id="enable-document-page-view"></label>
   <label><span><b>용지 방향</b><small>가로에서는 분할 화면을 위아래로 배치합니다.</small></span><select id="document-page-orientation" aria-label="용지 방향"><option value="portrait">세로</option><option value="landscape">가로</option></select></label>
+  <label><span><b>여백</b><small>종이 네 면의 간격입니다. (mm)</small></span><select id="document-page-margin" aria-label="여백"><option value="default">기본</option><option value="narrow">좁게</option><option value="wide">넓게</option><option value="custom">직접 입력</option></select></label>
+  <div class="page-margin-fields">${[['top','상단'],['bottom','하단'],['left','왼쪽'],['right','오른쪽']].map(([side,name])=>`<label><span>${name}</span><input type="number" inputmode="decimal" min="0" max="${PAGE_MARGIN_MAX}" step="1" data-page-margin="${side}"></label>`).join('')}</div>
   <div class="page-layout-panel-sep"></div>
   <label><span><b>장 단위로 나누기</b><small>넘치는 내용을 다음 장으로 옮깁니다. PDF도 같게 나뉩니다. 1단에서 사용할 수 있습니다.</small></span><input type="checkbox" id="enable-document-page-guides"></label>
   <label><span><b>문단 사이 장 나누기</b><small>${matchMedia('(hover:none)').matches?'문단 사이를 누르면 버튼이 나타납니다.':'문단 사이에 마우스를 올리면 버튼이 나타납니다.'}</small></span><input type="checkbox" id="enable-page-break-hover"></label>
@@ -21141,6 +21174,7 @@ const optionPreviewExamples={
   'enable-document-page-guides':{title:'장 단위로 나누기',body:'<div class="option-live-demo"><small>한 장에 다 들어가지 않는 문단, 이미지, 표의 행을 다음 장으로 옮깁니다.</small><div class="option-paged-demo"><section><span></span><span></span><span></span><b></b></section><section><b></b><span></span><span></span></section></div></div>'},
   'enable-page-break-hover':{title:'문단 사이 장 나누기',body:'<div class="option-live-demo"><small>버튼을 누르면 그 아래 내용이 새 장에서 시작합니다. 나눈 자리에 다시 마우스를 올리면 해제할 수 있습니다.</small><div class="option-break-demo"><span></span><span></span><i>장 나누기</i><span></span><span></span></div></div>'},
   'document-page-orientation':{title:'용지 방향',body:'<div class="option-live-demo"><small>세로는 일반 문서, 가로는 표와 넓은 내용에 적합합니다. 가로 방향에서 분할 보기는 편집과 보기를 위아래로 놓습니다.</small><div class="option-orientation-demo"><section><span></span><span></span><span></span></section><div><b>세로</b><b>가로</b></div></div></div>'},
+  'document-page-margin':{title:'여백',body:'<div class="option-live-demo"><small>종이 가장자리와 내용 사이의 간격을 정합니다. PDF에도 같게 적용됩니다.</small><div class="option-margin-demo"><section><span></span></section><div><b>좁게</b><b>넓게</b></div></div></div>'},
   'document-page-columns':{title:'본문 단',body:'<div class="option-live-demo"><small>페이지 본문을 1~4개의 세로 단으로 나눕니다.</small><div class="option-columns-demo"><section><span></span><span></span><span></span><span></span></section><div><b>1단</b><b>2단</b><b>3단</b><b>4단</b></div></div></div>'},
   'enable-heading-fold':{title:'제목별 내용 접기',body:'<div class="option-live-demo"><small>제목 1~6 앞에 화살표가 생기며, 누르면 다음 같은 단계 제목 전까지의 내용이 접힙니다. 본문 문단은 접기 기준이 아닙니다.</small><div class="option-fold-demo"><b>⌄ 제목 1</b><p>제목 아래 내용</p><b>› 제목 2</b></div></div>'},
   'enable-divider-fold':{title:'구분선별 내용 접기',body:'<div class="option-live-demo"><small>구분선 A부터 다음 구분선 B 직전까지 접습니다. 다음 구분선이 없으면 문서 끝까지 접습니다.</small><div class="option-divider-fold-demo"><i>⌄</i><hr><p>A와 B 사이의 내용</p><hr></div></div>'},
@@ -21325,23 +21359,19 @@ $('enable-color-correct').onchange=e=>{
 };
 $('enable-preview-heading-dividers').onchange=e=>setPreviewHeadingDividers(e.target.checked);
 $('enable-document-page-view').checked=documentPageViewEnabled;
-applyDocumentPageView({persist:false});
+applyDocumentPageView();
 const setDocumentPageGuides=enabled=>{document.body.classList.toggle('document-page-guides',enabled);$('enable-document-page-guides').checked=enabled;paginateAllPreviews()};
-setDocumentPageGuides(savedOption('md-option-document-page-guides',false));
-$('enable-document-page-guides').onchange=e=>{setDocumentPageGuides(e.target.checked);localStorage.setItem('md-option-document-page-guides',e.target.checked?'1':'0')};
-let pageBreakHoverEnabled=savedOption('md-option-page-break-hover',false);
+$('enable-document-page-guides').onchange=e=>setDocumentPageGuides(e.target.checked);
+let pageBreakHoverEnabled=false;
 $('document-split').insertAdjacentHTML('beforeend',`<div class="page-break-mode" role="status"><strong>장 나누기 모드 사용 중</strong><span data-mode-hint>${matchMedia('(hover:none)').matches?'나눌 문단 사이를 누르세요.':'나눌 문단 사이에 마우스를 올리세요.'}</span><span data-mode-hint="source">보기나 분할 화면에서 나눌 수 있습니다.</span><button type="button">종료</button></div>`);
-function setPageBreakMode(enabled,{persist=true}={}){
+function setPageBreakMode(enabled){
   pageBreakHoverEnabled=enabled;
   $('enable-page-break-hover').checked=enabled;
   document.body.classList.toggle('page-break-mode-on',enabled);
-  if(!persist)return;
-  localStorage.setItem('md-option-page-break-hover',enabled?'1':'0');
   hidePageBreakHover();
   // Breaks exist only between sheets, so the mode needs page view.
   if(enabled&&!documentPageViewEnabled)$('enable-document-page-view').click();
 }
-setPageBreakMode(pageBreakHoverEnabled,{persist:false});
 $('enable-page-break-hover').onchange=e=>setPageBreakMode(e.target.checked);
 document.querySelector('.page-break-mode > button').onclick=()=>setPageBreakMode(false);
 const pageBreakHover=document.createElement('div');
@@ -21409,6 +21439,17 @@ $('enable-heading-fold').checked=headingFoldEnabled;
 $('enable-divider-fold').checked=dividerFoldEnabled;
 $('enable-document-page-view').onchange=e=>{documentPageViewEnabled=e.target.checked;if(documentPageViewEnabled)[els.secondaryPreview,els.preview].forEach(preview=>fitDocumentPaper(preview,true));applyDocumentPageView();paginateAllPreviews()};
 $('document-page-orientation').onchange=e=>setActiveDocumentPageSetting('pageOrientation',e.target.value==='landscape'?'landscape':'portrait');
+$('document-page-margin').onchange=e=>{
+  const preset=e.target.value,file=documentSplitState.activePane==='secondary'&&documentSplitState.secondaryFile?documentSplitState.secondaryFile:state.files[state.active];
+  setActiveDocumentPageSetting('pageMargin',preset==='default'?undefined:preset==='custom'?{preset,...documentPageSettings(file).margin}:{preset});
+  if(preset==='custom')document.querySelector('[data-page-margin="top"]').select();
+};
+document.querySelectorAll('[data-page-margin]').forEach(input=>input.onchange=()=>{
+  const file=documentSplitState.activePane==='secondary'&&documentSplitState.secondaryFile?documentSplitState.secondaryFile:state.files[state.active];
+  const value=input.value.trim()===''?NaN:Number(input.value);
+  if(!file||!Number.isFinite(value))return applyDocumentPageLayout();
+  setActiveDocumentPageSetting('pageMargin',{...documentPageSettings(file).margin,preset:'custom',[input.dataset.pageMargin]:Math.max(0,Math.min(PAGE_MARGIN_MAX,value))});
+});
 $('document-page-columns').onchange=e=>setActiveDocumentPageSetting('pageColumns',Math.max(1,Math.min(4,Number(e.target.value)||1)));
 $('enable-heading-fold').onchange=e=>{headingFoldEnabled=e.target.checked;localStorage.setItem('md-option-heading-fold',headingFoldEnabled?'1':'0');renderMarkdown(els.editor.value);if(documentSplitState.secondaryFile){els.secondaryPreview._zzRenderText=null;renderSecondaryPreview({defer:true})}};
 $('enable-divider-fold').onchange=e=>{dividerFoldEnabled=e.target.checked;localStorage.setItem('md-option-divider-fold',dividerFoldEnabled?'1':'0');renderMarkdown(els.editor.value);if(documentSplitState.secondaryFile){els.secondaryPreview._zzRenderText=null;renderSecondaryPreview({defer:true})}};
@@ -21951,6 +21992,7 @@ const EN_TEXT={
   '완성된 결과는 저장하거나 편집 화면에서 계속 다듬을 수 있습니다.':'Save the finished result or continue refining it in the editor.',
   '문서 항목.md':'Document item.md','마우스':'Pointer','문서 미리보기':'Document preview','제목과 본문 내용을 열기 전에 확인합니다.':'Review the title and body before opening the document.',
   '고급 기능을 더 쉽게 확인하세요':'Explore advanced features more easily','동기화 블록이나 사용자 지정 서식처럼 설명이 필요한 기능 위에 잠시 마우스를 올리면 사용법과 결과 예시가 나타납니다.':'Hover briefly over features such as synchronized blocks or custom formatting to see instructions and examples.','동기화 블록이나 사용자 지정 서식처럼 설명이 필요한 기능을 길게 누르면 사용법과 결과 예시가 나타납니다.':'Press and hold features such as synchronized blocks or custom formatting to see instructions and examples.',
+  '여백':'Margins','종이 네 면의 간격입니다. (mm)':'Space on each side of the paper (mm).','좁게':'Narrow','넓게':'Wide','종이 가장자리와 내용 사이의 간격을 정합니다. PDF에도 같게 적용됩니다.':'Sets the space between the paper edge and the content. The PDF uses the same margins.',
   '동기화 블록':'Synchronized block','같은 ID의 내용 연결':'Link content with the same ID',
   '서식':'Style','크기':'Size','양식':'Form','구분':'Separator','문법':'Syntax',
   'Enter를 누르면 다음 줄이 바로 만들어집니다.':'Press Enter to create the next line immediately.','첫 번째 줄':'First line','두 번째 줄':'Second line',
@@ -24494,7 +24536,7 @@ function serializableWorkspace(){
       savedText:file.savedText,source:file.source,convertedFromCode:file.convertedFromCode,
       convertedFromPdf:file.convertedFromPdf,originalName:file.originalName,codeLanguage:file.codeLanguage,
       viewState:file.viewState,bookmarked:!!file.bookmarked,
-      pageOrientation:file.pageOrientation,pageColumns:file.pageColumns
+      pageOrientation:file.pageOrientation,pageColumns:file.pageColumns,pageMargin:file.pageMargin
     }))
   };
 }
