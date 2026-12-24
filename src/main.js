@@ -80,8 +80,8 @@ function setPreviewHeadingDividers(enabled,{persist=true}={}){
 setPreviewHeadingDividers(previewHeadingDividersEnabled,{persist:false});
 function applyDocumentPageView(){
   document.body.classList.toggle('document-page-view',documentPageViewEnabled);
-  // Orientation, margins and columns have no effect without page view.
-  document.querySelectorAll('#page-layout-panel :is(select,input[type="number"])').forEach(control=>control.disabled=!documentPageViewEnabled);
+  // The other page settings have no effect without page view.
+  document.querySelectorAll('#page-layout-panel :is(select,input:not(#enable-document-page-view))').forEach(control=>control.disabled=!documentPageViewEnabled);
 }
 const collapsedOutlineSections={structure:false,tags:false};
 const collapsedOutlineHeadings=new Set();
@@ -4162,7 +4162,7 @@ function setReadingMode(enabled){
   if(button){
     button.classList.toggle('active',readingModeEnabled);
     button.setAttribute('aria-pressed',String(readingModeEnabled));
-    button.textContent=readingModeEnabled?'읽기 종료':'읽기';
+    button.querySelector('span').textContent=readingModeEnabled?'읽기 종료':'읽기';
     button.title=readingModeEnabled?'읽기 모드를 종료하고 편집으로 돌아갑니다':'수정을 잠그고 문서를 읽기만 합니다';
   }
   setStatus(readingModeEnabled?'읽기 모드: 문서 수정이 잠겼습니다.':'읽기 모드를 종료했습니다.');
@@ -21369,8 +21369,6 @@ function setPageBreakMode(enabled){
   $('enable-page-break-hover').checked=enabled;
   document.body.classList.toggle('page-break-mode-on',enabled);
   hidePageBreakHover();
-  // Breaks exist only between sheets, so the mode needs page view.
-  if(enabled&&!documentPageViewEnabled)$('enable-document-page-view').click();
 }
 $('enable-page-break-hover').onchange=e=>setPageBreakMode(e.target.checked);
 document.querySelector('.page-break-mode > button').onclick=()=>setPageBreakMode(false);
@@ -21993,6 +21991,7 @@ const EN_TEXT={
   '문서 항목.md':'Document item.md','마우스':'Pointer','문서 미리보기':'Document preview','제목과 본문 내용을 열기 전에 확인합니다.':'Review the title and body before opening the document.',
   '고급 기능을 더 쉽게 확인하세요':'Explore advanced features more easily','동기화 블록이나 사용자 지정 서식처럼 설명이 필요한 기능 위에 잠시 마우스를 올리면 사용법과 결과 예시가 나타납니다.':'Hover briefly over features such as synchronized blocks or custom formatting to see instructions and examples.','동기화 블록이나 사용자 지정 서식처럼 설명이 필요한 기능을 길게 누르면 사용법과 결과 예시가 나타납니다.':'Press and hold features such as synchronized blocks or custom formatting to see instructions and examples.',
   '여백':'Margins','종이 네 면의 간격입니다. (mm)':'Space on each side of the paper (mm).','좁게':'Narrow','넓게':'Wide','종이 가장자리와 내용 사이의 간격을 정합니다. PDF에도 같게 적용됩니다.':'Sets the space between the paper edge and the content. The PDF uses the same margins.',
+  '페이지 보기를 켠 뒤 사용해 주세요.':'Turn on page view first.',
   '동기화 블록':'Synchronized block','같은 ID의 내용 연결':'Link content with the same ID',
   '서식':'Style','크기':'Size','양식':'Form','구분':'Separator','문법':'Syntax',
   'Enter를 누르면 다음 줄이 바로 만들어집니다.':'Press Enter to create the next line immediately.','첫 번째 줄':'First line','두 번째 줄':'Second line',
@@ -25437,7 +25436,9 @@ window.addEventListener('keydown',e=>{
     closeAllPanels();clearPreviewTransientState();hideMergePreview(true);closeSourceSyntaxPopover();
     setMode({modeConvert:'convert',modeEdit:'edit',modeMerge:'merge'}[command]);return;
   }
-  if(dialog||auxiliary||modal){
+  // The page settings stay open while they are used, so their shortcuts work there too.
+  const pageCommand=(command==='pageView'||command==='pageOrientation')&&!modal&&target.closest?.('#page-layout-panel');
+  if((dialog||auxiliary||modal)&&!pageCommand){
     if(command){e.stopImmediatePropagation();e.preventDefault()}
     return;
   }
@@ -25458,7 +25459,7 @@ window.addEventListener('keydown',e=>{
   if(command==='pageOrientation'){
     consume();if(e.repeat||state.mode!=='edit')return;
     const select=$('document-page-orientation');
-    if(select.disabled)return;
+    if(select.disabled){showInfoNotice('용지 방향','페이지 보기를 켠 뒤 사용해 주세요.');return}
     select.value=select.value==='landscape'?'portrait':'landscape';select.onchange({target:select});return;
   }
   if(command==='save'||command==='saveAs'){consume();if(e.repeat)return;command==='saveAs'&&state.mode==='edit'?shortcutSaveAs():shortcutSaveResult();return}

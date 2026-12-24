@@ -2866,7 +2866,9 @@ textarea {
 .preview h3 { font-size: 1.1em; font-weight: 700; margin: 1.2em 0 .35em; }
 .preview h4, .preview h5 { font-weight: 600; margin: 1em 0 .3em; }
 .reading-mode #format-tools,.reading-mode #ribbon-toggle,.reading-mode #mobile-format-toggle { display:none!important; }
-.reading-mode .reading-mode-toggle { background:var(--accent);color:var(--on-accent); }
+.reading-mode-toggle { margin-right:4px;border:1px solid var(--b1);color:var(--t1);font-weight:600; }
+.reading-mode-toggle > svg { width:15px;height:15px;flex:none; }
+.reading-mode .reading-mode-toggle { border-color:var(--accent);background:var(--accent);color:var(--on-accent); }
 .reading-mode .preview { cursor:default;user-select:text; }
 .reading-mode .preview :is(.block-move-handle,.unique-block-move-handle,.object-resize-handle,.img-resize-handle,.tbl-resize-handle,.tbl-row-resize-handle,.tbl-table-resize-handle,.table-filter-button) { display:none!important;pointer-events:none!important; }
 .reading-mode .preview :is(table,img,.zz-math,hr,blockquote,.zz-lens,.obsidian-callout,.zz-sync-block,.zz-toc) { cursor:default!important; }
@@ -5509,7 +5511,6 @@ body.custom-theme .merge-complete-card > button:hover { background:var(--ink-sof
   border:1px solid var(--b1);border-radius:8px;background:var(--white);box-shadow:0 14px 38px rgba(0,0,0,.18);
 }
 .page-layout-toggle { gap:5px!important;border-color:color-mix(in srgb,var(--accent) 42%,var(--b1))!important;background:color-mix(in srgb,var(--accent) 9%,var(--s1))!important;font-weight:800!important; }
-.page-layout-toggle > span { display:grid;width:20px;height:20px;place-items:center;border:1px solid color-mix(in srgb,var(--accent) 50%,var(--b1));border-radius:4px;background:var(--white);color:var(--accent);font-size:12px; }
 .page-layout-toggle > i { color:var(--t3);font-size:10px;font-style:normal; }
 .page-layout-toggle[aria-expanded="true"] { border-color:var(--accent)!important;background:color-mix(in srgb,var(--accent) 16%,var(--s1))!important;box-shadow:0 0 0 2px color-mix(in srgb,var(--accent) 12%,transparent); }
 .page-layout-panel.hidden { display:none; }
