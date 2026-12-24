@@ -65,8 +65,8 @@ let splitPanePreviewFirstEnabled=savedOption('md-option-split-preview-first',tru
 let splitSelectionLinkEnabled=savedOption('md-option-split-selection-link',true);
 let previewHeadingDividersEnabled=savedOption('md-option-preview-heading-dividers',true);
 let documentPageViewEnabled=savedOption('md-option-document-page-view',false);
-let documentPageOrientation=localStorage.getItem('md-option-document-page-orientation')==='landscape'?'landscape':'portrait';
-let documentPageColumns=Math.max(1,Math.min(4,Number(localStorage.getItem('md-option-document-page-columns'))||1));
+// These were once shared by all documents. A leftover choice must not reach new ones.
+['md-option-document-page-orientation','md-option-document-page-columns'].forEach(key=>localStorage.removeItem(key));
 let headingFoldEnabled=savedOption('md-option-heading-fold',false);
 let dividerFoldEnabled=savedOption('md-option-divider-fold',false);
 const documentFoldState={primaryHeading:new Set(),primaryDivider:new Set(),secondaryHeading:new Set(),secondaryDivider:new Set()};
@@ -1551,10 +1551,10 @@ function fitDocumentPaper(preview,turningOn=false){
 }
 const documentPaperObserver=new ResizeObserver(entries=>entries.forEach(entry=>fitDocumentPaper(entry.target)));
 [els.preview,els.secondaryPreview].forEach(preview=>{if(preview)documentPaperObserver.observe(preview)});
-// Orientation and columns belong to each document. Files saved before this
-// keep the last global choice.
+// Orientation and columns belong to each document: portrait and one column
+// until chosen for that document.
 function documentPageSettings(file){
-  return{orientation:file?.pageOrientation||documentPageOrientation,columns:Number(file?.pageColumns)||documentPageColumns};
+  return{orientation:file?.pageOrientation||'portrait',columns:Number(file?.pageColumns)||1};
 }
 // Sheets of a paged preview. Blocks and table rows that would cross the bottom
 // margin are pushed to the next sheet by rules in a stylesheet of our own, so
@@ -21371,8 +21371,6 @@ pageBreakHover.firstElementChild.onclick=()=>{
   if(secondary)els.secondaryPreview.dispatchEvent(new Event('input',{bubbles:true}));
   else{syncFromPreview();pushHistory(true)}
 };
-$('document-page-orientation').value=documentPageOrientation;
-$('document-page-columns').value=String(documentPageColumns);
 $('enable-heading-fold').checked=headingFoldEnabled;
 $('enable-divider-fold').checked=dividerFoldEnabled;
 $('enable-document-page-view').onchange=e=>{documentPageViewEnabled=e.target.checked;if(documentPageViewEnabled)[els.secondaryPreview,els.preview].forEach(preview=>fitDocumentPaper(preview,true));applyDocumentPageView();paginateAllPreviews()};

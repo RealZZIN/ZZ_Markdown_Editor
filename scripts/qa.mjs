@@ -698,6 +698,7 @@ assert(styleSource.includes('.preview :is(.modal-backdrop,'),'Document HTML can 
 assert(mainSource.includes('const written=previewSource(els.preview,els.editor.value);')&&(mainSource.match(/previewSource\(els\.secondaryPreview,els\.secondaryEditor\.value\)/g)||[]).length===4,'Editing in a preview must keep the Markdown source of everything that was not edited.');
 assert(mainSource.includes('writeContainerSources(preview,clone);')&&mainSource.includes('diagram.dataset.mermaidSource=diagram.textContent;')&&mainSource.includes("block.dataset.guessedLanguage=''"),'Text typed in callouts, diagram code and unlabelled code must survive a preview edit.');
 assert(mainSource.includes('function updateGlassUnder(')&&styleSource.includes('.main.glass-under > .workspace::before')&&(mainSource.match(/glassUnder/g)||[]).length>10,'In glass mode the document must scroll beneath the bars, with scroll sync and line numbers taking that into account.');
+assert(mainSource.includes("columns:Number(file?.pageColumns)||1}")&&!mainSource.includes('documentPageColumns'),'A document without its own page settings must start with one column, not a leftover shared choice.');
 auditSaveMenu(mainSource,indexSource);
 auditFormattingStability(mainSource,indexSource,styleSource);
 auditDomContracts(mainSource,indexSource);
