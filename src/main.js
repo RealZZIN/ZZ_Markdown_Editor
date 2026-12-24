@@ -1721,10 +1721,21 @@ function watchGlassUnder(){
   [document.querySelector('.top'),split,...split.querySelectorAll('.document-pane-head,.box-head,.box')].forEach(node=>node&&sizes.observe(node));
   [split,els.primaryDocumentPane,els.secondaryDocumentPane].forEach(node=>node&&states.observe(node,{attributes:true,attributeFilter:['class','hidden']}));
 }
+const previewHasColumns=preview=>document.body.classList.contains('document-page-view')&&!!preview.closest('.document-pane')?.matches('.page-columns-2,.page-columns-3,.page-columns-4');
+// Text runs down the first column to the end of the sheet and goes on in the next.
+// When the columns of one sheet are full, the sheet grows and all of them reach its end.
+function fillPageColumns(preview){
+  if(!previewHasColumns(preview)||!preview.clientWidth){preview.classList.remove('fills-columns');return}
+  preview.classList.add('fills-columns');
+  const box=preview.getBoundingClientRect(),style=getComputedStyle(preview);
+  const right=box.right-Number.parseFloat(style.paddingRight)+20,bottom=box.bottom-Number.parseFloat(style.paddingBottom)+2;
+  if(pagedBlocks(preview).some(block=>{const rect=block.getBoundingClientRect();return rect.height>.5&&(rect.right>right||rect.bottom>bottom)}))preview.classList.remove('fills-columns');
+}
 function paginatePreview(preview){
   if(!preview)return;
   const paged=previewIsPaged(preview),pane=preview.closest('.document-pane');
-  if(!paged){pane?.classList.remove('is-paged');pagedLayouts.delete(preview);clearPagedStyle(preview);return}
+  if(!paged){pane?.classList.remove('is-paged');pagedLayouts.delete(preview);clearPagedStyle(preview);fillPageColumns(preview);return}
+  preview.classList.remove('fills-columns');
   if(!pane.classList.contains('is-paged'))pane.classList.add('is-paged');
   let style=pagedStyles.get(preview);
   if(!style){style=document.createElement('style');document.head.appendChild(style);pagedStyles.set(preview,style)}
@@ -1857,12 +1868,12 @@ function paginateAllPreviews(){[els.preview,els.secondaryPreview].forEach(previe
   // Added or removed blocks are laid out again before the next paint; typing
   // inside a block waits for a short pause.
   new MutationObserver(records=>{
-    if(!previewIsPaged(preview))return;
+    if(!previewIsPaged(preview)&&!previewHasColumns(preview))return;
     const structural=records.some(record=>record.type==='childList'&&[...record.addedNodes,...record.removedNodes].some(node=>node.nodeType===Node.ELEMENT_NODE&&!/-(?:handle|toggle|button)\b/.test(node.className||'')));
     if(structural)schedulePagination(preview);
     else if(records.some(record=>record.type==='characterData'||(record.type==='attributes'&&record.target!==preview)))schedulePagination(preview,140);
   }).observe(preview,{childList:true,subtree:true,characterData:true,attributes:true,attributeFilter:['style','hidden','open','width','height','colspan','rowspan']});
-  preview.addEventListener('load',()=>{if(previewIsPaged(preview))schedulePagination(preview)},true);
+  preview.addEventListener('load',()=>{if(previewIsPaged(preview)||previewHasColumns(preview))schedulePagination(preview)},true);
 });
 document.fonts?.ready.then(paginateAllPreviews);
 // Pretendard arrives in parts, each when its letters first appear. Widths that
@@ -9639,7 +9650,6 @@ function setMode(mode,showHome=false){
     hideMergePreview(true);
   }
   els.app.classList.toggle('mode-merge',!showHome&&mode==='merge');
-  els.app.classList.toggle('mode-edit',!showHome&&mode==='edit');
   document.querySelectorAll('.tab').forEach(b=>{
     const active=!showHome&&b.dataset.mode===mode;
     b.classList.toggle('active',active);
